@@ -22,9 +22,9 @@ export const symbolOf = (content) => (content === HEART || !content ? '♡' : [.
 const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', nip05: '' });
 const profileMemo = new WeakMap();
 
-// 相手の名前など（kind:0 を読んだ結果。読めないときは空）
+// 相手の名前など（kind:0 を読んだ結果。読めないときは空）。ご自身の kind:0 は、同期で state.profile に入る（profiles には入らない）
 export function profileOf(state, pubkey) {
-  const event = state.profiles.get(pubkey);
+  const event = (pubkey === state.me?.pubkey ? state.profile : null) ?? state.profiles.get(pubkey);
   if (!event) return EMPTY_PROFILE;
   let parsed = profileMemo.get(event);
   if (!parsed) {
