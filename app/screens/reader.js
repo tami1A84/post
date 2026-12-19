@@ -9,7 +9,7 @@ import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, t
 import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
 import { isImageUrl, segmentsOf } from '../content.js';
 import { parentRefOf } from '../nip10.js';
-import { glyphNode, headOf, noteHref, noteRow, personHref } from './rows.js';
+import { glyphNode, headOf, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
@@ -33,21 +33,21 @@ function stepTo(id, delta) {
   replaceHash(noteHref(target, note?.pubkey) ?? `#/e/${target}`, 'none');
 }
 
-function bodyNodes(state, content) {
-  return segmentsOf(content).map((segment) => {
+function bodyNodes(state, content, tags) {
+  return segmentsOf(content).flatMap((segment) => {
     switch (segment.type) {
       case 'url':
-        return el('a', { class: 'link', href: segment.href, target: '_blank', rel: 'noopener noreferrer', text: segment.value });
+        return [el('a', { class: 'link', href: segment.href, target: '_blank', rel: 'noopener noreferrer', text: segment.value })];
       case 'mention':
-        return el('a', { class: 'link', href: personHref(segment.pubkey), text: `@${nameOf(state, segment.pubkey)}` });
+        return [el('a', { class: 'link', href: personHref(segment.pubkey), text: `@${nameOf(state, segment.pubkey)}` })];
       case 'note': {
         const href = noteHref(segment.id, state.notes.get(segment.id)?.pubkey);
-        return href ? el('a', { class: 'link', href, text: `${segment.value.slice(0, 18)}…` }) : segment.value;
+        return [href ? el('a', { class: 'link', href, text: `${segment.value.slice(0, 18)}…` }) : segment.value];
       }
       case 'tag':
-        return el('span', { class: 'stamp', text: segment.value });
+        return [el('span', { class: 'stamp', text: segment.value })];
       default:
-        return segment.value;
+        return textNodes(segment.value, tags);
     }
   });
 }
@@ -58,7 +58,7 @@ function quoteNode(state, note, status) {
   if (!parentId) return null;
   const parent = state.notes.get(parentId);
   if (!parent) return status === 'loading' ? el('p', { class: 'quote quote--pending', role: 'status', text: '返信先を読んでいます…' }) : null;
-  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined, text: `${nameOf(state, parent.pubkey)}：${headOf(parent.content, 90)}` });
+  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...textNodes(headOf(parent.content, 90), parent.tags));
 }
 
 // 差出人：アバターと名前（押すとその人の投稿の一覧）、確認済みのアドレス（確認できたときだけ）、時刻
@@ -188,7 +188,7 @@ function build(state, id) {
     { class: 'page reader' },
     quoteNode(state, note, status),
     fromNode(state, note, id),
-    el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...bodyNodes(state, note.content)),
+    el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...bodyNodes(state, note.content, note.tags)),
     ...photoNodes(note.content),
     reactionsNode(state, id),
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),

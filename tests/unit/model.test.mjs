@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -172,6 +172,19 @@ test('フォロー：フォローしている人の投稿だけ。返信は入�
   assert.deepEqual(filterRows(state, rows, { filter: 'follow' }).map((row) => row.id), [followed.id]);
   assert.deepEqual(filterRows(state, rows, { filter: 'addressed' }).map((row) => row.id).sort(), [stranger.id, followedToMe.id].sort());
   assert.equal(filterRows(state, rows, { filter: 'all' }).length, 4);
+});
+
+test('本文のカスタム絵文字：emoji タグに同じ名前と https の画像があるものだけ、画像の区間にする', () => {
+  const tags = [['emoji', 'blobcat', 'https://emoji.example/blobcat.png'], ['emoji', 'plain', 'http://emoji.example/plain.png']];
+  assert.deepEqual(emojiSegmentsOf('こんにちは :blobcat: です', tags), [
+    { type: 'text', value: 'こんにちは ' },
+    { type: 'emoji', shortcode: 'blobcat', url: 'https://emoji.example/blobcat.png' },
+    { type: 'text', value: ' です' },
+  ]);
+  assert.deepEqual(emojiSegmentsOf(':blobcat::blobcat:', tags).map((segment) => segment.type), ['emoji', 'emoji']);
+  assert.deepEqual(emojiSegmentsOf(':plain: :missing:', tags), [{ type: 'text', value: ':plain: :missing:' }]);
+  assert.deepEqual(emojiSegmentsOf('文字だけ', []), [{ type: 'text', value: '文字だけ' }]);
+  assert.deepEqual(emojiSegmentsOf('', tags), [{ type: 'text', value: '' }]);
 });
 
 test('カスタム絵文字：:名前: と、同じ名前の emoji タグ（https の画像）がそろうものだけ、画像で出す', () => {

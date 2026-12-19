@@ -107,6 +107,30 @@ test.describe('受信', () => {
     await expect(reactionRow(page)).toHaveCount(0);
   });
 
+  test('本文のカスタム絵文字は、一覧でも、読む画面でも、引用でも画像で出る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const emojiNote = signed(BOB.sk, {
+      content: ':blobcat: 今日の一枚です',
+      tags: [['emoji', 'blobcat', 'https://emoji.example/blobcat.png']],
+      created_at: now - 300,
+    });
+    const reply = signed(BOB.sk, { content: 'その返信です', tags: [['e', emojiNote.id, '', 'root'], ['p', ME.pubkey]], created_at: now - 60 });
+    await connectRelay(page, [...events, emojiNote, reply]);
+    await page.route('https://emoji.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    const row = page.getByRole('link', { name: /今日の一枚です/ });
+    await expect(row.locator('img.emoji-img')).toHaveAttribute('alt', ':blobcat:');
+    await expect(row.locator('img.emoji-img')).toHaveAttribute('src', 'https://emoji.example/blobcat.png');
+    await row.click();
+    await expect(page.locator('.reader__body img.emoji-img')).toHaveAttribute('alt', ':blobcat:');
+    await expect(page.locator('.reader__body')).toContainText('今日の一枚です');
+    await page.getByRole('link', { name: /その返信です/ }).click();
+    await expect(page.locator('a.quote img.emoji-img')).toHaveAttribute('alt', ':blobcat:');
+    await expect(page.locator('a.quote')).toContainText('今日の一枚です');
+  });
+
   test('フォローには、フォローしている人の返信を入れない。すべてのイベントには入る', async ({ page, context }) => {
     const { events, ids } = eventsForInbox();
     const reply = signed(BOB.sk, {
