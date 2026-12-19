@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, filterRows, inboxRows, keysToRead, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, filterRows, inboxRows, keysToRead, nameOf, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -136,4 +136,11 @@ test('既読にする鍵：投稿の id と、リアクションの読んだ鍵'
 test('投稿へのリンクは、nevent の形（作者と種類つき）', () => {
   const note = signed(BOB, { content: 'x', created_at: TIME });
   assert.match(neventFromHex(note.id, { author: note.pubkey, kind: 1 }), /^nevent1/);
+});
+
+test('ご自身の名前は、同期で読んだ自分の kind:0（state.profile）から出す', () => {
+  const state = { ...stateWith(), profile: signed(ALICE, { kind: 0, content: JSON.stringify({ name: 'あいこ' }) }) };
+  assert.equal(nameOf(state, ALICE.pubkey), 'あいこ');
+  assert.equal(nameOf({ ...state, profile: null }, ALICE.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
+  assert.equal(nameOf(state, BOB.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
 });

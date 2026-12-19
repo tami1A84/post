@@ -45,6 +45,8 @@ for (const scheme of ['light', 'dark']) {
       await enterInbox(page, context);
       await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
       await expect(page.getByRole('heading', { name: '受信ボックス', exact: true, level: 1 })).toBeVisible();
+      // ご自身の名前は、リレーから読んだあとに出る（読み終わってから撮る）
+      await expect(page.locator('.account__name')).toHaveText('わたし');
       await page.screenshot({ path: `${SHOTS}/${scheme}-mailboxes.png` });
     });
 
