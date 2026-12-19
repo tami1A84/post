@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, filterRows, inboxRows, keysToRead, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -153,4 +153,11 @@ test('箱の並べ替えは組の中だけで動き、受信は動かさず、�
   assert.deepEqual(ids(placedBoxes(boxes, 'sent', 99)), ['inbox', 'vip', 'drafts', 'bookmarks', 'mutes', 'sent']);
   assert.equal(placedBoxes(boxes, 'vip', 0), boxes);
   assert.equal(placedBoxes(boxes, 'inbox', 2), boxes);
+});
+
+test('ご自身の名前は、同期で読んだ自分の kind:0（state.profile）から出す', () => {
+  const state = { ...stateWith(), profile: signed(ALICE, { kind: 0, content: JSON.stringify({ name: 'あいこ' }) }) };
+  assert.equal(nameOf(state, ALICE.pubkey), 'あいこ');
+  assert.equal(nameOf({ ...state, profile: null }, ALICE.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
+  assert.equal(nameOf(state, BOB.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
 });

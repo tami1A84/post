@@ -137,3 +137,12 @@ test.describe('リレー', () => {
     await expect(page.locator('.relay-url', { hasText: 'relay.example.test' })).toHaveCount(2);
   });
 });
+
+test.describe('ご自身の名前', () => {
+  test('ご自身の kind:0 の名前を、リレーから読んで、アカウントの見出しに出す', async ({ page, context }) => {
+    // enterInbox が置くご自身の kind:0 の名前は「わたし」
+    await enterInbox(page, context);
+    await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
+    await expect(page.locator('.account__name')).toHaveText('わたし');
+  });
+});
