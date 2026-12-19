@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, filterRows, inboxRows, keysToRead, nameOf, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -136,6 +136,23 @@ test('既読にする鍵：投稿の id と、リアクションの読んだ鍵'
 test('投稿へのリンクは、nevent の形（作者と種類つき）', () => {
   const note = signed(BOB, { content: 'x', created_at: TIME });
   assert.match(neventFromHex(note.id, { author: note.pubkey, kind: 1 }), /^nevent1/);
+});
+
+test('箱の並べ替えは組の中だけで動き、受信は動かさず、上に置かない', () => {
+  const boxes = [
+    { id: 'inbox', visible: true },
+    { id: 'vip', visible: true },
+    { id: 'sent', visible: true },
+    { id: 'drafts', visible: true },
+    { id: 'bookmarks', visible: true },
+    { id: 'mutes', visible: true },
+  ];
+  const ids = (list) => list.map((box) => box.id);
+  assert.deepEqual(ids(placedBoxes(boxes, 'drafts', 0)), ['inbox', 'vip', 'drafts', 'sent', 'bookmarks', 'mutes']);
+  assert.deepEqual(ids(placedBoxes(boxes, 'mutes', 0)), ['inbox', 'vip', 'mutes', 'sent', 'drafts', 'bookmarks']);
+  assert.deepEqual(ids(placedBoxes(boxes, 'sent', 99)), ['inbox', 'vip', 'drafts', 'bookmarks', 'mutes', 'sent']);
+  assert.equal(placedBoxes(boxes, 'vip', 0), boxes);
+  assert.equal(placedBoxes(boxes, 'inbox', 2), boxes);
 });
 
 test('ご自身の名前は、同期で読んだ自分の kind:0（state.profile）から出す', () => {

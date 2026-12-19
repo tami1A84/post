@@ -22,7 +22,7 @@ import { parseRelayTags, writeUrlsOf } from './relay-list.js';
 import { parentRefOf } from './nip10.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
-import { BOXES, keysToRead, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { keysToRead, placedBoxes, reactionsTo, symbolOf, unreadCount } from './model.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
@@ -222,18 +222,11 @@ export function setBoxVisible(id, visible) {
 }
 
 // 同じ並び（a は受信・VIP、b は残り）の中で一つ動かす
-export function moveBox(id, delta) {
-  const boxes = [...getState().local.boxes];
-  const group = BOXES[id]?.group;
-  const indexes = boxes.map((box, index) => ({ box, index })).filter(({ box }) => BOXES[box.id]?.group === group);
-  const position = indexes.findIndex(({ box }) => box.id === id);
-  const target = indexes[position + delta];
-  if (position < 0 || !target) return;
-  // 受信は、いつも一番上（動かさない。受信より上にも動かさない）
-  if (id === 'inbox' || target.box.id === 'inbox') return;
-  const from = indexes[position].index;
-  [boxes[from], boxes[target.index]] = [boxes[target.index], boxes[from]];
-  setLocal({ boxes });
+// 箱の並べ替え（つまみのドラッグ、上下キー）。組の中での新しい位置を渡す。受信は動かさない（placedBoxes）
+export function placeBox(id, position) {
+  const boxes = getState().local.boxes;
+  const next = placedBoxes(boxes, id, position);
+  if (next !== boxes) setLocal({ boxes: next });
 }
 
 export function toggleVip(pubkey) {

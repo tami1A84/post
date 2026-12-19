@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ポスト — 画面見本</title>
-<!-- 見本：4画面（メールボックス、受信、読む画面、新規ポスト）を並べたデザインの確認用。
+<!-- 見本：4画面（受信ボックス、受信、読む画面、新規ポスト）を並べたデザインの確認用。
      残すのは構造、トークンの使い方、ガラスを使う場所、橙と紺の使いどころ。
      人の名前と本文はダミーなので、実装では使わない。?dark で暗い見本（OSの設定にも従う）。 -->
 <link rel="stylesheet" href="tokens.css">
@@ -26,7 +26,7 @@
   .large-title { font: var(--text-large-title); margin: 0; }
   .status { font: var(--text-label); color: var(--label-secondary); margin: var(--gap-xs) 0 var(--gap-lg); }
 
-  /* メールボックス */
+  /* 受信ボックス */
   .group { background: var(--surface); border-radius: var(--radius-surface); padding: 0 var(--gap-lg); margin-bottom: var(--gap-xl); }
   .cell { display: flex; align-items: center; gap: 0; min-height: var(--row-mailbox); font: var(--text-body); }
   .cell > .icon { margin-right: var(--gap-md); }
@@ -120,11 +120,11 @@
   <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
 </svg>
 
-<!-- 1. メールボックス -->
-<section class="phone screen--grouped" aria-label="メールボックス">
+<!-- 1. 受信ボックス -->
+<section class="phone screen--grouped" aria-label="受信ボックス">
   <header class="nav"><span class="nav__spacer"></span><button class="glass glass--capsule">編集</button></header>
   <div class="page">
-    <h1 class="large-title">メールボックス</h1>
+    <h1 class="large-title">受信ボックス</h1>
     <p class="status">アップデート：たった今</p>
     <div class="group">
       <div class="cell"><svg class="icon"><use href="#i-inbox"/></svg><span class="cell__title">受信</span><span class="cell__end"><span class="seal-dot"></span>3<svg class="icon chev"><use href="#i-chev"/></svg></span></div>
@@ -144,7 +144,7 @@
 <!-- 2. 受信 -->
 <section class="phone screen--plain" aria-label="受信">
   <header class="nav">
-    <a class="glass glass--circle" aria-label="メールボックス"><svg class="icon"><use href="#i-back"/></svg></a>
+    <a class="glass glass--circle" aria-label="受信ボックス"><svg class="icon"><use href="#i-back"/></svg></a>
     <span class="nav__spacer"></span>
     <button class="glass glass--circle" aria-label="その他"><svg class="icon"><use href="#i-more"/></svg></button>
   </header>

@@ -1,5 +1,5 @@
 ---
-for: メールボックスの画面（いちばん上の親）。箱の一覧、未読の件数、アカウントの見出し、編集。
+for: 受信ボックスの画面（いちばん上の親）。箱の一覧、未読の件数、アカウントの見出し、編集。
 materials:
   - .ghost/materials/tokens.css
   - locator: .ghost/materials/example.screens.html
@@ -13,7 +13,7 @@ materials:
 ## Rules
 
 - 地は `--bg-grouped`。右上にガラスのカプセル「編集」。
-- 大きなタイトル「メールボックス」、その下に「アップデート：たった今」（`--text-label`、`--label-secondary`）。
+- 大きなタイトル「受信ボックス」、その下に「アップデート：たった今」（`--text-label`、`--label-secondary`）。
 - 1つ目の面：受信、VIP。
 - アカウントの見出し（自分の名前、`--text-section`）と、右に折りたたみの「⌄」。その下の面：送信済み、下書き、ブックマーク、ミュート。
 - 行：左に線のアイコン（`--label`）、箱の名前（`--text-body`）、右に件数（`--label-secondary`）と「›」。
