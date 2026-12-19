@@ -6,7 +6,7 @@ import { avatarTransitionName, timeLabel } from '../format.js';
 import { hasImage } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
-import { customEmojiOf, nameOf, profileOf, reactionKeyOf } from '../model.js';
+import { customEmojiOf, emojiSegmentsOf, nameOf, profileOf, reactionKeyOf } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
 export function noteHref(id, author) {
@@ -125,6 +125,11 @@ function actionPanel(side, { label, icon: name }) {
   return el('div', { class: `swipe__back swipe__back--${side}`, 'aria-hidden': 'true', hidden: true }, icon(name), el('span', { class: 'swipe__label', text: label }));
 }
 
+// 本文や引用の文字と、その中のカスタム絵文字の画像（NIP-30）を、並べた節点にする。文字として組み立てる
+export function textNodes(text, tags) {
+  return emojiSegmentsOf(text, tags).map((segment) => (segment.type === 'emoji' ? glyphNode(`:${segment.shortcode}:`, segment) : segment.value));
+}
+
 // 絵文字の一つ：文字、またはカスタム絵文字の画像（https だけ。リファラは送らず、遅らせて読む）
 export function glyphNode(key, custom) {
   if (!custom) return el('span', { class: 'glyph', text: key });
@@ -160,7 +165,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
     ),
     replyLine ? el('span', { class: 'row__reply', text: replyLine }) : null,
     pending ? el('span', { class: 'row__pending', role: 'status', text: '送信中' }) : null,
-    el('span', { class: 'row__body' }, body || '（本文なし）', photo ? el('span', { class: 'row__photo', text: '　写真' }) : null),
+    el('span', { class: 'row__body' }, ...(body ? textNodes(body, event.tags) : ['（本文なし）']), photo ? el('span', { class: 'row__photo', text: '　写真' }) : null),
   );
   const children = [
     dot,
@@ -207,7 +212,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
       el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron')),
     ),
     el('span', { class: 'row__reactions' }, ...glyphs.map((glyph) => glyphNode(glyph.key, glyph.custom))),
-    quote ? el('span', { class: 'row__quote', text: quote }) : null,
+    quote ? el('span', { class: 'row__quote' }, ...textNodes(quote, target.tags)) : null,
   );
   const firstPicture = first ? profileOf(state, first).picture : '';
   const children = [dot, avatar({ picture: firstPicture, name: avatarName }), content];

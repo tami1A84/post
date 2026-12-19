@@ -44,6 +44,29 @@ export function customEmojiOf(event) {
   return tag ? { shortcode: match[1], url: httpsUrl(tag[2]) } : null;
 }
 
+// NIP-30：本文の中の :名前:。emoji タグに同じ名前と https の画像があるものだけ、画像の区間にする（ほかは文字）
+const SHORTCODE_IN_TEXT = /:([A-Za-z0-9_]{1,64}):/g;
+export function emojiSegmentsOf(text, tags = []) {
+  const source = String(text ?? '');
+  const urls = new Map();
+  for (const tag of tags ?? []) {
+    if (tag?.[0] !== 'emoji' || urls.has(tag[1])) continue;
+    const url = httpsUrl(tag[2]);
+    if (url) urls.set(tag[1], url);
+  }
+  const out = [];
+  let last = 0;
+  for (const match of urls.size ? source.matchAll(SHORTCODE_IN_TEXT) : []) {
+    const url = urls.get(match[1]);
+    if (!url) continue;
+    if (match.index > last) out.push({ type: 'text', value: source.slice(last, match.index) });
+    out.push({ type: 'emoji', shortcode: match[1], url });
+    last = match.index + match[0].length;
+  }
+  if (out.length === 0 || last < source.length) out.push({ type: 'text', value: source.slice(last) });
+  return out;
+}
+
 // 集計の鍵：カスタムは「:名前:」（同じ絵文字をまとめる）、ほかは symbolOf
 export function reactionKeyOf(event) {
   const custom = customEmojiOf(event);
