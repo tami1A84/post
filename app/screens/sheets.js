@@ -494,7 +494,7 @@ function boxMenuBody(s, box) {
     );
   }
   items.push(
-    item('メールボックスを編集', () => {
+    item('受信ボックスを編集', () => {
       openSheet({ kind: 'boxes' });
     }),
   );
@@ -535,7 +535,7 @@ function boxesBody(s) {
       }, icon('down')),
     );
   });
-  return { title: 'メールボックスを編集', nodes: [...rows, text('受信は、いつも一番上にあります。'), actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '完了', onclick: dismissSheet }))] };
+  return { title: '受信ボックスを編集', nodes: [...rows, text('受信は、いつも一番上にあります。'), actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '完了', onclick: dismissSheet }))] };
 }
 
 function personMenuBody(s, pubkey) {

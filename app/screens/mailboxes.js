@@ -37,21 +37,22 @@ function boxesIn(state, group) {
 
 export function mailboxesView(state) {
   let last = state;
-  const node = el('section', { class: 'screen screen--grouped', 'aria-label': 'メールボックス' });
+  const node = el('section', { class: 'screen screen--grouped', 'aria-label': '受信ボックス' });
 
   const build = (s) => {
     last = s;
-    const name = s.me ? nameOf(s, s.me.pubkey) : '';
+    // 自分の見出しは名前だけを出す。名前がないときは npub でなく「ユーザー名」
+    const name = s.me ? nameOf(s, s.me.pubkey, { fallback: 'ユーザー名' }) : '';
     // ホーム画面への案内は、閉じたあとは出さない（端末に覚える。homeScreenNotice が判断する）
     const extra = homeScreenNotice();
     node.replaceChildren(
       nav({
-        end: glassCapsule({ text: '編集', label: 'メールボックスを編集', onClick: () => openSheet({ kind: 'boxes' }) }),
+        end: glassCapsule({ text: '編集', label: '受信ボックスを編集', onClick: () => openSheet({ kind: 'boxes' }) }),
       }),
       el(
         'main',
         { class: 'page' },
-        el('h1', { class: 'large-title', text: 'メールボックス' }),
+        el('h1', { class: 'large-title', text: '受信ボックス' }),
         el('p', { class: 'status', role: 'status', text: updateLine(s.sync) }),
         el('div', { class: 'group' }, ...boxesIn(s, 'a').map((id) => cell(s, id))),
         el(

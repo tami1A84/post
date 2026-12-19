@@ -55,7 +55,7 @@ export function keysView(state) {
     const accountRows = keyInfo ? [logoutRow(), row('この端末からアカウントを削除', () => keys.openDelete(), true)] : [];
 
     node.replaceChildren(
-      nav({ start: glassCircle({ icon: 'back', label: 'メールボックス', href: '#/mailboxes' }), title: '鍵とセキュリティ' }),
+      nav({ start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }), title: '鍵とセキュリティ' }),
       el(
         'main',
         { class: 'page' },

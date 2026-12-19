@@ -131,7 +131,7 @@ export function boxView(state, box) {
     'section',
     { class: 'screen screen--plain', 'aria-label': title },
     nav({
-      start: glassCircle({ icon: 'back', label: 'メールボックス', href: '#/mailboxes' }),
+      start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }),
       title,
       end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'box-menu', box }) }),
     }),

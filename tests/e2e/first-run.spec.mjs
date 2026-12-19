@@ -7,9 +7,9 @@ const startButton = (page) => page.getByRole('button', { name: 'パスキーで�
 const existingButton = (page) => page.getByRole('button', { name: '既存のキーではじめる', exact: true });
 const inboxHeading = (page) => page.getByRole('heading', { name: '受信', exact: true, level: 1 });
 
-// メールボックスのアカウントの見出しから、npub の短い形を読む（閉じて、メールボックスに残る）
+// アカウントの見出しを開き、シートに出る npub の短い形を読む（閉じて、受信ボックスに残る）
 async function accountNpub(page) {
-  await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
+  await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
   await page.locator('.account__name').click();
   const dialog = page.getByRole('dialog');
   const npub = await dialog.locator('.sheet__text').first().innerText();
@@ -70,11 +70,21 @@ test.describe('はじめて使うとき', () => {
     await expect(page.getByRole('button', { name: '完了', exact: true })).toBeDisabled();
   });
 
+  test('名前のないアカウントは、見出しに npub を出さず「ユーザー名」と出す', async ({ page, context }) => {
+    await connectRelay(page);
+    await useAuthenticator(context, page);
+    await page.goto('/');
+    await startButton(page).click();
+    await expect(inboxHeading(page)).toBeVisible();
+    await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
+    await expect(page.locator('.account__name')).toHaveText('ユーザー名');
+  });
+
   test('ログアウトすると、はじめの画面に戻り、この端末の鍵は消える', async ({ page, context }) => {
     await connectRelay(page);
     await useAuthenticator(context, page);
     await importAccount(page);
-    await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
+    await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
     await page.locator('.account__name').click();
     // アカウントの一覧 →「鍵とセキュリティ」→「この端末からログアウト」→ 確認のシートの「ログアウト」
     await page.getByRole('dialog').getByRole('link', { name: '鍵とセキュリティ', exact: true }).click();

@@ -26,8 +26,8 @@ export function shortHex(hex) {
   return value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value;
 }
 
-// 名前の優先順位（foundation.identity）：display_name → name → 確認済みアドレスの@より前 → 省略した Nostr ID
-export function displayName(pubkey, profile, { verified = false } = {}) {
+// 名前の優先順位（foundation.identity）：display_name → name → 確認済みアドレスの@より前 → 省略した Nostr ID（fallback を渡すと、それを出す）
+export function displayName(pubkey, profile, { verified = false, fallback = null } = {}) {
   const name = cleanLine(profile?.display_name) || cleanLine(profile?.name);
   if (name) return name;
   if (verified) {
@@ -35,7 +35,7 @@ export function displayName(pubkey, profile, { verified = false } = {}) {
     const at = address.indexOf('@');
     if (at > 0) return address.slice(0, at);
   }
-  return shortNpub(pubkey);
+  return fallback ?? shortNpub(pubkey);
 }
 
 // 写真がないときの頭文字（書記素単位で1文字）

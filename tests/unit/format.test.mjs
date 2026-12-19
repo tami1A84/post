@@ -12,6 +12,11 @@ test('名前は、表示名、名前、確認済みのアドレス、省略し�
   assert.match(displayName(pubkey, {}), /^npub1.{1,}…/);
 });
 
+test('名前がないときは、指定した文字を出す（自分の見出しに npub を出さないため）', () => {
+  assert.equal(displayName(ALICE.pubkey, {}, { fallback: 'ユーザー名' }), 'ユーザー名');
+  assert.equal(displayName(ALICE.pubkey, { name: 'mihara' }, { fallback: 'ユーザー名' }), 'mihara');
+});
+
 test('省略した npub は、先頭7文字と末尾4文字', () => {
   const short = shortNpub(ALICE.pubkey);
   // npub1 に続く2文字を含めて先頭7文字、末尾4文字
