@@ -1,0 +1,97 @@
+---
+for: 受信の画面（起動したときの画面）と、VIP・送信済み・ブックマークなど箱の中身の一覧。投稿の行、通知の行、未読、フィルター、検索。
+materials:
+  - .ghost/materials/tokens.css
+  - locator: .ghost/materials/example.screens.html
+    note: 4画面の見本。
+---
+
+## Usage
+
+起動して最初に見る画面。フォローしている人の投稿と、あなた宛ての返信・メンション・リアクションが、
+新しい順に1本の列に並ぶ。ユーザーはここで「何が届いたか」を数秒でつかみ、気になった1件を開く。
+
+行には2種類ある：
+
+- **投稿の行**：フォローしている人の投稿。
+- **あなた宛ての行**：返信、メンション、リアクション。右上に `--stamp` の印（返信は ↩、メンションは @、リアクションは ♡ の線）が付く。
+
+## Rules
+
+- 上部：左にガラスの円の戻る（`aria-label="メールボックス"`）、右にガラスの円の「…」（すべて既読にする、など）。
+- 大きなタイトル「受信」、その下に「アップデート：たった今」。
+- フィルター（横に並ぶカプセル、横にスクロール）：「すべて」「あなた宛て」「リアクション」。最初は「すべて」。
+  選んだフィルターは端末に保存する。
+- 投稿の行：左に未読の点（`--seal`、未読のときだけ）、アバター（`--avatar-row`）、
+  1行目に名前（未読なら太字）と右に時刻（`--label-secondary`）と「›」、
+  2〜3行目に本文の頭（`--label-secondary`、2行で省略、`-webkit-line-clamp: 2`）。
+  返信なら1行目の下に「返信先：○○さん」を `--text-label` で1行。
+- リアクションの行：同じ投稿へのリアクションは1行にまとめる。名前の位置に「○○さん、△△さんほか2人」、
+  本文の位置に、届いたリアクション（♡ や絵文字、最大3つ）と、あなたの投稿の頭を `--surface-quote` の上に1行。
+  時刻は最新のリアクションの時刻。
+- 未読と既読は端末に保存する（Nostrには送らない）。読む画面を開いたら既読。右へのスワイプで切り替えられる。
+- ミュートした人の投稿、返信、リアクションは出さない。
+- 下部：左にガラスの円のフィルター（`aria-label="フィルター"`、未読だけ・あなた宛てだけを切り替えるメニュー）、
+  中央にガラスのカプセルの検索（プレースホルダー「検索」）、右にガラスの円の新規ポスト。
+- 検索は、端末に保存した投稿の本文と名前から絞り込む。
+- 新しく届いた投稿は、読んでいる位置を動かさずに、上部の「新しい投稿 N件」のカプセルで知らせる（`foundation.motion`）。
+- 受信が0件のとき：「フォローしている人の投稿と、あなた宛ての返信がここに届きます」。
+- VIP・送信済み・ブックマークも同じ行の形で出す（送信済みでは未読の点を出さない）。
+
+## Never
+
+- 行にリアクション数、リポスト数、返信数を出さない。代わりに、それは読む画面で控えめに出す。
+- 行の中に画像のサムネイルを大きく出さない。代わりに、画像があれば本文の頭の後ろに「写真」と書く。
+- 行をカードにしない、影を付けない。
+
+## Skeleton
+
+```html
+<body class="screen screen--plain">
+  <header class="nav">
+    <a class="glass glass--circle" href="#/mailboxes" aria-label="メールボックス"><svg class="icon" aria-hidden="true"><!-- chevron-left --></svg></a>
+    <span class="nav__title" aria-hidden="true">受信</span>
+    <button class="glass glass--circle" type="button" aria-label="その他"><svg class="icon" aria-hidden="true"><!-- ellipsis --></svg></button>
+  </header>
+
+  <main>
+    <h1 class="large-title">受信</h1>
+    <p class="large-title__status">アップデート：たった今</p>
+
+    <div class="chips" role="tablist" aria-label="フィルター">
+      <button class="chip" role="tab" aria-selected="true">すべて</button>
+      <button class="chip" role="tab" aria-selected="false">あなた宛て</button>
+      <button class="chip" role="tab" aria-selected="false">リアクション</button>
+    </div>
+
+    <ol class="list list--plain">
+      <li><a class="row row--unread" href="#/e/{nevent}">
+        <span class="dot" aria-label="未読"></span>
+        <img class="avatar" src="{picture}" alt="" loading="lazy" decoding="async" style="view-transition-name: avatar-{id8}">
+        <span class="row__text">
+          <span class="row__top"><span class="row__name">{name}</span><time class="row__time" datetime="{iso}">{time}</time></span>
+          <span class="row__body">{本文の頭}</span>
+        </span>
+      </a></li>
+
+      <li><a class="row" href="#/e/{targetNevent}">
+        <img class="avatar" src="{picture}" alt="" loading="lazy" decoding="async">
+        <span class="row__text">
+          <span class="row__top"><span class="row__name">{○○さん、△△さんほか2人}</span><time class="row__time">{time}</time><svg class="icon icon--stamp" aria-label="リアクション"><!-- heart --></svg></span>
+          <span class="row__reactions">{♡ 🎉}</span>
+          <span class="row__quote">{あなたの投稿の頭}</span>
+        </span>
+      </a></li>
+    </ol>
+  </main>
+
+  <footer class="dock">
+    <button class="glass glass--circle" type="button" aria-label="フィルター"><svg class="icon" aria-hidden="true"><!-- list-filter --></svg></button>
+    <label class="glass glass--capsule search">
+      <svg class="icon" aria-hidden="true"><!-- search --></svg>
+      <input type="search" placeholder="検索" enterkeyhint="search" autocapitalize="off" autocorrect="off" aria-label="受信を検索">
+    </label>
+    <button class="glass glass--circle" type="button" aria-label="新規ポスト"><svg class="icon" aria-hidden="true"><!-- square-pen --></svg></button>
+  </footer>
+</body>
+```
