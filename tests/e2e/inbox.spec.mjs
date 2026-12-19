@@ -160,6 +160,46 @@ test.describe('受信', () => {
     await expect(page.locator('.reader__body')).toHaveText('古いわたしの投稿です');
   });
 
+  test.describe('スワイプ（ライトモード）', () => {
+    test('左へ動かすと、「ブックマークに追加」の名前が、行にかからずに全部見える', async ({ page, context }) => {
+      await enterInbox(page, context);
+      const row = followsNote(page);
+      const box = await row.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 170, y, { steps: 10 });
+      const panel = row.locator('xpath=..').locator('.swipe__back--left');
+      await expect(panel).toBeVisible();
+      await expect(panel).toContainText('ブックマーク');
+      await expect(panel).toContainText('に追加');
+      // 名前は、行が動いて空いた面の中に全部収まる
+      const label = await panel.locator('.swipe__label').boundingBox();
+      const moved = await row.boundingBox();
+      expect(label.x).toBeGreaterThanOrEqual(moved.x + moved.width - 1);
+      expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width + 1);
+      await page.mouse.move(x, y, { steps: 10 });
+      await page.mouse.up();
+    });
+
+    test('左へ、名前が全部見えるところまで動かして離すと、ブックマークに入る', async ({ page, context }) => {
+      const { relay } = await enterInbox(page, context);
+      // 読みのリレーにつながってから動かす。つながる前は、書く前の最新を読めず、送らずに止まる（no-read）
+      await expect.poll(() => relay.messages.filter((type) => type === 'REQ').length).toBeGreaterThan(0);
+      const row = followsNote(page);
+      const box = await row.boundingBox();
+      const x = box.x + box.width - 60;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 200, y, { steps: 10 });
+      await page.mouse.up();
+      await row.click();
+      await expect(page.getByRole('button', { name: 'ブックマーク', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
   test.describe('スワイプ（ダークモード）', () => {
     test.use({ colorScheme: 'dark' });
 

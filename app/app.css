@@ -401,6 +401,8 @@ img {
 .swipe > .row {
   position: relative;
   z-index: 1;
+  /* 横の動きは、このアプリのスワイプに任せる（ブラウザに取られて、途中で取り消されないように）。縦のスクロールはそのまま */
+  touch-action: pan-y;
 }
 
 .swipe__back {
@@ -408,8 +410,9 @@ img {
   inset: 0;
   z-index: 0;
   display: flex;
-  align-items: center;
-  gap: var(--gap-sm);
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-xs);
   padding: 0 var(--inset-page);
   background: var(--tint);
   color: var(--label-on-tint);
@@ -421,15 +424,17 @@ img {
 }
 
 .swipe__back--right {
-  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
 }
 
 .swipe__back--left {
-  justify-content: flex-end;
+  align-items: flex-end;
+  text-align: right;
 }
 
 .swipe__label {
-  white-space: nowrap;
+  white-space: pre-line;
 }
 
 .swipe:last-child > .row .row__text {
