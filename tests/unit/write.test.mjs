@@ -1,0 +1,156 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  KIND,
+  buildDeletionTemplate,
+  buildNoteTemplate,
+  buildReactionTemplate,
+  planListChange,
+  writeList,
+  writeSigned,
+} from '../../app/write.js';
+import { npubFromHex } from '../../app/bech32.js';
+import { ALICE, BOB, CAROL, signed } from './helpers.mjs';
+
+const NOW = 1_700_000_100;
+const ID_A = 'a'.repeat(64);
+const ID_B = 'b'.repeat(64);
+const ID_C = 'c'.repeat(64);
+
+test('投稿の下書き：本文が空なら作らない。@名前 は nostr:npub と p タグに変える', () => {
+  assert.equal(buildNoteTemplate({ text: '   ', now: NOW }), null);
+  const template = buildNoteTemplate({ text: 'やあ @けんた、元気？', mentions: [{ name: 'けんた', pubkey: BOB.pubkey }], now: NOW });
+  assert.equal(template.kind, KIND.note);
+  assert.equal(template.content, `やあ nostr:${npubFromHex(BOB.pubkey)}、元気？`);
+  assert.deepEqual(template.tags, [['p', BOB.pubkey]]);
+});
+
+test('名前が本文に無いメンションは、タグを付けない', () => {
+  const template = buildNoteTemplate({ text: '本文だけ', mentions: [{ name: 'だれか', pubkey: BOB.pubkey }], now: NOW });
+  assert.deepEqual(template.tags, []);
+});
+
+test('返信は NIP-10 のタグ（root と reply）、引用は q タグ', () => {
+  const parent = { id: ID_A, pubkey: BOB.pubkey, tags: [] };
+  const template = buildNoteTemplate({ text: '返信', replyTo: parent, quote: { id: ID_C }, now: NOW });
+  // 親にタグが無いときは、親そのものが root（reply は同じなので、一つだけ付ける）
+  assert.deepEqual(template.tags.filter((tag) => tag[0] === 'e'), [['e', ID_A, '', 'root']]);
+  assert.ok(template.tags.some((tag) => tag[0] === 'p' && tag[1] === BOB.pubkey));
+  assert.ok(template.tags.some((tag) => tag[0] === 'q' && tag[1] === ID_C));
+});
+
+test('リアクション：対象の投稿（e）、投稿者（p）、種類（k）。既定はハート（+）', () => {
+  const template = buildReactionTemplate({ target: { id: ID_A, pubkey: BOB.pubkey, kind: 1 }, now: NOW });
+  assert.equal(template.kind, KIND.reaction);
+  assert.equal(template.content, '+');
+  assert.deepEqual(template.tags, [['e', ID_A], ['p', BOB.pubkey], ['k', '1']]);
+  assert.equal(buildReactionTemplate({ target: { id: 'bad', pubkey: BOB.pubkey }, now: NOW }), null);
+});
+
+test('削除：ご自身の id を e タグに、種類を k タグに', () => {
+  const template = buildDeletionTemplate({ ids: [ID_A, 'x'], kinds: [1, 1], now: NOW });
+  assert.equal(template.kind, KIND.deletion);
+  assert.deepEqual(template.tags, [['e', ID_A], ['k', '1']]);
+  assert.equal(buildDeletionTemplate({ ids: ['x'], now: NOW }), null);
+});
+
+test('リストの変更：差分だけを当て、知らないタグと内容は残す', () => {
+  const latest = { content: 'secret-blob', tags: [['e', ID_A], ['e', ID_B], ['t', 'other']] };
+  const plan = planListChange({ kind: KIND.bookmarks, latest, add: [ID_C], remove: [ID_A], now: NOW });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.changed, true);
+  assert.equal(plan.template.content, 'secret-blob');
+  assert.deepEqual(plan.template.tags, [['e', ID_B], ['t', 'other'], ['e', ID_C]]);
+});
+
+test('リストが変わらないなら、送らない', () => {
+  const latest = { content: '', tags: [['p', BOB.pubkey]] };
+  const plan = planListChange({ kind: KIND.mutes, latest, add: [BOB.pubkey], now: NOW });
+  assert.equal(plan.changed, false);
+  assert.equal(plan.template, undefined);
+});
+
+test('2人以上減るとき、または1人以上が0になるときは、確認を求める', () => {
+  const latest = { content: '', tags: [['p', ALICE.pubkey], ['p', BOB.pubkey], ['p', CAROL.pubkey]] };
+  assert.equal(planListChange({ kind: KIND.mutes, latest, remove: [ALICE.pubkey, BOB.pubkey], now: NOW }).reason, 'confirm');
+  assert.equal(planListChange({ kind: KIND.mutes, latest: { content: '', tags: [['p', ALICE.pubkey]] }, remove: [ALICE.pubkey], now: NOW }).reason, 'confirm');
+  const confirmed = planListChange({ kind: KIND.mutes, latest, remove: [ALICE.pubkey, BOB.pubkey], now: NOW, confirmed: true });
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.after, 1);
+});
+
+test('署名の結果が下書きと違えば、送らずに止める', async () => {
+  let published = false;
+  const template = buildReactionTemplate({ target: { id: ID_A, pubkey: BOB.pubkey, kind: 1 }, now: NOW });
+  const result = await writeSigned(
+    { template, author: ALICE.pubkey, urls: ['wss://r.example'] },
+    {
+      sign: async () => signed(ALICE, { kind: 7, content: '+', tags: [['e', ID_B]], created_at: NOW }),
+      publish: async () => {
+        published = true;
+        return { accepted: ['wss://r.example'], rejected: [] };
+      },
+      now: () => NOW,
+    },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'bad-signature');
+  assert.equal(published, false);
+});
+
+test('ユーザーが署名を取り消したときは、取り消しとして伝える', async () => {
+  const template = buildReactionTemplate({ target: { id: ID_A, pubkey: BOB.pubkey, kind: 1 }, now: NOW });
+  const result = await writeSigned(
+    { template, author: ALICE.pubkey, urls: ['wss://r.example'] },
+    {
+      sign: async () => {
+        throw Object.assign(new Error('cancelled'), { name: 'NotAllowedError' });
+      },
+      publish: async () => ({ accepted: [], rejected: [] }),
+      now: () => NOW,
+    },
+  );
+  assert.equal(result.reason, 'sign-cancelled');
+});
+
+test('どのリレーも受け付けなければ、失敗として伝える', async () => {
+  const template = buildReactionTemplate({ target: { id: ID_A, pubkey: BOB.pubkey, kind: 1 }, now: NOW });
+  const result = await writeSigned(
+    { template, author: ALICE.pubkey, urls: ['wss://r.example'] },
+    {
+      sign: async (t) => signed(ALICE, { kind: t.kind, content: t.content, tags: t.tags, created_at: t.created_at }),
+      publish: async () => ({ accepted: [], rejected: [{ url: 'wss://r.example', message: 'blocked' }] }),
+      now: () => NOW,
+    },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'rejected');
+});
+
+test('リストの書き込み：送る直前に最新を読み、差分を当てて送る', async () => {
+  const latest = signed(ALICE, { kind: KIND.bookmarks, tags: [['e', ID_A]], created_at: NOW - 5 });
+  let sentTemplate = null;
+  const result = await writeList(
+    { kind: KIND.bookmarks, author: ALICE.pubkey, urls: ['wss://r.example'], add: [ID_B] },
+    {
+      query: async () => ({ events: [latest], reached: 1 }),
+      sign: async (template) => {
+        sentTemplate = template;
+        return signed(ALICE, { kind: template.kind, content: template.content, tags: template.tags, created_at: template.created_at });
+      },
+      publish: async () => ({ accepted: ['wss://r.example'], rejected: [] }),
+      now: () => NOW,
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.deepEqual(sentTemplate.tags, [['e', ID_A], ['e', ID_B]]);
+});
+
+test('最新の一覧が読めなければ、書き込まない', async () => {
+  const result = await writeList(
+    { kind: KIND.mutes, author: ALICE.pubkey, urls: ['wss://r.example'], add: [BOB.pubkey] },
+    { query: async () => ({ events: [], reached: 0 }), sign: async () => null, publish: async () => ({ accepted: [], rejected: [] }), now: () => NOW },
+  );
+  assert.equal(result.reason, 'no-read');
+});

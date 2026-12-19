@@ -1,0 +1,182 @@
+// 書き込み（flow.publish）：投稿と返信（kind:1）、リアクション（kind:7）とその取り消し（kind:5）、削除（kind:5）、
+// ブックマーク（kind:10003）、ミュート（kind:10000）。
+// 頼まれたものだけを、頼まれたとおりに送る。リストは、送る直前に最新を取り直し、差分だけを当てる（最新が丸ごと置き換わるため）。
+// 送る先は、ご自身の書き込み用リレーと yabu.me（インデクサーには送らない）。
+// 署名は deps.sign（鍵の操作）で行い、署名の結果が作った下書きと同じかを確かめてから送る。
+// このファイルは、鍵にもネットワークにも直接は触れない（テストでは deps を差し替える）。
+import { isHex64, isValidEvent, newest, tagValues } from './events.js';
+import { npubFromHex } from './bech32.js';
+import { replyTagsFor } from './nip10.js';
+
+export const KIND = Object.freeze({ note: 1, reaction: 7, deletion: 5, mutes: 10000, bookmarks: 10003 });
+export const HEART = '+';
+
+export const TEXT = Object.freeze({
+  'no-account': 'アカウントに入ってから、もう一度お試しください',
+  'no-read': 'リレーから最新を読めなかったので、書き込みませんでした。少し待ってから、もう一度お試しください',
+  'bad-template': '送る内容の形が合わなかったので、送りませんでした',
+  'bad-signature': '送る内容を確かめられなかったので、送りませんでした',
+  'sign-cancelled': 'Face IDの確認が取り消されました',
+  'sign-failed': 'Face IDで確認できませんでした。もう一度お試しください',
+  rejected: 'どのリレーも受け付けませんでした。少し待ってから、もう一度お試しください',
+  empty: '本文を入れてから送ってください',
+  failed: '送れませんでした。もう一度お試しください',
+  'nothing-to-change': '変わるところがありません',
+});
+
+export const reasonText = (result) => TEXT[result?.reason] ?? TEXT.failed;
+
+const isCancel = (error) => error?.name === 'NotAllowedError' || error?.name === 'AbortError';
+const unique = (values) => [...new Set(values)];
+
+// 本文の「@名前」を nostr:npub… にし、その人の p タグを付ける（flow.publish）。
+// 名前が本文に無いときは何もしない。戻り値は { content, pubkeys }
+function resolveMentions(text, mentions) {
+  let content = text;
+  const pubkeys = [];
+  for (const mention of mentions) {
+    if (!isHex64(mention?.pubkey) || typeof mention.name !== 'string' || mention.name === '') continue;
+    const token = `@${mention.name}`;
+    if (!content.includes(token)) continue;
+    content = content.replace(token, `nostr:${npubFromHex(mention.pubkey)}`);
+    pubkeys.push(mention.pubkey);
+  }
+  return { content, pubkeys };
+}
+
+// 投稿（kind:1）の下書き。返信なら NIP-10 のタグ、引用なら q タグ。本文が空なら null
+export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions = [], now }) {
+  const raw = String(text ?? '');
+  if (raw.trim() === '') return null;
+  const { content, pubkeys } = resolveMentions(raw, mentions);
+  const tags = [];
+  if (replyTo) tags.push(...replyTagsFor(replyTo));
+  if (quote && isHex64(quote.id)) tags.push(['q', quote.id]);
+  for (const pubkey of pubkeys) tags.push(['p', pubkey]);
+  return { kind: KIND.note, created_at: now, tags: dedupe(tags), content };
+}
+
+// タグの重複を消す（同じ種類と値の組）
+function dedupe(tags) {
+  const seen = new Set();
+  return tags.filter((tag) => {
+    const key = JSON.stringify(tag);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// リアクション（kind:7）。対象の投稿者（p）と種類（k）を付ける（NIP-25）
+export function buildReactionTemplate({ target, content = HEART, now }) {
+  if (!isHex64(target?.id) || !isHex64(target?.pubkey)) return null;
+  return {
+    kind: KIND.reaction,
+    created_at: now,
+    tags: [
+      ['e', target.id],
+      ['p', target.pubkey],
+      ['k', String(target.kind ?? KIND.note)],
+    ],
+    content,
+  };
+}
+
+// 削除の依頼（kind:5）。ご自身のものだけ。リレーによっては残ることがある（画面で伝える）
+export function buildDeletionTemplate({ ids, kinds = [], now }) {
+  const valid = ids.filter(isHex64);
+  if (valid.length === 0) return null;
+  const tags = valid.map((id) => ['e', id]);
+  for (const kind of unique(kinds)) tags.push(['k', String(kind)]);
+  return { kind: KIND.deletion, created_at: now, tags, content: '' };
+}
+
+// ブックマーク（e）かミュート（p）の一覧を変える。最新の一覧に差分だけを当てる。content（暗号化された項目）と、知らないタグは残す。
+// 2つ以上減るとき、1つ以上が0になるときは、送る前に人数を確かめる（confirmed が true なら送る）
+export function planListChange({ kind, latest, add = [], remove = [], now, confirmed = false }) {
+  const tag = kind === KIND.mutes ? 'p' : 'e';
+  const base = latest?.tags ?? [];
+  const before = unique(tagValues({ tags: base }, tag).filter(isHex64));
+  const removeSet = new Set(remove.filter(isHex64));
+  const addSet = unique(add.filter(isHex64)).filter((value) => !removeSet.has(value));
+  const after = unique([...before.filter((value) => !removeSet.has(value)), ...addSet.filter((value) => !before.includes(value))]);
+  const changed = after.length !== before.length || after.some((value) => !before.includes(value));
+  if (!changed) return { ok: true, changed: false, before: before.length, after: after.length };
+  const shrink = before.length - after.length;
+  if ((shrink >= 2 || (before.length >= 1 && after.length === 0)) && !confirmed) {
+    return { ok: false, reason: 'confirm', before: before.length, after: after.length };
+  }
+  const kept = base.filter((item) => !(item[0] === tag && removeSet.has(item[1])));
+  const added = after.filter((value) => !before.includes(value)).map((value) => [tag, value]);
+  return {
+    ok: true,
+    changed: true,
+    before: before.length,
+    after: after.length,
+    template: { kind, created_at: now, tags: [...kept, ...added], content: latest?.content ?? '' },
+  };
+}
+
+// 署名されたものが、作った下書きと同じか（作者・種類・時刻・タグ・内容）
+function matchesTemplate(signed, template, author) {
+  return (
+    isValidEvent(signed) &&
+    signed.pubkey === author &&
+    signed.kind === template.kind &&
+    signed.created_at === template.created_at &&
+    signed.content === template.content &&
+    JSON.stringify(signed.tags) === JSON.stringify(template.tags)
+  );
+}
+
+// 署名して送る。1つでも受け付けたら成功（flow.publish）。
+async function signAndPublish(template, { author, urls }, deps) {
+  let signed;
+  try {
+    signed = await deps.sign(template);
+  } catch (error) {
+    return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'sign-failed' };
+  }
+  if (!matchesTemplate(signed, template, author)) return { ok: false, reason: 'bad-signature' };
+  const result = await deps.publish(signed, urls);
+  if (result.accepted.length === 0) return { ok: false, reason: 'rejected', rejected: result.rejected };
+  return { ok: true, event: signed, accepted: result.accepted, rejected: result.rejected };
+}
+
+// 書き込みは一つずつ順に行う。同じ一覧を同時に書くと、片方の変更が消えるため（新しい方が勝つ）
+let queue = Promise.resolve();
+function serialized(task) {
+  const run = queue.then(task).catch(() => ({ ok: false, reason: 'failed' }));
+  queue = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+// 1件の書き込み（投稿・リアクション・削除）。template は、作ったときの時刻で作った下書き
+export function writeSigned({ template, author, urls }, deps) {
+  return serialized(async () => {
+    if (!isHex64(author)) return { ok: false, reason: 'no-account' };
+    if (!template) return { ok: false, reason: 'bad-template' };
+    if (!urls.length) return { ok: false, reason: 'rejected' };
+    return signAndPublish(template, { author, urls }, deps);
+  });
+}
+
+// リストの変更（ブックマーク、ミュート）。送る直前に、書き込み用リレーと yabu.me から最新を取り直す
+export function writeList({ kind, author, urls, add = [], remove = [], confirmed = false }, deps) {
+  return serialized(async () => {
+    if (!isHex64(author)) return { ok: false, reason: 'no-account' };
+    if (kind !== KIND.mutes && kind !== KIND.bookmarks) return { ok: false, reason: 'bad-template' };
+    if (!urls.length) return { ok: false, reason: 'rejected' };
+    const { events, reached } = await deps.query(urls, [{ kinds: [kind], authors: [author] }]);
+    if (reached === 0) return { ok: false, reason: 'no-read' };
+    const latest = newest(events.filter((event) => event.kind === kind && event.pubkey === author));
+    const plan = planListChange({ kind, latest, add, remove, now: deps.now(), confirmed });
+    if (!plan.ok) return plan;
+    if (!plan.changed) return { ok: true, changed: false };
+    const sent = await signAndPublish(plan.template, { author, urls }, deps);
+    return sent.ok ? { ...sent, changed: true, before: plan.before, after: plan.after } : sent;
+  });
+}

@@ -1,0 +1,64 @@
+// 投稿の本文を、安全な断片に分ける。HTML にはしない（画面では textContent で組み立てる）。
+// 認めるのは https の URL、nostr: の人・投稿の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
+import { decodeEntity } from './bech32.js';
+
+// URL は、空白と、山括弧・引用符・全角の句読点と括弧で終わる（日本語の文の中の URL も、そこで切る）
+const TOKEN = /nostr:([a-z0-9]{8,})|(https?:\/\/[^\s<>"'`、。，．！？；：（）「」『』【】〈〉《》]+)|(^|\s)(#[\p{L}\p{N}_]{1,64})/giu;
+const TRAILING = /[)\]}.,!?;:。、）」』】〉》'"]+$/u;
+const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|heic)(?:[?#].*)?$/i;
+
+// 戻り値は { type, value, … } の列。type は text・url（href）・mention（pubkey）・note（id）・tag
+export function segmentsOf(text) {
+  const source = typeof text === 'string' ? text : '';
+  const out = [];
+  let last = 0;
+  const pushText = (end) => {
+    if (end > last) out.push({ type: 'text', value: source.slice(last, end) });
+  };
+  for (const match of source.matchAll(TOKEN)) {
+    let start = match.index;
+    let token = match[0];
+    if (match[4] !== undefined) {
+      // ハッシュタグ：前の空白は文字として残す
+      const lead = match[3] ?? '';
+      start += lead.length;
+      token = match[4];
+      pushText(start);
+      out.push({ type: 'tag', value: token });
+      last = start + token.length;
+      continue;
+    }
+    if (match[2] !== undefined) {
+      // URL：末尾の句読点（。や ) など）は、リンクに入れず、文字として残す
+      const trimmed = token.replace(TRAILING, '');
+      pushText(start);
+      out.push({ type: 'url', value: trimmed, href: trimmed });
+      last = start + trimmed.length;
+      continue;
+    }
+    // nostr:…（人か投稿の参照）
+    pushText(start);
+    try {
+      const entity = decodeEntity(match[1]);
+      if (entity.type === 'npub' || entity.type === 'nprofile') {
+        out.push({ type: 'mention', value: token, pubkey: entity.hex });
+      } else {
+        out.push({ type: 'note', value: token, id: entity.hex });
+      }
+    } catch {
+      out.push({ type: 'text', value: token });
+    }
+    last = start + token.length;
+  }
+  pushText(source.length);
+  return out;
+}
+
+export function isImageUrl(url) {
+  return typeof url === 'string' && IMAGE.test(url);
+}
+
+// 本文に写真の URL があるか（一覧では「写真」と書く。foundation.* の受信の行）
+export function hasImage(text) {
+  return segmentsOf(text).some((segment) => segment.type === 'url' && isImageUrl(segment.href));
+}

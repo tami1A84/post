@@ -1,0 +1,98 @@
+// 画面の骨組み（HTML、CSS、JS、アイコン）だけをキャッシュする。オフラインでも起動できるように（platform.safari）。
+// 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
+// 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
+const VERSION = 'post-shell-v1';
+
+const SHELL = [
+  'index.html',
+  'manifest.webmanifest',
+  'app/tokens.css',
+  'app/app.css',
+  'app/main.js',
+  'app/actions.js',
+  'app/backup.js',
+  'app/bech32.js',
+  'app/cache.js',
+  'app/components.js',
+  'app/content.js',
+  'app/dom.js',
+  'app/events.js',
+  'app/format.js',
+  'app/history.js',
+  'app/keys.js',
+  'app/model.js',
+  'app/nip05.js',
+  'app/nip10.js',
+  'app/origin.js',
+  'app/passkey.js',
+  'app/publish.js',
+  'app/relay.js',
+  'app/relay-list.js',
+  'app/router.js',
+  'app/secret.js',
+  'app/signin.js',
+  'app/store.js',
+  'app/sync.js',
+  'app/write.js',
+  'app/screens/box.js',
+  'app/screens/compose.js',
+  'app/screens/keys.js',
+  'app/screens/mailboxes.js',
+  'app/screens/reader.js',
+  'app/screens/relays.js',
+  'app/screens/rows.js',
+  'app/screens/sheets.js',
+  'app/screens/welcome.js',
+  'app/vendor/nostr.js',
+  'icons/apple-touch-icon.png',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL)));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const path = url.pathname.replace(/^\/+/, '');
+  if (request.mode !== 'navigate' && !SHELL.includes(path)) return;
+  event.respondWith(respond(request));
+});
+
+async function respond(request) {
+  const cache = await caches.open(VERSION);
+  if (request.mode === 'navigate') {
+    // 開くときは、まず新しい骨組みを取る。つながらなければ、保存したものを出す
+    try {
+      const fresh = await fetch(request);
+      if (fresh.ok) cache.put('index.html', fresh.clone());
+      return fresh;
+    } catch {
+      return (await cache.match('index.html')) ?? Response.error();
+    }
+  }
+  // 骨組みは、保存したものをすぐ出し、裏で新しいものに取り替える（次に開くとき新しくなる）
+  const hit = await cache.match(request);
+  const refresh = fetch(request)
+    .then((response) => {
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    })
+    .catch(() => null);
+  if (hit) return hit;
+  return (await refresh) ?? Response.error();
+}

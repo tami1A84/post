@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { boxRows, filterRows, inboxRows, keysToRead, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
+import { neventFromHex } from '../../app/bech32.js';
+
+const DAVE = keyFrom('4'.repeat(64));
+
+// 画面の状態（store の形）を、必要な分だけ作る
+function stateWith({ follows = [], notes = [], reactions = [], mutes = [], vip = [], read = [], baseline = 0, drafts = [], pending = [], profiles = [] } = {}) {
+  return {
+    me: { pubkey: ALICE.pubkey },
+    follows: new Set(follows.map((key) => key.pubkey)),
+    mutesEvent: mutes.length ? { tags: mutes.map((key) => ['p', key.pubkey]) } : null,
+    bookmarksEvent: null,
+    notes: new Map(notes.map((event) => [event.id, event])),
+    reactions: new Map(reactions.map((event) => [event.id, event])),
+    profiles: new Map(profiles.map((event) => [event.pubkey, event])),
+    pending: new Map(pending.map((id) => [id, true])),
+    local: { read: new Set(read), baseline, vip, drafts, filter: 'all' },
+    ui: { unreadOnly: false, search: '', reactionPending: new Map() },
+  };
+}
+
+const TIME = 1_700_000_000;
+
+test('受信：フォローしている人の投稿と、あなた宛ての投稿（誰からでも）。自分とミュートした人は出さない', () => {
+  const followed = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
+  const stranger = signed(CAROL, { content: '知らない人の投稿', created_at: TIME + 1 });
+  const mention = signed(CAROL, { content: '@あなた', tags: [['p', ALICE.pubkey]], created_at: TIME + 2 });
+  const own = signed(ALICE, { content: '自分の投稿', created_at: TIME + 3 });
+  const muted = signed(DAVE, { content: 'ミュート', created_at: TIME + 4 });
+  const state = stateWith({
+    follows: [BOB, DAVE],
+    notes: [followed, stranger, mention, own, muted],
+    mutes: [DAVE],
+  });
+  const keys = inboxRows(state).map((row) => row.key);
+  assert.deepEqual(keys, [mention.id, followed.id]);
+  assert.equal(inboxRows(state)[0].label, 'mention');
+});
+
+test('返信は「reply」、メンションは「mention」の印', () => {
+  const parent = signed(ALICE, { content: '元', created_at: TIME });
+  const reply = signed(CAROL, { content: '返信', tags: [['e', parent.id, '', 'reply'], ['p', ALICE.pubkey]], created_at: TIME + 1 });
+  const state = stateWith({ notes: [parent, reply] });
+  const row = inboxRows(state).find((candidate) => candidate.key === reply.id);
+  assert.equal(row.label, 'reply');
+});
+
+test('未読：初回の同期より新しく、既読の記録にないもの。既読にすると消える', () => {
+  const old = signed(BOB, { content: '古い', created_at: TIME - 100 });
+  const fresh = signed(BOB, { content: '新しい', created_at: TIME + 100 });
+  const base = stateWith({ follows: [BOB], notes: [old, fresh], baseline: TIME });
+  const byKey = (state) => Object.fromEntries(inboxRows(state).map((row) => [row.key, row.unread]));
+  assert.deepEqual(byKey(base), { [fresh.id]: true, [old.id]: false });
+  assert.deepEqual(byKey(stateWith({ follows: [BOB], notes: [old, fresh], baseline: TIME, read: [fresh.id] })), {
+    [fresh.id]: false,
+    [old.id]: false,
+  });
+});
+
+test('リアクション：あなたの投稿への、他の人のリアクションを、投稿ごとに一行にまとめる（人ごとに最新の一つ）', () => {
+  const mine = signed(ALICE, { content: '私の投稿', created_at: TIME });
+  const heartBob = signed(BOB, { kind: 7, content: '+', tags: [['e', mine.id], ['p', ALICE.pubkey]], created_at: TIME + 1 });
+  const heartBobAgain = signed(BOB, { kind: 7, content: '🎉', tags: [['e', mine.id], ['p', ALICE.pubkey]], created_at: TIME + 2 });
+  const heartCarol = signed(CAROL, { kind: 7, content: '+', tags: [['e', mine.id], ['p', ALICE.pubkey]], created_at: TIME + 3 });
+  const state = stateWith({ notes: [mine], reactions: [heartBob, heartBobAgain, heartCarol] });
+  const rows = inboxRows(state).filter((row) => row.type === 'reaction');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].targetId, mine.id);
+  assert.equal(rows[0].items.length, 2);
+  assert.equal(rows[0].items[0].pubkey, CAROL.pubkey);
+  assert.equal(rows[0].items.find((item) => item.pubkey === BOB.pubkey).content, '🎉');
+});
+
+test('絞り込み（あなた宛て・リアクション）と、検索（名前と本文）', () => {
+  const named = signed(BOB, { content: 'さくらの話', created_at: TIME });
+  const mention = signed(CAROL, { content: '@あなた', tags: [['p', ALICE.pubkey]], created_at: TIME + 1 });
+  const state = stateWith({ follows: [BOB], notes: [named, mention], profiles: [] });
+  const rows = inboxRows(state);
+  assert.equal(filterRows(state, rows, { filter: 'addressed' }).length, 1);
+  assert.equal(filterRows(state, rows, { filter: 'reactions' }).length, 0);
+  assert.equal(filterRows(state, rows, { search: 'さくら' }).length, 1);
+  assert.equal(filterRows(state, rows, { search: '見つからない' }).length, 0);
+});
+
+test('件数：あなた宛ての未読だけを数える（フォローの未読は数えない）', () => {
+  const followed = signed(BOB, { content: 'フォロー', created_at: TIME + 1 });
+  const mention = signed(CAROL, { content: '@あなた', tags: [['p', ALICE.pubkey]], created_at: TIME + 2 });
+  const state = stateWith({ follows: [BOB], notes: [followed, mention], baseline: TIME });
+  assert.equal(unreadCount(state), 1);
+});
+
+test('リアクションの集計と、自分のリアクション（取り消しに使う）', () => {
+  const target = signed(ALICE, { content: '対象', created_at: TIME });
+  const mine = signed(ALICE, { kind: 7, content: '+', tags: [['e', target.id]], created_at: TIME + 1 });
+  const other = signed(BOB, { kind: 7, content: '🎉', tags: [['e', target.id]], created_at: TIME + 2 });
+  const state = stateWith({ notes: [target], reactions: [mine, other] });
+  const summary = reactionSummary(state, target.id);
+  assert.equal(summary.total, 2);
+  assert.deepEqual(new Map(summary.counts), new Map([['♡', 1], ['🎉', 1]]));
+  assert.equal(summary.mine.id, mine.id);
+  assert.equal(symbolOf('+'), '♡');
+  assert.equal(reactionsTo(state, target.id).length, 2);
+});
+
+test('返信は古い順。ミュートした人の返信は出さない', () => {
+  const parent = signed(ALICE, { content: '親', created_at: TIME });
+  const first = signed(BOB, { content: '一つ目', tags: [['e', parent.id, '', 'reply']], created_at: TIME + 1 });
+  const second = signed(CAROL, { content: '二つ目', tags: [['e', parent.id, '', 'reply']], created_at: TIME + 2 });
+  const state = stateWith({ notes: [parent, first, second], mutes: [CAROL] });
+  assert.deepEqual(repliesOf(state, parent.id).map((row) => row.id), [first.id]);
+});
+
+test('箱の中身：下書き・ミュート・人の投稿', () => {
+  const note = signed(BOB, { content: 'この人の投稿', created_at: TIME });
+  const state = stateWith({
+    notes: [note],
+    mutes: [CAROL],
+    drafts: [{ id: 'd1', text: '途中', updated: TIME }],
+  });
+  assert.equal(boxRows(state, 'drafts')[0].type, 'draft');
+  assert.equal(boxRows(state, 'mutes')[0].pubkey, CAROL.pubkey);
+  assert.deepEqual(boxRows(state, `person:${BOB.pubkey}`).map((row) => row.id), [note.id]);
+});
+
+test('既読にする鍵：投稿の id と、リアクションの読んだ鍵', () => {
+  const mine = signed(ALICE, { content: '私', created_at: TIME });
+  const heart = signed(BOB, { kind: 7, content: '+', tags: [['e', mine.id], ['p', ALICE.pubkey]], created_at: TIME + 1 });
+  const state = stateWith({ notes: [mine], reactions: [heart] });
+  const keys = keysToRead(inboxRows(state));
+  assert.deepEqual(keys, [`r:${mine.id}:${heart.id}`]);
+});
+
+test('投稿へのリンクは、nevent の形（作者と種類つき）', () => {
+  const note = signed(BOB, { content: 'x', created_at: TIME });
+  assert.match(neventFromHex(note.id, { author: note.pubkey, kind: 1 }), /^nevent1/);
+});

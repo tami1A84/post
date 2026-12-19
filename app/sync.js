@@ -1,0 +1,132 @@
+// 同期（ローカルファースト）。保存した内容を先に出し、リレーから新しい分を後から足す。
+// 読みは REQ と CLOSE だけ（relay.js）。受け取ったものは、そこで形・id・署名を確かめてある。
+// 送る先は決めない（書き込みは write.js）。ここは読むだけ。
+import { isHex64, newest, tagValues } from './events.js';
+import { queryRelays, normalizeRelayUrl } from './relay.js';
+import { FALLBACK_RELAY, fetchRelayListsFor, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
+
+const NOTE_WINDOW_SECONDS = 14 * 86400; // フォローしている人の投稿は、直近14日を読む
+const MAX_FOLLOWS = 1000;
+const MAX_RELAY_GROUPS = 12;
+const WRITE_RELAYS_PER_AUTHOR = 3;
+const CHUNK = 120;
+const MAX_MENTION_AUTHORS = 500;
+
+const unique = (values) => [...new Set(values)];
+const pick = (events, kind, author) => newest(events.filter((event) => event.kind === kind && event.pubkey === author));
+
+// フォローしている人の投稿を、その人の書き込み用リレーごとにまとめる。上位のリレーだけを使い、残りの人は yabu.me で読む
+export function groupFollowsByRelay(follows, lists) {
+  const groups = new Map();
+  for (const pubkey of follows) {
+    const list = lists.get(pubkey);
+    const urls = (list?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR);
+    for (const url of urls.length ? urls : [FALLBACK_RELAY]) {
+      if (!groups.has(url)) groups.set(url, new Set());
+      groups.get(url).add(pubkey);
+    }
+  }
+  const ranked = [...groups.entries()].sort((a, b) => b[1].size - a[1].size).slice(0, MAX_RELAY_GROUPS);
+  const out = new Map(ranked.map(([url, set]) => [url, [...set]]));
+  const covered = new Set(ranked.flatMap(([, set]) => [...set]));
+  const rest = follows.filter((pubkey) => !covered.has(pubkey));
+  if (rest.length) out.set(FALLBACK_RELAY, unique([...(out.get(FALLBACK_RELAY) ?? []), ...rest]));
+  return out;
+}
+
+// 一回の同期。戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）
+export async function syncAccount(me, { knownIds = new Set(), now = () => Math.floor(Date.now() / 1000), query = queryRelays, relays = relaysFor, relayLists = fetchRelayListsFor } = {}) {
+  const own = await relays(me);
+  const readUrls = readUrlsOf(own);
+  const ownUrls = unique([...readUrls, ...writeUrlsOf(own)]);
+
+  const [mine, addressed] = await Promise.all([
+    query(ownUrls, [{ kinds: [0, 3, 10000, 10003], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }]),
+    query(readUrls, [{ kinds: [1, 7], '#p': [me], limit: 300 }]),
+  ]);
+  const follow = pick(mine.events, 3, me);
+  const follows = unique(tagValues(follow ?? { tags: [] }, 'p').filter(isHex64)).slice(0, MAX_FOLLOWS);
+  const bookmarks = pick(mine.events, 10003, me);
+  const mutes = pick(mine.events, 10000, me);
+
+  const lists = await relayLists(follows);
+  const jobs = [];
+  for (const [url, authors] of groupFollowsByRelay(follows, lists)) {
+    for (let i = 0; i < authors.length; i += CHUNK) {
+      const chunk = authors.slice(i, i + CHUNK);
+      jobs.push(
+        query([url], [
+          { kinds: [1], authors: chunk, since: now() - NOTE_WINDOW_SECONDS, limit: 500 },
+          { kinds: [0], authors: chunk },
+        ]),
+      );
+    }
+  }
+  const followResults = await Promise.all(jobs);
+  const followReached = followResults.reduce((sum, result) => sum + result.reached, 0);
+
+  // 保存していない、ブックマークの投稿だけを取りに行く
+  const missingIds = tagValues(bookmarks ?? { tags: [] }, 'e').filter((id) => isHex64(id) && !knownIds.has(id));
+  const bookmarked = missingIds.length
+    ? await query(unique([...readUrls, FALLBACK_RELAY]), [{ ids: missingIds.slice(0, 200), kinds: [1] }])
+    : { events: [], reached: 0 };
+
+  // 受信に出てくる人（返信やメンションの相手）と、ミュートの人の名前
+  const nameAuthors = unique([
+    ...addressed.events.map((event) => event.pubkey),
+    ...tagValues(mutes ?? { tags: [] }, 'p'),
+  ])
+    .filter((pubkey) => isHex64(pubkey) && pubkey !== me)
+    .slice(0, MAX_MENTION_AUTHORS);
+  const names = nameAuthors.length
+    ? await query(readUrls, [{ kinds: [0], authors: nameAuthors }])
+    : { events: [], reached: 0 };
+
+  const followEvents = followResults.flatMap((result) => result.events);
+  return {
+    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached,
+    own: {
+      profile: pick(mine.events, 0, me),
+      follow,
+      mutes,
+      bookmarks,
+      relay: own.event ?? null,
+      read: own.read,
+      write: own.write,
+    },
+    follows,
+    notes: [
+      ...mine.events.filter((event) => event.kind === 1 && event.pubkey === me),
+      ...addressed.events.filter((event) => event.kind === 1),
+      ...followEvents.filter((event) => event.kind === 1),
+      ...bookmarked.events.filter((event) => event.kind === 1),
+    ],
+    reactions: addressed.events.filter((event) => event.kind === 7),
+    profiles: [...followEvents, ...names.events].filter((event) => event.kind === 0),
+    relayLists: [...lists.values()].map((list) => list.event).filter(Boolean),
+  };
+}
+
+// 一つの投稿への返信とリアクション（読む画面を開いたとき）。urls は、その人の書き込み用リレーを含めて渡す
+export async function fetchThread(id, { urls, query = queryRelays }) {
+  const { events, reached } = await query(urls, [{ kinds: [1, 7], '#e': [id], limit: 300 }]);
+  return {
+    reached,
+    notes: events.filter((event) => event.kind === 1),
+    reactions: events.filter((event) => event.kind === 7),
+  };
+}
+
+// 投稿を id で取る（返信の先を読むとき）
+export async function fetchNotesByIds(ids, { urls, query = queryRelays }) {
+  const wanted = unique(ids.filter(isHex64)).slice(0, 200);
+  if (wanted.length === 0) return { reached: 0, notes: [] };
+  const { events, reached } = await query(urls, [{ ids: wanted, kinds: [1] }]);
+  return { reached, notes: events.filter((event) => event.kind === 1) };
+}
+
+// 読む画面で読みに行くリレー：ご自身の読み先と yabu.me、それに相手の書き込み用リレー
+export function threadUrls(route, authorList) {
+  const extra = (authorList?.write ?? []).map(normalizeRelayUrl).filter(Boolean);
+  return unique([...readUrlsOf(route), ...extra, FALLBACK_RELAY]);
+}

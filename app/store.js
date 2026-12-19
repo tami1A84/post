@@ -1,0 +1,213 @@
+// 画面が読む状態。リレーから読んだ内容は sync の結果を absorb で入れる（新しい方を残す）。
+// 端末に保存する形は toRecord / fromRecord で行き来する。端末だけの記録（既読・下書き・VIP・箱の並び）も、同じ記録に入れる。
+// 書き込みの途中の投稿は、一時的な id（pending:…）で notes に入る。保存には入れない。
+import { isHex64, isNewer, isWellFormed, tagValues } from './events.js';
+import { parseRelayTags } from './relay-list.js';
+
+export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'bookmarks', 'mutes']);
+const MAX_NOTES = 400;
+const MAX_REACTIONS = 800;
+const MAX_PROFILES = 1500;
+const MAX_RELAY_LISTS = 1500;
+const MAX_READ = 4000;
+const MAX_DRAFTS = 50;
+
+export function defaultLocal() {
+  return {
+    read: new Set(),
+    baseline: 0, // 初回の同期の時刻。これより前のものは、既読として扱う
+    vip: [],
+    boxes: DEFAULT_BOXES.map((id) => ({ id, visible: true })),
+    lastBox: 'inbox',
+    filter: 'all',
+    drafts: [],
+    flags: { firstPostConfirmed: false },
+  };
+}
+
+function freshState() {
+  return {
+    me: null, // { pubkey }
+    profile: null, // 自分の kind:0
+    followEvent: null, // 自分の kind:3
+    follows: new Set(),
+    mutesEvent: null, // 自分の kind:10000
+    bookmarksEvent: null, // 自分の kind:10003
+    relayEvent: null, // 自分の kind:10002
+    relays: { read: [], write: [] },
+    notes: new Map(), // id → kind:1
+    reactions: new Map(), // id → kind:7
+    profiles: new Map(), // 公開鍵 → kind:0
+    relayLists: new Map(), // 公開鍵 → kind:10002
+    pending: new Map(), // 一時的な id → true（送信中）
+    local: defaultLocal(),
+    sync: { status: 'idle', at: 0 }, // idle・cached（保存から出した）・loading・done・error
+    ui: {
+      sheet: null, // 開いているシート（種類と中身）
+      compose: null, // 新規ポストのシート（開いているときだけ）
+      notice: '',
+      unreadOnly: false,
+      reactionPending: new Map(), // 投稿の id → 送信中の絵文字（取り消すときは null）
+    },
+    signin: { support: 'checking', busy: false, notice: '', choice: null },
+    keys: { sheet: null, busy: false, notice: '', pending: null, saved: false, exportStep: null },
+  };
+}
+
+let state = freshState();
+const listeners = new Set();
+
+export const getState = () => state;
+
+export function subscribe(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function emit() {
+  for (const listener of listeners) listener(state);
+}
+
+export function update(patch) {
+  state = Object.freeze({ ...state, ...patch });
+  emit();
+}
+
+// Map や Set を直接変えたあとに呼ぶ（画面を組み直す）
+export const touch = emit;
+
+// 同じ鍵の別の画面へ戻すときに使う。鍵を外すと、残りのものはすべて消す
+export function resetAccount() {
+  const keep = { signin: state.signin, keys: state.keys };
+  state = Object.freeze({ ...freshState(), ...keep, signin: { ...state.signin, busy: false, notice: '', choice: null } });
+  emit();
+}
+
+// 新しい方を残す。古いものや形の違うものは捨てる
+function replaceable(current, event, kind, pubkey) {
+  if (!event || !isWellFormed(event) || event.kind !== kind || event.pubkey !== pubkey) return current;
+  return !current || isNewer(event, current) ? event : current;
+}
+
+// 上限を超えたら、古いものから減らす（pending の投稿は消さない）
+function cap(map, limit, keep = () => false) {
+  if (map.size <= limit) return;
+  const sorted = [...map.entries()].sort((a, b) => (a[1].created_at ?? 0) - (b[1].created_at ?? 0));
+  for (const [key, event] of sorted) {
+    if (map.size <= limit) break;
+    if (!keep(key, event)) map.delete(key);
+  }
+}
+
+// 同期の結果を入れる（sync.syncAccount の戻り値）。取れたものは、古いものより新しい時だけ置き換える
+export function absorb(patch) {
+  const s = state;
+  const pubkey = s.me?.pubkey ?? '';
+  const profile = replaceable(s.profile, patch.own.profile, 0, pubkey);
+  const followEvent = replaceable(s.followEvent, patch.own.follow, 3, pubkey);
+  const mutesEvent = replaceable(s.mutesEvent, patch.own.mutes, 10000, pubkey);
+  const bookmarksEvent = replaceable(s.bookmarksEvent, patch.own.bookmarks, 10003, pubkey);
+  const relayEvent = replaceable(s.relayEvent, patch.own.relay, 10002, pubkey);
+
+  for (const event of patch.notes) if (isWellFormed(event)) s.notes.set(event.id, event);
+  cap(s.notes, MAX_NOTES, (key) => s.pending.has(key) || s.bookmarksEvent?.tags.some((t) => t[0] === 'e' && t[1] === key));
+  for (const event of patch.reactions) if (isWellFormed(event)) s.reactions.set(event.id, event);
+  cap(s.reactions, MAX_REACTIONS);
+  for (const event of patch.profiles) {
+    if (!isWellFormed(event) || event.kind !== 0) continue;
+    const current = s.profiles.get(event.pubkey);
+    if (!current || isNewer(event, current)) s.profiles.set(event.pubkey, event);
+  }
+  cap(s.profiles, MAX_PROFILES);
+  for (const event of patch.relayLists) {
+    if (!isWellFormed(event) || event.kind !== 10002) continue;
+    const current = s.relayLists.get(event.pubkey);
+    if (!current || isNewer(event, current)) s.relayLists.set(event.pubkey, event);
+  }
+  cap(s.relayLists, MAX_RELAY_LISTS);
+
+  const follows = followEvent === s.followEvent ? s.follows : followsOf(followEvent);
+  const relays = relayEvent === s.relayEvent ? s.relays : { read: patch.own.read, write: patch.own.write };
+  update({ profile, followEvent, follows, mutesEvent, bookmarksEvent, relayEvent, relays });
+}
+
+function followsOf(event) {
+  return new Set(event ? tagValues(event, 'p').filter(isHex64) : []);
+}
+
+// 端末に保存する形。pending（送信中）の投稿は入れない
+export function toRecord(s) {
+  const notes = [...s.notes.values()].filter((event) => !s.pending.has(event.id));
+  return {
+    own: [s.profile, s.followEvent, s.mutesEvent, s.bookmarksEvent, s.relayEvent].filter(Boolean),
+    notes,
+    reactions: [...s.reactions.values()],
+    profiles: [...s.profiles.values()].slice(-MAX_PROFILES),
+    relayLists: [...s.relayLists.values()].slice(-MAX_RELAY_LISTS),
+    local: {
+      read: [...s.local.read].slice(-MAX_READ),
+      baseline: s.local.baseline,
+      vip: s.local.vip,
+      boxes: s.local.boxes,
+      lastBox: s.local.lastBox,
+      filter: s.local.filter,
+      drafts: s.local.drafts,
+      flags: s.local.flags,
+    },
+  };
+}
+
+// 保存から読んだものを、画面の状態の形にする。形が違うものは捨てる
+export function fromRecord(record, pubkey) {
+  const own = (kind) => record.own.find((event) => event.kind === kind && event.pubkey === pubkey) ?? null;
+  const followEvent = own(3);
+  const relayEvent = own(10002);
+  const notes = new Map(record.notes.filter((event) => event.kind === 1).map((event) => [event.id, event]));
+  const reactions = new Map(record.reactions.filter((event) => event.kind === 7).map((event) => [event.id, event]));
+  const profiles = new Map(record.profiles.filter((event) => event.kind === 0).map((event) => [event.pubkey, event]));
+  const relayLists = new Map(record.relayLists.filter((event) => event.kind === 10002).map((event) => [event.pubkey, event]));
+  return {
+    profile: own(0),
+    followEvent,
+    follows: followsOf(followEvent),
+    mutesEvent: own(10000),
+    bookmarksEvent: own(10003),
+    relayEvent,
+    relays: relayEvent ? parseRelayTags(relayEvent.tags) : { read: [], write: [] },
+    notes,
+    reactions,
+    profiles,
+    relayLists,
+    local: sanitizeLocal(record.local),
+  };
+}
+
+const isString = (value) => typeof value === 'string';
+
+// 保存から読んだ端末の記録を、形を確かめてから使う（壊れていれば既定の値）
+export function sanitizeLocal(raw) {
+  if (!raw || typeof raw !== 'object') return defaultLocal();
+  // 箱は、知っている id だけを一度ずつ残し、足りないものは末尾に表示ありで足す（受信は常に表示）
+  const known = Array.isArray(raw.boxes)
+    ? raw.boxes
+        .filter((box) => DEFAULT_BOXES.includes(box?.id))
+        .filter((box, index, all) => all.findIndex((other) => other.id === box.id) === index)
+        .map((box) => ({ id: box.id, visible: box.id === 'inbox' ? true : box.visible !== false }))
+    : [];
+  const missing = DEFAULT_BOXES.filter((id) => !known.some((box) => box.id === id)).map((id) => ({ id, visible: true }));
+  const drafts = Array.isArray(raw.drafts)
+    ? raw.drafts.filter((d) => d && isString(d.id) && isString(d.text)).slice(0, MAX_DRAFTS)
+    : [];
+  return {
+    read: new Set(Array.isArray(raw.read) ? raw.read.filter(isString).slice(-MAX_READ) : []),
+    baseline: Number.isSafeInteger(raw.baseline) ? raw.baseline : 0,
+    vip: Array.isArray(raw.vip) ? raw.vip.filter(isHex64) : [],
+    boxes: [...known, ...missing],
+    lastBox: DEFAULT_BOXES.includes(raw.lastBox) ? raw.lastBox : 'inbox',
+    filter: ['all', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
+    drafts,
+    flags: { firstPostConfirmed: raw.flags?.firstPostConfirmed === true },
+  };
+}
+
+export { MAX_DRAFTS };
