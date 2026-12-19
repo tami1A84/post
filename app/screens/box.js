@@ -50,7 +50,7 @@ function rowNodeFor(state, row, { box, isInbox }) {
   if (row.type === 'note') {
     const swipe = {
       right: isInbox || box === 'vip' ? readAction(row.unread, () => (row.unread ? markRead([row.key]) : markUnread([row.key]))) : null,
-      left: row.pending || !isHex64(row.id) ? null : { label: isBookmarked(row.id) ? 'ブックマーク\nを外す' : 'ブックマーク\nに追加', icon: 'bookmark', run: () => toggleBookmark(row.id) },
+      left: row.pending || !isHex64(row.id) ? null : { label: isBookmarked(row.id) ? '保存を外す' : '保存', icon: 'bookmark', run: () => toggleBookmark(row.id) },
     };
     return noteRow(state, row, { swipe });
   }
