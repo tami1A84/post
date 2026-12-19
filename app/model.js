@@ -15,6 +15,22 @@ export const BOXES = Object.freeze({
 });
 export const BOX_IDS = Object.freeze(Object.keys(BOXES));
 
+// 箱の並べ替え（端末の記録）。同じ組の中だけで動かし、受信は動かさず、受信より上にも置かない。position は組の中での新しい位置（範囲の外は端に寄せる）
+export function placedBoxes(boxes, id, position) {
+  const group = BOXES[id]?.group;
+  const members = boxes.filter((box) => BOXES[box.id]?.group === group);
+  const from = members.findIndex((box) => box.id === id);
+  if (id === 'inbox' || !group || from < 0) return boxes;
+  const floor = members[0]?.id === 'inbox' ? 1 : 0;
+  const to = Math.min(Math.max(position, floor), members.length - 1);
+  if (to === from) return boxes;
+  const order = [...members];
+  const [moved] = order.splice(from, 1);
+  order.splice(to, 0, moved);
+  let next = 0;
+  return boxes.map((box) => (BOXES[box.id]?.group === group ? order[next++] : box));
+}
+
 // リアクションの絵文字。ハート（+）は ♡ として表示する（foundation.voice）
 export const HEART = '+';
 export const symbolOf = (content) => (content === HEART || !content ? '♡' : [...content].slice(0, 4).join(''));

@@ -1079,12 +1079,28 @@ dialog.sheet[open] {
   font: var(--text-body);
 }
 
-.box-row__move {
+.box-row__grip {
   flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--label-secondary);
+  cursor: grab;
+  touch-action: none;
 }
 
-.box-row__move:disabled {
-  color: var(--label-tertiary);
+.box-row__grip--none {
+  visibility: hidden;
+}
+
+.box-row--moving {
+  position: relative;
+  z-index: 1;
+  background: var(--surface-pressed);
 }
 
 .compose {

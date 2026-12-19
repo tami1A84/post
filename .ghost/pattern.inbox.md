@@ -18,7 +18,7 @@ materials:
 
 ## Rules
 
-- 上部：左にガラスの円の戻る（`aria-label="メールボックス"`）、右にガラスの円の「…」（すべて既読にする、など）。
+- 上部：左にガラスの円の戻る（`aria-label="受信ボックス"`）、右にガラスの円の「…」（すべて既読にする、など）。
 - 大きなタイトル「受信」、その下に「アップデート：たった今」。
 - フィルター（横に並ぶカプセル、横にスクロール）：「すべて」「あなた宛て」「リアクション」。最初は「すべて」。
   選んだフィルターは端末に保存する。
@@ -49,7 +49,7 @@ materials:
 ```html
 <body class="screen screen--plain">
   <header class="nav">
-    <a class="glass glass--circle" href="#/mailboxes" aria-label="メールボックス"><svg class="icon" aria-hidden="true"><!-- chevron-left --></svg></a>
+    <a class="glass glass--circle" href="#/mailboxes" aria-label="受信ボックス"><svg class="icon" aria-hidden="true"><!-- chevron-left --></svg></a>
     <span class="nav__title" aria-hidden="true">受信</span>
     <button class="glass glass--circle" type="button" aria-label="その他"><svg class="icon" aria-hidden="true"><!-- ellipsis --></svg></button>
   </header>

@@ -20,7 +20,7 @@ import {
   discardDraft,
   keepDraft,
   markAllRead,
-  moveBox,
+  placeBox,
   nostrRefOf,
   openCompose,
   react,
@@ -504,11 +504,9 @@ function boxMenuBody(s, box) {
 function boxesBody(s) {
   const rows = s.local.boxes.map((box) => {
     const meta = BOXES[box.id];
-    const groupMates = s.local.boxes.filter((other) => BOXES[other.id].group === meta.group);
-    const position = groupMates.findIndex((other) => other.id === box.id);
     return el(
       'div',
-      { class: 'box-row' },
+      { class: 'box-row', 'data-box': box.id, 'data-group': meta.group },
       icon(meta.icon, 'box-row__icon'),
       el('span', { class: 'box-row__title', text: meta.title }),
       el('input', {
@@ -519,23 +517,75 @@ function boxesBody(s) {
         'aria-label': `${meta.title}を表示`,
         onchange: (event) => setBoxVisible(box.id, event.currentTarget.checked),
       }),
-      el('button', {
-        class: 'glass glass--circle box-row__move',
-        type: 'button',
-        'aria-label': `${meta.title}を上へ`,
-        disabled: box.id === 'inbox' || position <= 0,
-        onclick: () => moveBox(box.id, -1),
-      }, icon('up')),
-      el('button', {
-        class: 'glass glass--circle box-row__move',
-        type: 'button',
-        'aria-label': `${meta.title}を下へ`,
-        disabled: box.id === 'inbox' || position >= groupMates.length - 1,
-        onclick: () => moveBox(box.id, 1),
-      }, icon('down')),
+      box.id === 'inbox'
+        ? el('span', { class: 'box-row__grip box-row__grip--none', 'aria-hidden': 'true' })
+        : el(
+            'button',
+            {
+              class: 'box-row__grip',
+              type: 'button',
+              'aria-label': `${meta.title}を並べ替える`,
+              'data-grip': box.id,
+              onpointerdown: (event) => startBoxDrag(event, box.id),
+              onkeydown: (event) => boxGripKey(event, box.id),
+            },
+            icon('grip'),
+          ),
     );
   });
   return { title: '受信ボックスを編集', nodes: [...rows, text('受信は、いつも一番上にあります。'), actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '完了', onclick: dismissSheet }))] };
+}
+
+// 箱の並べ替え。同じ組の行の中で、つまみを上下にドラッグする。ドラッグの途中では並びを変えず、離したところで決める
+function boxGroupRows(row) {
+  return [...row.parentElement.querySelectorAll('.box-row')].filter((node) => node.dataset.group === row.dataset.group);
+}
+
+function startBoxDrag(event, id) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  const handle = event.currentTarget;
+  const row = handle.closest('.box-row');
+  const rows = boxGroupRows(row);
+  const others = rows.filter((node) => node !== row);
+  const start = rows.indexOf(row);
+  const middle = (node) => {
+    const rect = node.getBoundingClientRect();
+    return (rect.top + rect.bottom) / 2;
+  };
+  const startMiddle = middle(row);
+  const startY = event.clientY;
+  let target = start;
+  handle.setPointerCapture(event.pointerId);
+  row.classList.add('box-row--moving');
+  const onMove = (move) => {
+    const dy = move.clientY - startY;
+    row.style.transform = `translateY(${dy}px)`;
+    const here = startMiddle + dy;
+    target = others.filter((node) => middle(node) < here).length;
+  };
+  const onEnd = (end) => {
+    handle.removeEventListener('pointermove', onMove);
+    handle.removeEventListener('pointerup', onEnd);
+    handle.removeEventListener('pointercancel', onEnd);
+    row.classList.remove('box-row--moving');
+    row.style.transform = '';
+    if (end.type === 'pointerup' && target !== start) placeBox(id, target);
+  };
+  handle.addEventListener('pointermove', onMove);
+  handle.addEventListener('pointerup', onEnd);
+  handle.addEventListener('pointercancel', onEnd);
+}
+
+// 上下キーでも、組の中で一つずつ動かせる。並びを描き直したあとは、同じつまみにフォーカスを戻す
+function boxGripKey(event, id) {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const row = event.currentTarget.closest('.box-row');
+  const rows = boxGroupRows(row);
+  const to = rows.indexOf(row) + (event.key === 'ArrowUp' ? -1 : 1);
+  if (to < 0 || to >= rows.length) return;
+  placeBox(id, to);
+  requestAnimationFrame(() => document.querySelector(`[data-grip="${id}"]`)?.focus());
 }
 
 function personMenuBody(s, pubkey) {
