@@ -4,7 +4,8 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { BOXES, HEART, context, inboxRows, nameOf, profileOf, reactionsTo, symbolOf } from '../model.js';
+import { BOXES, HEART, context, customEmojiOf, inboxRows, nameOf, profileOf, reactionKeyOf, reactionsTo, symbolOf } from '../model.js';
+import { glyphNode } from './rows.js';
 import { shortNpub } from '../format.js';
 import { KIND } from '../write.js';
 import { personHref } from './rows.js';
@@ -411,7 +412,7 @@ function reactorsBody(s, id) {
       { class: 'person-row', href: personHref(event.pubkey), onclick: () => dismissSheet() },
       avatar({ picture: profileOf(s, event.pubkey).picture, name }),
       el('span', { class: 'person-row__name', text: name }),
-      el('span', { class: 'person-row__symbol', text: symbolOf(event.content) }),
+      el('span', { class: 'person-row__symbol' }, glyphNode(reactionKeyOf(event), customEmojiOf(event))),
     );
   });
   return {

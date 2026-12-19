@@ -204,7 +204,7 @@ export function sanitizeLocal(raw) {
     vip: Array.isArray(raw.vip) ? raw.vip.filter(isHex64) : [],
     boxes: [...known, ...missing],
     lastBox: DEFAULT_BOXES.includes(raw.lastBox) ? raw.lastBox : 'inbox',
-    filter: ['all', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
+    filter: ['all', 'follow', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
     drafts,
     flags: { firstPostConfirmed: raw.flags?.firstPostConfirmed === true },
   };

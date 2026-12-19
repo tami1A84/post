@@ -20,7 +20,7 @@ materials:
 
 - 上部：左にガラスの円の戻る（`aria-label="受信ボックス"`）、右にガラスの円の「…」（すべて既読にする、など）。
 - 大きなタイトル「受信」、その下に「アップデート：たった今」。
-- フィルター（横に並ぶカプセル、横にスクロール）：「すべて」「あなた宛て」「リアクション」。最初は「すべて」。
+- フィルター（横に並ぶカプセル、横にスクロール）：「フォロー」「あなた宛て」「リアクション」「すべてのイベント」。選んだ項目だけ文字を出し、ほかはアイコンだけ（名前は `aria-label`）。最初は「すべてのイベント」（オーナーの指示、2026-12-20）。
   選んだフィルターは端末に保存する。
 - 投稿の行：左に未読の点（`--seal`、未読のときだけ）、アバター（`--avatar-row`）、
   1行目に名前（未読なら太字）と右に時刻（`--label-secondary`）と「›」、
@@ -59,9 +59,10 @@ materials:
     <p class="large-title__status">アップデート：たった今</p>
 
     <div class="chips" role="tablist" aria-label="フィルター">
-      <button class="chip" role="tab" aria-selected="true">すべて</button>
-      <button class="chip" role="tab" aria-selected="false">あなた宛て</button>
-      <button class="chip" role="tab" aria-selected="false">リアクション</button>
+      <button class="chip" role="tab" aria-selected="false" aria-label="フォロー" title="フォロー"><svg class="icon"><use href="#i-person"/></svg></button>
+      <button class="chip" role="tab" aria-selected="false" aria-label="あなた宛て" title="あなた宛て"><svg class="icon"><use href="#i-at"/></svg></button>
+      <button class="chip" role="tab" aria-selected="false" aria-label="リアクション" title="リアクション"><svg class="icon"><use href="#i-heart"/></svg></button>
+      <button class="chip" role="tab" aria-selected="true" aria-label="すべてのイベント"><svg class="icon"><use href="#i-list"/></svg><span class="chip__text">すべてのイベント</span></button>
     </div>
 
     <ol class="list list--plain">

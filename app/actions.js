@@ -139,7 +139,8 @@ export async function loadThread(id) {
   const s = getState();
   const note = s.notes.get(id);
   const authorList = note ? parseRelayTags(s.relayLists.get(note.pubkey)?.tags ?? []) : null;
-  const urls = threadUrls(s.relays, authorList);
+  // 投稿がまだ端末にないとき（リアクションの先が、最新の投稿の外にあるとき）は、ご自身の書き込み用リレーも読む
+  const urls = note ? threadUrls(s.relays, authorList) : [...new Set([...threadUrls(s.relays, null), ...writeUrlsOf(s.relays)])];
   const thread = await fetchThread(id, { urls });
   let found = null;
   if (!note) {

@@ -1,7 +1,7 @@
 // 同期（ローカルファースト）。保存した内容を先に出し、リレーから新しい分を後から足す。
 // 読みは REQ と CLOSE だけ（relay.js）。受け取ったものは、そこで形・id・署名を確かめてある。
 // 送る先は決めない（書き込みは write.js）。ここは読むだけ。
-import { isHex64, newest, tagValues } from './events.js';
+import { isHex64, lastTagValue, newest, tagValues } from './events.js';
 import { queryRelays, normalizeRelayUrl } from './relay.js';
 import { FALLBACK_RELAY, fetchRelayListsFor, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
 
@@ -83,8 +83,12 @@ export async function syncAccount(me, { knownIds = new Set(), now = () => Math.f
     : { events: [], reached: 0 };
 
   const followEvents = followResults.flatMap((result) => result.events);
+  // リアクションの対象（投稿）で、まだ持っていないものを、ご自身のリレーから取る。最新の投稿の外にある自分の投稿も、引用して開けるように
+  const have = new Set([...knownIds, ...[...mine.events, ...addressed.events, ...followEvents, ...bookmarked.events].map((event) => event.id)]);
+  const targetIds = unique(addressed.events.filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e')).filter((id) => isHex64(id) && !have.has(id)));
+  const targets = targetIds.length ? await query(unique([...ownUrls, FALLBACK_RELAY]), [{ ids: targetIds.slice(0, 200), kinds: [1] }]) : { events: [], reached: 0 };
   return {
-    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached,
+    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached + targets.reached,
     own: {
       profile: pick(mine.events, 0, me),
       follow,
@@ -100,6 +104,7 @@ export async function syncAccount(me, { knownIds = new Set(), now = () => Math.f
       ...addressed.events.filter((event) => event.kind === 1),
       ...followEvents.filter((event) => event.kind === 1),
       ...bookmarked.events.filter((event) => event.kind === 1),
+      ...targets.events.filter((event) => event.kind === 1 && targetIds.includes(event.id)),
     ],
     reactions: addressed.events.filter((event) => event.kind === 7),
     profiles: [...followEvents, ...names.events].filter((event) => event.kind === 0),

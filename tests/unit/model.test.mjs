@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -160,4 +160,35 @@ test('ご自身の名前は、同期で読んだ自分の kind:0（state.profile
   assert.equal(nameOf(state, ALICE.pubkey), 'あいこ');
   assert.equal(nameOf({ ...state, profile: null }, ALICE.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
   assert.equal(nameOf(state, BOB.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
+});
+
+test('フォロー：フォローしている人の投稿だけ。すべてのイベントは、あなた宛ても全部含む', () => {
+  const followed = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
+  const stranger = signed(CAROL, { content: 'あなた宛て', tags: [['p', ALICE.pubkey]], created_at: TIME + 1 });
+  const state = stateWith({ follows: [BOB], notes: [followed, stranger] });
+  const rows = inboxRows(state);
+  assert.deepEqual(filterRows(state, rows, { filter: 'follow' }).map((row) => row.id), [followed.id]);
+  assert.deepEqual(filterRows(state, rows, { filter: 'addressed' }).map((row) => row.id), [stranger.id]);
+  assert.equal(filterRows(state, rows, { filter: 'all' }).length, 2);
+});
+
+test('カスタム絵文字：:名前: と、同じ名前の emoji タグ（https の画像）がそろうものだけ、画像で出す', () => {
+  const custom = signed(BOB, { kind: 7, content: ':blobcat:', tags: [['emoji', 'blobcat', 'https://emoji.example/blobcat.png']] });
+  assert.deepEqual(customEmojiOf(custom), { shortcode: 'blobcat', url: 'https://emoji.example/blobcat.png' });
+  const insecure = signed(BOB, { kind: 7, content: ':blobcat:', tags: [['emoji', 'blobcat', 'http://emoji.example/blobcat.png']] });
+  assert.equal(customEmojiOf(insecure), null);
+  const missing = signed(BOB, { kind: 7, content: ':blobcat:', tags: [] });
+  assert.equal(customEmojiOf(missing), null);
+  assert.equal(customEmojiOf(signed(BOB, { kind: 7, content: '+' })), null);
+});
+
+test('リアクションの集計：カスタム絵文字は「:名前:」でまとめ、画像の元（url）を持つ', () => {
+  const target = signed(ALICE, { content: '対象', created_at: TIME });
+  const heart = signed(BOB, { kind: 7, content: '+', tags: [['e', target.id]], created_at: TIME + 1 });
+  const custom = signed(CAROL, { kind: 7, content: ':blobcat:', tags: [['e', target.id], ['emoji', 'blobcat', 'https://emoji.example/blobcat.png']], created_at: TIME + 2 });
+  const state = stateWith({ notes: [target], reactions: [heart, custom] });
+  const summary = reactionSummary(state, target.id);
+  assert.deepEqual(new Map(summary.counts), new Map([['♡', 1], [':blobcat:', 1]]));
+  assert.equal(summary.glyphs.get(':blobcat:').url, 'https://emoji.example/blobcat.png');
+  assert.equal(summary.glyphs.get('♡'), null);
 });

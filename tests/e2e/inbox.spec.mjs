@@ -1,8 +1,12 @@
 // 受信：フォローの投稿、あなた宛て、リアクションが混ざって並ぶ。自分の投稿は入らない。フィルター・検索・読む画面。
 import { expect, test } from '@playwright/test';
-import { enterInbox } from '../support/app-helpers.mjs';
-import { trackErrors } from '../support/passkey-helpers.mjs';
-import { stubRelays } from '../support/relay-mock.mjs';
+import { BOB, CAROL, ME, connectRelay, enterInbox, eventsForInbox, importAccount, seed } from '../support/app-helpers.mjs';
+import { signed } from '../support/signing.mjs';
+import { trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
+import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
+
+// 1x1 の PNG（カスタム絵文字の画像の代わり）
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 const followsNote = (page) => page.getByRole('link', { name: /フォローの投稿です/ });
 const mention = (page) => page.getByRole('link', { name: /あなたへのメンションです/ });
@@ -84,5 +88,95 @@ test.describe('受信', () => {
     await stubRelays(page, {});
     await page.reload();
     await expect(followsNote(page)).toBeVisible();
+  });
+
+  test('フィルターは四つ。選んだ項目だけ文字で出し、ほかはアイコンだけ', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await expect(page.getByRole('tab')).toHaveCount(4);
+    await expect(page.getByRole('tab', { name: 'フォロー', exact: true }).locator('.chip__text')).toBeHidden();
+    await expect(page.getByRole('tab', { name: 'あなた宛て', exact: true }).locator('.chip__text')).toBeHidden();
+    await expect(page.getByRole('tab', { name: 'リアクション', exact: true }).locator('.chip__text')).toBeHidden();
+    await expect(page.getByRole('tab', { name: 'すべてのイベント', exact: true }).locator('.chip__text')).toBeVisible();
+  });
+
+  test('フォローを選ぶと、フォローしている人の投稿だけになる', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('tab', { name: 'フォロー', exact: true }).click();
+    await expect(followsNote(page)).toBeVisible();
+    await expect(mention(page)).toHaveCount(0);
+    await expect(reactionRow(page)).toHaveCount(0);
+  });
+
+  test('カスタム絵文字のリアクションは、画像で出る', async ({ page, context }) => {
+    const { events, ids } = eventsForInbox();
+    const custom = signed(CAROL.sk, {
+      kind: 7,
+      content: ':blobcat:',
+      tags: [['e', ids.myNote], ['p', ME.pubkey], ['emoji', 'blobcat', 'https://emoji.example/blobcat.png']],
+      created_at: Math.floor(Date.now() / 1000) - 60,
+    });
+    await connectRelay(page, [...events, custom]);
+    await page.route('https://emoji.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    const image = reactionRow(page).locator('img.emoji-img');
+    await expect(image).toHaveAttribute('alt', ':blobcat:');
+    await expect(image).toHaveAttribute('src', 'https://emoji.example/blobcat.png');
+    await expect(image).toBeVisible();
+  });
+
+  test('リアクションの先の投稿が、最新の投稿の外にあっても、行に引用が出て、開ける', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    // 古いご自身の投稿。普通の読みには出ず、id で聞かれたときだけ返す（最新の投稿の外にある場合）
+    const old = signed(ME.sk, { content: '古いわたしの投稿です', created_at: now - 3 * 86400 });
+    const reaction = signed(BOB.sk, { kind: 7, content: '+', tags: [['e', old.id], ['p', ME.pubkey]], created_at: now - 300 });
+    const relay = statefulRelay();
+    seed(relay, [...events, reaction]);
+    const reveal = (raw) => {
+      let message;
+      try {
+        message = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (message[0] === 'REQ' && message.slice(2).some((filter) => Array.isArray(filter.ids) && filter.ids.includes(old.id))) relay.store.set(old.id, old);
+    };
+    const handler = (ws) =>
+      relay.handler({
+        send: (data) => ws.send(data),
+        onMessage: (callback) =>
+          ws.onMessage((raw) => {
+            reveal(raw);
+            callback(raw);
+          }),
+      });
+    await stubRelays(page, { 'directory.yabu.me': handler, 'yabu.me': handler });
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    const oldRow = page.locator('.row--reaction', { hasText: '古いわたしの投稿です' });
+    await expect(oldRow.locator('.row__quote')).toHaveText('古いわたしの投稿です');
+    await oldRow.click();
+    await expect(page.locator('.reader__body')).toHaveText('古いわたしの投稿です');
+  });
+
+  test.describe('スワイプ（ダークモード）', () => {
+    test.use({ colorScheme: 'dark' });
+
+    test('投稿を右へ動かすと、操作の名前とアイコンが行の下に見える', async ({ page, context }) => {
+      await enterInbox(page, context);
+      const row = followsNote(page);
+      const box = await row.boundingBox();
+      const y = box.y + box.height / 2;
+      await page.mouse.move(box.x + box.width / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 100, y, { steps: 10 });
+      const panel = row.locator('xpath=..').locator('.swipe__back--right');
+      await expect(panel).toBeVisible();
+      await expect(panel).toContainText(/既読にする|未読にする/);
+      // 面は --tint（ダークでは白に近い灰色）。文字と同じ色の面にならない
+      expect(await panel.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(245, 245, 247)');
+      await page.mouse.up();
+    });
   });
 });

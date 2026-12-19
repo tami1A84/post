@@ -9,7 +9,7 @@ import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, t
 import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
 import { isImageUrl, segmentsOf } from '../content.js';
 import { parentRefOf } from '../nip10.js';
-import { headOf, noteHref, noteRow, personHref } from './rows.js';
+import { glyphNode, headOf, noteHref, noteRow, personHref } from './rows.js';
 import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
@@ -92,8 +92,12 @@ function photoNodes(content) {
 function reactionsNode(state, id) {
   const summary = reactionSummary(state, id);
   if (summary.total === 0) return null;
-  const text = summary.counts.map(([symbol, count]) => `${symbol} ${count}`).join('　');
-  return el('button', { class: 'reactions', type: 'button', 'aria-label': `リアクション ${summary.total}件を見る`, onclick: () => openSheet({ kind: 'reactors', id }), text });
+  const items = [];
+  summary.counts.forEach(([key, count], index) => {
+    if (index) items.push('　');
+    items.push(glyphNode(key, summary.glyphs.get(key)), ` ${count}`);
+  });
+  return el('button', { class: 'reactions', type: 'button', 'aria-label': `リアクション ${summary.total}件を見る`, onclick: () => openSheet({ kind: 'reactors', id }) }, ...items);
 }
 
 function repliesNode(state, id) {
