@@ -1,7 +1,7 @@
 // パスキーを新しく作ってよい場所（flow.signin）。
-// 本番のドメインは、まだ人間に確認していないので空（null）にしてある。決まるまで、パスキーは localhost（開発とテスト）でだけ作れる。
-// 本番のドメインが決まったら、PRODUCTION_HOST に書く（ガイド：本番のドメインは人間に確認する）。
-export const PRODUCTION_HOST = null;
+// 一旦（オーナーの依頼、2026-12-20）：Vercel のドメインでも作れるようにする。本番のドメインが決まったら、ここを差し替える（ガイド：本番のドメインは人間に確認する）。
+// このドメインで作ったパスキーは、別のドメインでは使えない（rpId はホスト名に結びつく）。
+export const PRODUCTION_HOST = 'post-azure-iota.vercel.app';
 const DEVELOPMENT_HOSTS = ['localhost'];
 
 export function canCreatePasskey(hostname) {

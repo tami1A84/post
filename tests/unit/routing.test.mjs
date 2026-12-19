@@ -57,10 +57,12 @@ test('返信のタグ：親の root を引き継ぎ、親そのものを reply �
   assert.ok(tags.some((tag) => tag[0] === 'p' && tag[1] === BOB.pubkey));
 });
 
-test('パスキーを作ってよいのは localhost だけ（本番のドメインは未定）', () => {
+test('パスキーを作ってよいのは localhost と、一旦の本番のドメイン（Vercel）だけ', () => {
   assert.equal(canCreatePasskey('localhost'), true);
+  assert.equal(canCreatePasskey('post-azure-iota.vercel.app'), true);
   assert.equal(canCreatePasskey('192.168.1.5'), false);
   assert.equal(canCreatePasskey('example.com'), false);
+  assert.equal(canCreatePasskey('x.post-azure-iota.vercel.app'), false);
 });
 
 test('確認済みアドレス：name@domain だけを通す。名前は小文字にする', () => {
