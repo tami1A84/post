@@ -41,16 +41,16 @@ for (const scheme of ['light', 'dark']) {
       await page.screenshot({ path: `${SHOTS}/${scheme}-compose.png` });
     });
 
-    test(`メールボックス（${scheme}）`, async ({ page, context }) => {
+    test(`受信ボックス（${scheme}）`, async ({ page, context }) => {
       await enterInbox(page, context);
-      await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'メールボックス', exact: true, level: 1 })).toBeVisible();
+      await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '受信ボックス', exact: true, level: 1 })).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${scheme}-mailboxes.png` });
     });
 
     test(`鍵とセキュリティ・書き出し・リレー（${scheme}）`, async ({ page, context }) => {
       await enterInbox(page, context);
-      await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
+      await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
       await page.locator('.account__name').click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${scheme}-account-sheet.png` });
@@ -68,7 +68,7 @@ for (const scheme of ['light', 'dark']) {
       await page.screenshot({ path: `${SHOTS}/${scheme}-export-shown.png` });
       await page.getByRole('button', { name: '閉じる', exact: true }).click();
 
-      await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
+      await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
       await page.locator('.account__name').click();
       await page.getByRole('dialog').getByRole('link', { name: 'リレー', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'リレー', exact: true, level: 1 })).toBeVisible();

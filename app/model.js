@@ -34,8 +34,8 @@ export function profileOf(state, pubkey) {
   return parsed;
 }
 
-export function nameOf(state, pubkey, { verified = false } = {}) {
-  return displayName(pubkey, profileOf(state, pubkey), { verified });
+export function nameOf(state, pubkey, { verified = false, fallback } = {}) {
+  return displayName(pubkey, profileOf(state, pubkey), { verified, fallback });
 }
 
 const hexTags = (event, name) => (event ? tagValues(event, name).filter(isHex64) : []);

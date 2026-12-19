@@ -25,7 +25,7 @@ export function relaysView(state) {
   const build = (s) => {
     const route = { read: s.relays.read, write: s.relays.write };
     node.replaceChildren(
-      nav({ start: glassCircle({ icon: 'back', label: 'メールボックス', href: '#/mailboxes' }), title: 'リレー' }),
+      nav({ start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }), title: 'リレー' }),
       el(
         'main',
         { class: 'page' },

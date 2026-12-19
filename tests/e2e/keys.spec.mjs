@@ -9,9 +9,9 @@ import { signed } from '../support/signing.mjs';
 const startButton = (page) => page.getByRole('button', { name: 'パスキーで始める', exact: true });
 const heading = (page, name) => page.getByRole('heading', { name, exact: true, level: 1 });
 
-// メールボックス →（アカウントの見出し）→ 一覧の行（鍵とセキュリティ、リレー）
+// 受信ボックス →（アカウントの見出し）→ 一覧の行（鍵とセキュリティ、リレー）
 async function openFromAccount(page, name) {
-  await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
+  await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
   await page.locator('.account__name').click();
   await page.getByRole('dialog').getByRole('link', { name, exact: true }).click();
 }
@@ -28,9 +28,9 @@ test.describe('鍵とセキュリティ', () => {
     for (const name of ['秘密鍵を取り込む', 'バックアップを保存', '秘密鍵を書き出す', 'この端末からログアウト', 'この端末からアカウントを削除']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
     }
-    // 戻るボタンで、メールボックスに戻る
-    await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
-    await expect(heading(page, 'メールボックス')).toBeVisible();
+    // 戻るボタンで、受信ボックスに戻る
+    await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
+    await expect(heading(page, '受信ボックス')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -71,7 +71,7 @@ test.describe('鍵とセキュリティ', () => {
     // シートが開いたままでも、戻る（左端のスワイプと同じ履歴）で画面を離れる。開いていた表示は消える
     await page.goBack();
     await expect(page.locator('.keys-secret')).toHaveCount(0);
-    await expect(heading(page, 'メールボックス')).toBeVisible();
+    await expect(heading(page, '受信ボックス')).toBeVisible();
   });
 
   test('取り込んだ鍵を削除すると、バックアップがないと戻せないと伝え、はじめの画面に戻る', async ({ page, context }) => {
@@ -103,7 +103,7 @@ test.describe('鍵とセキュリティ', () => {
 test.describe('アカウントの一覧', () => {
   test('鍵とセキュリティとリレーへの行だけを出し、取り込み・ログアウトは鍵の画面に置く', async ({ page, context }) => {
     await enterInbox(page, context);
-    await page.getByRole('link', { name: 'メールボックス', exact: true }).click();
+    await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
     await page.locator('.account__name').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('link', { name: '鍵とセキュリティ', exact: true })).toBeVisible();
