@@ -107,6 +107,25 @@ test.describe('受信', () => {
     await expect(reactionRow(page)).toHaveCount(0);
   });
 
+  test('フォローには、フォローしている人の返信を入れない。すべてのイベントには入る', async ({ page, context }) => {
+    const { events, ids } = eventsForInbox();
+    const reply = signed(BOB.sk, {
+      content: 'フォローの人の返信です',
+      tags: [['e', ids.carolMention, '', 'root'], ['p', CAROL.pubkey]],
+      created_at: Math.floor(Date.now() / 1000) - 120,
+    });
+    await connectRelay(page, [...events, reply]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    const replyLink = page.getByRole('link', { name: /フォローの人の返信です/ });
+    await expect(replyLink).toBeVisible();
+    await page.getByRole('tab', { name: 'フォロー', exact: true }).click();
+    await expect(followsNote(page)).toBeVisible();
+    await expect(replyLink).toHaveCount(0);
+    await page.getByRole('tab', { name: 'すべてのイベント', exact: true }).click();
+    await expect(replyLink).toBeVisible();
+  });
+
   test('カスタム絵文字のリアクションは、画像で出る', async ({ page, context }) => {
     const { events, ids } = eventsForInbox();
     const custom = signed(CAROL.sk, {
@@ -161,7 +180,7 @@ test.describe('受信', () => {
   });
 
   test.describe('スワイプ（ライトモード）', () => {
-    test('左へ動かすと、「ブックマークに追加」の名前が、行にかからずに全部見える', async ({ page, context }) => {
+    test('左へ動かすと、「保存」の名前が、行にかからずに全部見える', async ({ page, context }) => {
       await enterInbox(page, context);
       const row = followsNote(page);
       const box = await row.boundingBox();
@@ -172,8 +191,7 @@ test.describe('受信', () => {
       await page.mouse.move(x - 170, y, { steps: 10 });
       const panel = row.locator('xpath=..').locator('.swipe__back--left');
       await expect(panel).toBeVisible();
-      await expect(panel).toContainText('ブックマーク');
-      await expect(panel).toContainText('に追加');
+      await expect(panel).toContainText('保存');
       // 名前は、行が動いて空いた面の中に全部収まる
       const label = await panel.locator('.swipe__label').boundingBox();
       const moved = await row.boundingBox();

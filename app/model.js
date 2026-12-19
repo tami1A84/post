@@ -171,10 +171,10 @@ export function inboxRows(state) {
   return rows.sort(byNewest);
 }
 
-// 受信の中での絞り込み。filter は all（すべてのイベント）・follow（フォロー）・addressed（あなた宛て）・reactions（リアクション）
+// 受信の中での絞り込み。filter は all（すべてのイベント）・follow（フォロー：フォローしている人の投稿。返信は入れない）・addressed（あなた宛て）・reactions（リアクション）
 export function filterRows(state, rows, { filter = 'all', unreadOnly = false, search = '' } = {}) {
   let out = rows;
-  if (filter === 'follow') out = out.filter((row) => row.type === 'note' && state.follows.has(row.author));
+  if (filter === 'follow') out = out.filter((row) => row.type === 'note' && state.follows.has(row.author) && !isReply(row.event));
   if (filter === 'addressed') out = out.filter((row) => row.type === 'note' && row.addressed);
   if (filter === 'reactions') out = out.filter((row) => row.type === 'reaction');
   if (unreadOnly) out = out.filter((row) => row.unread);
