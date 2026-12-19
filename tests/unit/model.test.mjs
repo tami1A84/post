@@ -162,14 +162,16 @@ test('ご自身の名前は、同期で読んだ自分の kind:0（state.profile
   assert.equal(nameOf(state, BOB.pubkey, { fallback: 'ユーザー名' }), 'ユーザー名');
 });
 
-test('フォロー：フォローしている人の投稿だけ。すべてのイベントは、あなた宛ても全部含む', () => {
+test('フォロー：フォローしている人の投稿だけ。返信は入れない。すべてのイベントには全部入る', () => {
   const followed = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
   const stranger = signed(CAROL, { content: 'あなた宛て', tags: [['p', ALICE.pubkey]], created_at: TIME + 1 });
-  const state = stateWith({ follows: [BOB], notes: [followed, stranger] });
+  const followedReply = signed(BOB, { content: 'フォローの人の返信', tags: [['e', stranger.id, '', 'root'], ['p', CAROL.pubkey]], created_at: TIME + 2 });
+  const followedToMe = signed(BOB, { content: 'フォローの人からあなたへの返信', tags: [['e', stranger.id, '', 'reply'], ['p', ALICE.pubkey]], created_at: TIME + 3 });
+  const state = stateWith({ follows: [BOB], notes: [followed, stranger, followedReply, followedToMe] });
   const rows = inboxRows(state);
   assert.deepEqual(filterRows(state, rows, { filter: 'follow' }).map((row) => row.id), [followed.id]);
-  assert.deepEqual(filterRows(state, rows, { filter: 'addressed' }).map((row) => row.id), [stranger.id]);
-  assert.equal(filterRows(state, rows, { filter: 'all' }).length, 2);
+  assert.deepEqual(filterRows(state, rows, { filter: 'addressed' }).map((row) => row.id).sort(), [stranger.id, followedToMe.id].sort());
+  assert.equal(filterRows(state, rows, { filter: 'all' }).length, 4);
 });
 
 test('本文のカスタム絵文字：emoji タグに同じ名前と https の画像があるものだけ、画像の区間にする', () => {
