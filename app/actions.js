@@ -1,0 +1,493 @@
+// 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ミュート）、
+// 端末だけの記録（既読・下書き・VIP・箱の並び・フィルター）。
+// 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
+import { absorb, fromRecord, getState, resetAccount, toRecord, touch, update, MAX_DRAFTS } from './store.js';
+import * as passkey from './passkey.js';
+import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
+import { fetchNotesByIds, fetchThread, syncAccount, threadUrls } from './sync.js';
+import {
+  HEART,
+  KIND,
+  buildDeletionTemplate,
+  buildNoteTemplate,
+  buildReactionTemplate,
+  reasonText,
+  writeList,
+  writeSigned,
+  TEXT as WRITE_TEXT,
+} from './write.js';
+import { publishEvent } from './publish.js';
+import { queryRelays } from './relay.js';
+import { parseRelayTags, writeUrlsOf } from './relay-list.js';
+import { parentRefOf } from './nip10.js';
+import { neventFromHex, noteFromHex } from './bech32.js';
+import { isHex64, tagValues } from './events.js';
+import { BOXES, keysToRead, reactionsTo, symbolOf, unreadCount } from './model.js';
+
+const now = () => Math.floor(Date.now() / 1000);
+const CACHE_WAIT_MS = 500;
+let persistTimer = null;
+let syncing = null;
+
+const notice = (message) => update({ ui: { ...getState().ui, notice: message } });
+
+// 一行の知らせを消す（main.js が数秒後に呼ぶ）
+export function clearNotice() {
+  notice('');
+}
+
+// 書き込み・読みの道具。テストでは、ネットワークと鍵を差し替える
+const deps = () => ({
+  sign: (template) => passkey.signWithCurrentKey(template),
+  publish: (event, urls) => publishEvent(event, urls),
+  query: (urls, filters) => queryRelays(urls, filters),
+  now,
+});
+
+// ボタンを押した処理の中で呼ぶ。失敗（取り消し）は、そのあとの署名の結果で伝える
+function unlockNow() {
+  passkey.unlockForWrite().catch(() => {});
+}
+
+// ---- 端末の保存 ----------------------------------------------------------------
+
+export function saveSoon() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    void saveNow();
+  }, 400);
+}
+
+export async function saveNow() {
+  const s = getState();
+  if (!s.me) return;
+  clearTimeout(persistTimer);
+  await writeCache(s.me.pubkey, toRecord(s), defaultStore());
+}
+
+// 初回の同期のあとで一度だけ（platform.safari）。端末の保存を、容量が足りないときにも消されにくくする
+function requestPersistentStorage() {
+  try {
+    navigator.storage?.persist?.()?.catch(() => {});
+  } catch {
+    // 対応していない端末では、何もしない
+  }
+}
+
+// ---- アカウント ---------------------------------------------------------------
+
+// 鍵が決まったときに呼ぶ。保存から先に出し（500ms まで待つ）、そのあとリレーから読み直す
+export async function startSession(pubkey) {
+  if (getState().me?.pubkey !== pubkey) resetAccount();
+  update({ me: { pubkey }, sync: { status: 'idle', at: 0 } });
+  const cached = await Promise.race([readCache(pubkey, defaultStore()), new Promise((resolve) => setTimeout(() => resolve(null), CACHE_WAIT_MS))]);
+  if (getState().me?.pubkey !== pubkey) return;
+  if (cached) {
+    update({ ...fromRecord(cached, pubkey), sync: { status: 'cached', at: 0 } });
+  }
+  setBadge();
+  void refresh();
+}
+
+// アカウントを外す。この端末の記録（受信・下書き・既読）は、その鍵の分を消す
+export async function leaveAccount() {
+  const pubkey = getState().me?.pubkey ?? null;
+  clearTimeout(persistTimer);
+  resetAccount();
+  if (pubkey) await forgetCache(pubkey, defaultStore());
+  clearBadge();
+}
+
+// ---- 読み ---------------------------------------------------------------------
+
+// 同期：ご自身の情報、あなた宛て、フォローしている人の投稿を読む。二重には走らせない
+export function refresh() {
+  const s = getState();
+  if (!s.me) return Promise.resolve();
+  if (syncing) return syncing;
+  const pubkey = s.me.pubkey;
+  update({ sync: { status: 'loading', at: s.sync.at } });
+  syncing = (async () => {
+    try {
+      const knownIds = new Set(getState().notes.keys());
+      const patch = await syncAccount(pubkey, { knownIds, now });
+      if (getState().me?.pubkey !== pubkey) return;
+      if (patch.reached === 0) {
+        update({ sync: { status: 'error', at: getState().sync.at } });
+        return;
+      }
+      const current = getState();
+      if (current.local.baseline === 0) {
+        update({ local: { ...current.local, baseline: now() } });
+        requestPersistentStorage();
+      }
+      absorb(patch);
+      update({ sync: { status: 'done', at: now() } });
+      setBadge();
+      saveSoon();
+    } catch {
+      update({ sync: { status: 'error', at: getState().sync.at } });
+    } finally {
+      syncing = null;
+    }
+  })();
+  return syncing;
+}
+
+// 読む画面を開いたとき：その投稿の返信・リアクション、投稿そのもの、返信の先を読む（端末に入れる）
+export async function loadThread(id) {
+  const s = getState();
+  const note = s.notes.get(id);
+  const authorList = note ? parseRelayTags(s.relayLists.get(note.pubkey)?.tags ?? []) : null;
+  const urls = threadUrls(s.relays, authorList);
+  const thread = await fetchThread(id, { urls });
+  let found = null;
+  if (!note) {
+    const direct = await fetchNotesByIds([id], { urls });
+    found = direct.notes[0] ?? null;
+  }
+  const current = getState();
+  const parentIds = note ? [parentRefOf(note).replyId].filter(Boolean) : [];
+  const parents = parentIds.filter((parent) => !current.notes.has(parent));
+  const parentFound = parents.length ? await fetchNotesByIds(parents, { urls }) : { notes: [] };
+  const replyAuthors = [...new Set(thread.notes.map((event) => event.pubkey))].filter((pubkey) => !getState().profiles.has(pubkey));
+  const names = replyAuthors.length ? await queryRelays(urls, [{ kinds: [0], authors: replyAuthors.slice(0, 200) }]) : { events: [] };
+  absorb({
+    own: {},
+    notes: [...thread.notes, ...(found ? [found] : []), ...parentFound.notes],
+    reactions: thread.reactions,
+    profiles: names.events,
+    relayLists: [],
+  });
+  saveSoon();
+  return { found: Boolean(found || note) };
+}
+
+// ---- 既読・箱・絞り込み（端末だけ）-------------------------------------------------
+
+function setLocal(patch) {
+  const s = getState();
+  update({ local: { ...s.local, ...patch } });
+  saveSoon();
+}
+
+export function markRead(keys) {
+  const s = getState();
+  const read = new Set(s.local.read);
+  let changed = false;
+  for (const key of keys) {
+    if (!read.has(key)) {
+      read.add(key);
+      changed = true;
+    }
+  }
+  if (changed) setLocal({ read });
+  setBadge();
+}
+
+export function markUnread(keys) {
+  const s = getState();
+  const read = new Set(s.local.read);
+  for (const key of keys) read.delete(key);
+  setLocal({ read });
+  setBadge();
+}
+
+// 読む画面を開いたら、その投稿と、その投稿へのリアクションを既読にする
+export function markNoteRead(id) {
+  const latest = reactionsTo(getState(), id)[0];
+  markRead([id, ...(latest ? [`r:${id}:${latest.id}`] : [])]);
+}
+
+export function markAllRead(rows) {
+  markRead(keysToRead(rows));
+}
+
+export function rememberBox(box) {
+  if (getState().local.lastBox !== box) setLocal({ lastBox: box });
+}
+
+export function setFilter(filter) {
+  setLocal({ filter });
+}
+
+export function setUnreadOnly(unreadOnly) {
+  update({ ui: { ...getState().ui, unreadOnly } });
+}
+
+export function setBoxVisible(id, visible) {
+  if (id === 'inbox') return;
+  const boxes = getState().local.boxes.map((box) => (box.id === id ? { ...box, visible } : box));
+  setLocal({ boxes });
+}
+
+// 同じ並び（a は受信・VIP、b は残り）の中で一つ動かす
+export function moveBox(id, delta) {
+  const boxes = [...getState().local.boxes];
+  const group = BOXES[id]?.group;
+  const indexes = boxes.map((box, index) => ({ box, index })).filter(({ box }) => BOXES[box.id]?.group === group);
+  const position = indexes.findIndex(({ box }) => box.id === id);
+  const target = indexes[position + delta];
+  if (position < 0 || !target) return;
+  // 受信は、いつも一番上（動かさない。受信より上にも動かさない）
+  if (id === 'inbox' || target.box.id === 'inbox') return;
+  const from = indexes[position].index;
+  [boxes[from], boxes[target.index]] = [boxes[target.index], boxes[from]];
+  setLocal({ boxes });
+}
+
+export function toggleVip(pubkey) {
+  const vip = getState().local.vip;
+  setLocal({ vip: vip.includes(pubkey) ? vip.filter((value) => value !== pubkey) : [...vip, pubkey] });
+}
+
+// ---- 書き込み：投稿と返信 -----------------------------------------------------
+
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+// 下書きを保存する。id があれば同じ下書きを書き換える（送れなかった投稿を、そのまま残す）
+export function keepDraft(draft, message) {
+  const s = getState();
+  const item = {
+    id: draft.id ?? newId(),
+    text: draft.text,
+    replyTo: draft.replyTo ?? null,
+    quote: draft.quote ?? null,
+    mentions: draft.mentions ?? [],
+    updated: now(),
+  };
+  const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);
+  update({ local: { ...s.local, drafts }, ui: { ...s.ui, notice: message } });
+  saveSoon();
+}
+
+export function discardDraft(id) {
+  const s = getState();
+  setLocal({ drafts: s.local.drafts.filter((draft) => draft.id !== id) });
+}
+
+// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき
+export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null } = {}) {
+  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, token: newId() } } });
+}
+
+export function closeCompose() {
+  update({ ui: { ...getState().ui, compose: null } });
+}
+
+// 送る。初めての投稿だけ、公開の確認を挟む。オフラインのときは下書きに残し、勝手に送らない
+export function sendPost(draft, { confirmed = false } = {}) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  if (!me) return;
+  if (!confirmed && !s.local.flags.firstPostConfirmed) {
+    update({ ui: { ...s.ui, sheet: { kind: 'confirm-first-post', draft } } });
+    return;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    closeCompose();
+    keepDraft({ ...draft, id: draft.draftId }, 'オフラインのため、下書きに残しました。つながったら、下書きから送れます。');
+    return;
+  }
+  const template = buildNoteTemplate({ text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, now: now() });
+  if (!template) {
+    notice(WRITE_TEXT.empty);
+    return;
+  }
+  unlockNow();
+  const tempId = `pending:${newId()}`;
+  const placeholder = { id: tempId, pubkey: me, created_at: template.created_at, kind: 1, tags: template.tags, content: template.content, sig: '' };
+  s.notes.set(tempId, placeholder);
+  s.pending.set(tempId, true);
+  closeCompose();
+  touch();
+  void writeSigned({ template, author: me, urls: writeUrlsOf(s.relays) }, deps()).then((result) => {
+    const current = getState();
+    current.notes.delete(tempId);
+    current.pending.delete(tempId);
+    if (result.ok) {
+      current.notes.set(result.event.id, result.event);
+      // 下書きから送ったときは、その下書きを消す。初めての投稿なら、確認の印を付ける
+      const drafts = draft.draftId ? current.local.drafts.filter((item) => item.id !== draft.draftId) : current.local.drafts;
+      const flags = current.local.flags.firstPostConfirmed ? current.local.flags : { ...current.local.flags, firstPostConfirmed: true };
+      update({ local: { ...current.local, drafts, flags } });
+      saveSoon();
+      touch();
+      return;
+    }
+    keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }, `${reasonText(result)}。下書きに残してあります。`);
+    touch();
+  });
+}
+
+// 最初の公開の確認を済ませたあと、送る
+export function confirmFirstPost(draft) {
+  update({ ui: { ...getState().ui, sheet: null } });
+  sendPost(draft, { confirmed: true });
+}
+
+// 返信の先（NIP-10 のタグを作るのに使う最小限の形）
+export function parentOf(event) {
+  return { id: event.id, pubkey: event.pubkey, tags: event.tags };
+}
+
+// ---- 書き込み：リアクション・取り消し・削除 ------------------------------------
+
+function setReactionPending(id, value) {
+  const s = getState();
+  const pending = new Map(s.ui.reactionPending);
+  if (value === undefined) pending.delete(id);
+  else pending.set(id, value);
+  update({ ui: { ...s.ui, reactionPending: pending } });
+}
+
+// 押すとすぐに塗る（楽観的な更新）。失敗したら塗りを戻し、理由を書く。同じ絵文字をもう一度押すと取り消す
+export function react(targetId, content = HEART) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  const target = s.notes.get(targetId);
+  if (!me || !target) {
+    notice('投稿を読めなかったので、リアクションできませんでした。開き直してください');
+    return undefined;
+  }
+  const mine = reactionsTo(s, targetId).find((event) => event.pubkey === me) ?? null;
+  const removing = mine !== null && symbolOf(mine.content) === symbolOf(content);
+  setReactionPending(targetId, removing ? null : content);
+  unlockNow();
+  return (async () => {
+    try {
+      const urls = writeUrlsOf(getState().relays);
+      if (mine) {
+        const removed = await writeSigned({ template: buildDeletionTemplate({ ids: [mine.id], kinds: [KIND.reaction], now: now() }), author: me, urls }, deps());
+        if (!removed.ok) throw removed;
+        getState().reactions.delete(mine.id);
+      }
+      if (!removing) {
+        const template = buildReactionTemplate({ target, content, now: now() });
+        const sent = await writeSigned({ template, author: me, urls }, deps());
+        if (!sent.ok) throw sent;
+        getState().reactions.set(sent.event.id, sent.event);
+      }
+      saveSoon();
+    } catch (failure) {
+      notice(failure?.reason ? `${reasonText(failure)}` : WRITE_TEXT.failed);
+    } finally {
+      setReactionPending(targetId, undefined);
+      touch();
+    }
+  })();
+}
+
+// 削除の依頼（ご自身の投稿だけ）。確認を経てから送る。リレーによっては残ることがある（画面で伝える）
+export function deleteNote(id) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  const note = s.notes.get(id);
+  if (!me || !note || note.pubkey !== me) return undefined;
+  unlockNow();
+  return writeSigned({ template: buildDeletionTemplate({ ids: [id], kinds: [KIND.note], now: now() }), author: me, urls: writeUrlsOf(s.relays) }, deps()).then(
+    (result) => {
+      if (!result.ok) return notice(reasonText(result));
+      getState().notes.delete(id);
+      saveSoon();
+      touch();
+      return undefined;
+    },
+  );
+}
+
+// ---- 書き込み：ブックマーク・ミュート（一覧の差分）------------------------------------
+
+function setListEvent(kind, event) {
+  if (kind === KIND.bookmarks) update({ bookmarksEvent: event });
+  else update({ mutesEvent: event });
+}
+
+// 一覧を変える。2人以上減る・0になるときは、確認のシートを出す（write.js の planListChange）
+export function changeList({ kind, add = [], remove = [], confirmed = false }) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  if (!me) return undefined;
+  unlockNow();
+  return writeList({ kind, author: me, urls: writeUrlsOf(s.relays), add, remove, confirmed }, deps()).then((result) => {
+    if (result.reason === 'confirm') {
+      update({ ui: { ...getState().ui, sheet: { kind: 'confirm-list', listKind: kind, add, remove, before: result.before, after: result.after } } });
+      return;
+    }
+    if (!result.ok) {
+      notice(reasonText(result));
+      return;
+    }
+    if (result.changed) {
+      setListEvent(kind, result.event);
+      saveSoon();
+    }
+    touch();
+  });
+}
+
+const hexTagsOf = (event, name) => (event ? tagValues(event, name).filter(isHex64) : []);
+
+export function isBookmarked(id) {
+  return hexTagsOf(getState().bookmarksEvent, 'e').includes(id);
+}
+
+export function toggleBookmark(id) {
+  const current = isBookmarked(id);
+  return changeList({ kind: KIND.bookmarks, add: current ? [] : [id], remove: current ? [id] : [] });
+}
+
+export function isMuted(pubkey) {
+  return hexTagsOf(getState().mutesEvent, 'p').includes(pubkey);
+}
+
+export function setMuted(pubkey, muted, { confirmed = false } = {}) {
+  return changeList({ kind: KIND.mutes, add: muted ? [pubkey] : [], remove: muted ? [] : [pubkey], confirmed });
+}
+
+// ---- 共有とコピー（ボタンを押したときだけ）-----------------------------------------
+
+export async function copyText(text, done = 'コピーしました') {
+  try {
+    await navigator.clipboard.writeText(text);
+    notice(done);
+  } catch {
+    notice('コピーできませんでした。文字を長押しして選んでください');
+  }
+}
+
+export function nostrRefOf(id, author) {
+  try {
+    return `nostr:${neventFromHex(id, { author, kind: KIND.note })}`;
+  } catch {
+    return `nostr:${noteFromHex(id)}`;
+  }
+}
+
+export async function shareNote(id, author) {
+  const text = nostrRefOf(id, author);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ text });
+    } catch {
+      // 取り消されたときは、何もしない
+    }
+    return;
+  }
+  await copyText(text);
+}
+
+// ---- バッジ（ホーム画面のアイコン）------------------------------------------------
+
+// あなた宛ての未読の数（受信の件数と同じ）。対応していない端末では何もしない
+export function setBadge() {
+  if (typeof navigator === 'undefined' || typeof navigator.setAppBadge !== 'function') return;
+  const count = unreadCount(getState());
+  const call = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge?.();
+  Promise.resolve(call).catch(() => {});
+}
+
+export function clearBadge() {
+  if (typeof navigator === 'undefined') return;
+  Promise.resolve(navigator.clearAppBadge?.()).catch(() => {});
+}

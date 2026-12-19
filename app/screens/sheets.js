@@ -1,0 +1,574 @@
+// シート（下から出る一枚の<dialog>）。開いている種類は三つ：鍵の画面（取り込み・バックアップ）、
+// 初回のサインイン（既存のキー）、画面から開くシート（ui.sheet）。どれも、やめる（Esc はない）で閉じられる。
+// 中身は状態から組み直す。入力の途中の値（秘密鍵の貼り付け）は、組み直しても残す（importDraft）。
+import { el, icon } from '../dom.js';
+import { avatar } from '../components.js';
+import { getState, update } from '../store.js';
+import { BOXES, HEART, context, inboxRows, nameOf, profileOf, reactionsTo, symbolOf } from '../model.js';
+import { shortNpub } from '../format.js';
+import { KIND } from '../write.js';
+import { personHref } from './rows.js';
+import * as keys from '../keys.js';
+import * as passkey from '../passkey.js';
+import * as signin from '../signin.js';
+import {
+  changeList,
+  closeCompose,
+  confirmFirstPost,
+  copyText,
+  deleteNote,
+  discardDraft,
+  keepDraft,
+  markAllRead,
+  moveBox,
+  nostrRefOf,
+  openCompose,
+  react,
+  setBoxVisible,
+  setMuted,
+  setUnreadOnly,
+  shareNote,
+  toggleVip,
+  isMuted,
+} from '../actions.js';
+
+const EMOJI = Object.freeze([HEART, '👍', '😂', '🎉', '🙏', '😮', '😢', '👀']);
+const ROOT_ID = 'sheet-root';
+
+let open = null; // { id, dialog, dismiss }
+let importDraft = ''; // 秘密鍵の貼り付け。組み直しても残すが、取り込んだら捨てる
+
+const token = () => Math.random().toString(36).slice(2, 10);
+
+// 画面から開く（同じ種類のシートは、後から開いたものに替わる）
+export function openSheet(value) {
+  const s = getState();
+  update({ ui: { ...s.ui, sheet: { ...value, token: token() } } });
+}
+
+export function dismissSheet() {
+  const s = getState();
+  if (s.ui.sheet) update({ ui: { ...s.ui, sheet: null } });
+}
+
+const dismissCurrent = () => open?.dismiss?.();
+
+// 今開くべきシートと、その閉じ方
+function activeSheet(s) {
+  if (s.keys.sheet) {
+    return { id: `keys:${s.keys.sheet}`, dismiss: () => keys.closeSheet(), build: () => keysBody(s.keys) };
+  }
+  if (s.signin.choice) {
+    const { choice } = s.signin;
+    return { id: `signin:${choice.kind}:${choice.step ?? ''}`, dismiss: () => signin.dismiss(), build: () => signinBody(s, choice) };
+  }
+  if (s.ui.sheet) {
+    return { id: `ui:${s.ui.sheet.token}`, dismiss: dismissSheet, build: () => uiBody(s, s.ui.sheet) };
+  }
+  return null;
+}
+
+// 状態からシートを描く（main.js が、状態が変わるたびに呼ぶ）
+export function renderSheets(s) {
+  const active = activeSheet(s);
+  if (!active) {
+    if (open) {
+      open.dialog.close();
+      open.dialog.remove();
+      open = null;
+    }
+    return;
+  }
+  if (!open || open.id !== active.id) {
+    if (open) {
+      open.dialog.close();
+      open.dialog.remove();
+    }
+    const dialog = el('dialog', { class: 'sheet' });
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      dismissCurrent();
+    });
+    document.getElementById(ROOT_ID).append(dialog);
+    open = { id: active.id, dialog, dismiss: active.dismiss };
+    dialog.showModal();
+  }
+  open.dismiss = active.dismiss;
+  const { title, nodes } = active.build();
+  open.dialog.setAttribute('aria-label', title);
+  open.dialog.replaceChildren(el('div', { class: 'sheet__inner' }, el('span', { class: 'grabber', 'aria-hidden': 'true' }), el('h2', { class: 'sheet__title', text: title }), ...nodes));
+}
+
+// ---- 部品 ----------------------------------------------------------------------
+
+const text = (value, cls = 'sheet__text') => el('p', { class: cls, text: value });
+const notice = (value) => (value ? el('p', { class: 'sheet__notice', role: 'status', text: value }) : null);
+const actionsOf = (...children) => el('div', { class: 'sheet__actions' }, ...children);
+const item = (label, onClick, extra = {}) => el('button', { class: 'sheet__item', type: 'button', onclick: onClick, ...extra }, label);
+const cancel = (label = 'やめる') => el('button', { class: 'button button--text', type: 'button', onclick: dismissCurrent, text: label });
+
+// ---- 鍵（取り込み・バックアップ） ----------------------------------------------------
+
+function keysBody(k) {
+  if (k.sheet === 'import') {
+    const input = el('textarea', { class: 'secret-input', rows: '3', 'aria-label': '秘密鍵', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+    input.value = importDraft;
+    input.addEventListener('input', () => {
+      importDraft = input.value;
+    });
+    return {
+      title: '秘密鍵を取り込む',
+      nodes: [
+        text('nsec で始まる文字、または64文字の16進数を貼り付けてください。新しいパスキーで包んで、この端末に入れます。'),
+        input,
+        notice(k.notice),
+        actionsOf(
+          el('button', {
+            class: 'button button--primary',
+            type: 'button',
+            disabled: k.busy,
+            text: '取り込む',
+            onclick: () => {
+              // 読んだあとは、画面にも状態にも残さない（取り込みが始まったら捨てる）
+              const started = keys.importSecret(importDraft);
+              if (started) {
+                importDraft = '';
+                input.value = '';
+              }
+            },
+          }),
+          cancel(),
+        ),
+      ],
+    };
+  }
+  if (k.sheet === 'export') return exportBody(k);
+  if (k.sheet === 'delete') return deleteBody();
+  return {
+    title: 'バックアップを保存',
+    nodes: [
+      text('この鍵は、新しいパスキーで包まれています。バックアップを保存してから「完了」を押してください。保存しないと、取り込みは完了しません。'),
+      k.saved ? text('バックアップを保存しました。', 'sheet__text sheet__text--strong') : null,
+      notice(k.notice),
+      actionsOf(
+        el('button', { class: 'button button--primary', type: 'button', text: 'バックアップを保存', onclick: () => keys.saveImportBackup() }),
+        el('button', { class: 'button button--quiet', type: 'button', disabled: !k.saved, text: '完了', onclick: () => keys.completeImport() }),
+        cancel(),
+      ),
+    ],
+  };
+}
+
+// 秘密鍵の書き出し：警告 → Face ID で確かめる → 等幅で表示 → コピーと閉じる（flow.signin）。表示は画面を離れると消える
+function exportBody(k) {
+  const secret = keys.shownSecret();
+  if (k.exportStep === 'shown' && secret) {
+    return {
+      title: '秘密鍵',
+      nodes: [
+        text('この文字列が、このアカウントの秘密鍵です。安全な場所に保管してください。画面を離れると、表示は消えます。'),
+        el('p', { class: 'keys-secret', text: secret }),
+        notice(k.notice),
+        actionsOf(
+          el('button', { class: 'button button--primary', type: 'button', text: 'コピー', onclick: () => void keys.copySecret() }),
+          el('button', { class: 'button button--text', type: 'button', text: '閉じる', onclick: () => keys.closeSheet() }),
+        ),
+      ],
+    };
+  }
+  return {
+    title: '秘密鍵を書き出しますか',
+    nodes: [
+      text('秘密鍵を知った人は、このアカウントを自分のものとして使えます。人に見せたり、メッセージやメモに貼ったりしないでください。'),
+      text('表示する前に、Face IDで確認します。'),
+      notice(k.notice),
+      actionsOf(
+        el('button', {
+          class: 'button button--primary',
+          type: 'button',
+          disabled: k.busy,
+          text: k.busy ? 'Face IDで確認しています…' : 'Face IDで確認して表示',
+          onclick: () => void keys.revealSecret(),
+        }),
+        cancel(),
+      ),
+    ],
+  };
+}
+
+// この端末からアカウントを消す。パスキーは消えない。取り込んだ鍵は、バックアップがないと戻せないので、先に保存を勧める
+function deleteBody() {
+  const wrapped = Boolean(passkey.currentKeyInfo()?.wrapped);
+  return {
+    title: 'この端末から削除しますか',
+    nodes: [
+      text(
+        wrapped
+          ? 'この鍵は、取り込んだものです。この端末から消すと、バックアップのファイルがないと戻せません。先にバックアップを保存してください。'
+          : 'この端末から、このアカウントの情報を消します。パスキーは消えないので、同じパスキーでまた開けます。',
+      ),
+      actionsOf(
+        el('button', { class: 'button button--primary', type: 'button', text: 'アカウントを削除', onclick: () => void keys.confirmDelete() }),
+        wrapped ? el('button', { class: 'button button--quiet', type: 'button', text: 'バックアップを保存', onclick: () => keys.saveAccountBackup() }) : null,
+        cancel(),
+      ),
+    ],
+  };
+}
+
+// ---- 初回のサインイン（既存のキー）--------------------------------------------------
+
+function signinBody(s, choice) {
+  const { busy, notice: message } = s.signin;
+  if (choice.kind === 'existing') {
+    return {
+      title: '既存のキーではじめる',
+      nodes: [
+        text('この端末のパスキーで入るか、秘密鍵を取り込めます。'),
+        notice(message),
+        actionsOf(
+          el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: 'このiPhoneのパスキーで入る', onclick: () => signin.signInWithPasskey() }),
+          el('button', { class: 'button button--quiet', type: 'button', disabled: busy, text: '秘密鍵を取り込む', onclick: () => signin.importFromWelcome() }),
+          cancel(),
+        ),
+      ],
+    };
+  }
+  if (choice.kind === 'ambiguous') {
+    return {
+      title: 'アカウントを選ぶ',
+      nodes: [
+        text('このパスキーで入れるアカウントが、複数あります。'),
+        ...choice.candidates.map((candidate) => item(shortNpub(candidate.pubkey), () => signin.chooseAccount(candidate))),
+        notice(message),
+        actionsOf(cancel()),
+      ],
+    };
+  }
+  // unknown：この端末にないパスキー。確認の文を出してから開く
+  if (choice.step === 'confirm') {
+    return {
+      title: 'このパスキーで開きますか',
+      nodes: [
+        text('開くと、この端末に新しく入ります。以前、別の鍵を取り込んで使っていた場合は、別のアカウントになります。'),
+        notice(message),
+        actionsOf(el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: '開く', onclick: () => signin.openUnknown() }), cancel()),
+      ],
+    };
+  }
+  const file = el('input', {
+    type: 'file',
+    accept: 'application/json,.json',
+    class: 'visually-hidden',
+    'aria-label': 'バックアップのファイル',
+    onchange: (event) => {
+      const picked = event.currentTarget.files?.[0];
+      if (picked) signin.restoreFromBackup(picked);
+    },
+  });
+  return {
+    title: 'この端末にないアカウントです',
+    nodes: [
+      text('このパスキーのアカウントは、この端末にまだありません。このパスキーで開くか、バックアップのファイルから戻せます。'),
+      notice(message),
+      actionsOf(
+        el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: 'このパスキーで開く', onclick: () => signin.askToOpen() }),
+        el('label', { class: 'button button--quiet file-button' }, 'バックアップから戻す', file),
+        cancel(),
+      ),
+    ],
+  };
+}
+
+// ---- 画面から開くシート ---------------------------------------------------------
+
+function uiBody(s, sheet) {
+  switch (sheet.kind) {
+    case 'note-menu':
+      return noteMenuBody(s, sheet.id);
+    case 'react':
+      return reactBody(sheet.id);
+    case 'reactors':
+      return reactorsBody(s, sheet.id);
+    case 'confirm':
+      return {
+        title: sheet.title,
+        nodes: [
+          text(sheet.message),
+          actionsOf(
+            el('button', {
+              class: sheet.tone === 'quiet' ? 'button button--quiet' : 'button button--primary',
+              type: 'button',
+              text: sheet.label,
+              onclick: () => {
+                dismissSheet();
+                void sheet.run();
+              },
+            }),
+            cancel(),
+          ),
+        ],
+      };
+    case 'confirm-first-post':
+      return {
+        title: '投稿の前に',
+        nodes: [
+          text('投稿は公開されます。誰でも読むことができ、あとから完全に消すことはできません。'),
+          actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '投稿する', onclick: () => confirmFirstPost(sheet.draft) }), cancel()),
+        ],
+      };
+    case 'confirm-list':
+      return confirmListBody(sheet);
+    case 'draft-choice':
+      return draftChoiceBody(sheet.draft);
+    case 'box-menu':
+      return boxMenuBody(s, sheet.box);
+    case 'boxes':
+      return boxesBody(s);
+    case 'person-menu':
+      return personMenuBody(s, sheet.pubkey);
+    case 'account':
+      return accountBody(s);
+    default:
+      return { title: '', nodes: [] };
+  }
+}
+
+function noteMenuBody(s, id) {
+  const note = s.notes.get(id);
+  if (!note) return { title: '投稿', nodes: [text('投稿を読めませんでした。'), actionsOf(cancel('閉じる'))] };
+  const mine = note.pubkey === s.me?.pubkey;
+  const items = [
+    item('リアクションを選ぶ', () => openSheet({ kind: 'react', id })),
+    item('引用して投稿', () => {
+      dismissSheet();
+      openCompose({ quote: note });
+    }),
+    item('Nostr IDをコピー', () => {
+      dismissSheet();
+      void copyText(nostrRefOf(id, note.pubkey));
+    }),
+    item('共有', () => {
+      dismissSheet();
+      void shareNote(id, note.pubkey);
+    }),
+  ];
+  if (!mine) {
+    items.push(
+      item(`${nameOf(s, note.pubkey)}さんをミュート`, () => {
+        dismissSheet();
+        void setMuted(note.pubkey, true);
+      }),
+    );
+  } else {
+    items.push(
+      item('この投稿を削除', () =>
+        openSheet({
+          kind: 'confirm',
+          title: 'この投稿を削除しますか',
+          message: '削除を依頼します。受け取ったリレーによっては、残ることがあります。',
+          label: '削除する',
+          run: () => deleteNote(id),
+        }),
+      ),
+    );
+  }
+  return { title: '投稿', nodes: [...items, actionsOf(cancel())] };
+}
+
+function reactBody(id) {
+  return {
+    title: 'リアクション',
+    nodes: [
+      el(
+        'div',
+        { class: 'emoji-grid' },
+        EMOJI.map((symbol) =>
+          el('button', {
+            class: 'emoji-button',
+            type: 'button',
+            'aria-label': symbol === HEART ? 'ハート' : symbol,
+            onclick: () => {
+              dismissSheet();
+              void react(id, symbol);
+            },
+            text: symbolOf(symbol),
+          }),
+        ),
+      ),
+      actionsOf(cancel()),
+    ],
+  };
+}
+
+function reactorsBody(s, id) {
+  const v = context(s);
+  const people = reactionsTo(s, id).filter((event) => !v.mutes.has(event.pubkey));
+  const rows = people.map((event) => {
+    const name = nameOf(s, event.pubkey);
+    return el(
+      'a',
+      { class: 'person-row', href: personHref(event.pubkey), onclick: () => dismissSheet() },
+      avatar({ picture: profileOf(s, event.pubkey).picture, name }),
+      el('span', { class: 'person-row__name', text: name }),
+      el('span', { class: 'person-row__symbol', text: symbolOf(event.content) }),
+    );
+  });
+  return {
+    title: 'リアクション',
+    nodes: [...(rows.length ? rows : [text('まだリアクションはありません。')]), actionsOf(cancel('閉じる'))],
+  };
+}
+
+function confirmListBody(sheet) {
+  const kindLabel = sheet.listKind === KIND.mutes ? 'ミュート' : 'ブックマーク';
+  return {
+    title: `${kindLabel}を変える`,
+    nodes: [
+      text(`${sheet.before}件から${sheet.after}件に減ります。変えてよいですか？`),
+      actionsOf(
+        el('button', {
+          class: 'button button--primary',
+          type: 'button',
+          text: '変える',
+          onclick: () => {
+            dismissSheet();
+            void changeList({ kind: sheet.listKind, add: sheet.add, remove: sheet.remove, confirmed: true });
+          },
+        }),
+        cancel(),
+      ),
+    ],
+  };
+}
+
+// 書きかけの投稿を閉じるときの選択（pattern.compose）
+function draftChoiceBody(draft) {
+  return {
+    title: '下書き',
+    nodes: [
+      text('書きかけの投稿があります。'),
+      actionsOf(
+        el('button', {
+          class: 'button button--primary',
+          type: 'button',
+          text: '下書きを保存',
+          onclick: () => {
+            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }, '下書きに保存しました');
+            closeCompose();
+            dismissSheet();
+          },
+        }),
+        el('button', {
+          class: 'button button--quiet',
+          type: 'button',
+          text: '下書きを削除',
+          onclick: () => {
+            if (draft.draftId) discardDraft(draft.draftId);
+            closeCompose();
+            dismissSheet();
+          },
+        }),
+        cancel('キャンセル'),
+      ),
+    ],
+  };
+}
+
+function boxMenuBody(s, box) {
+  const items = [];
+  if (box === 'inbox') {
+    items.push(
+      el(
+        'label',
+        { class: 'switch-row' },
+        el('span', { text: '未読だけ表示' }),
+        el('input', { type: 'checkbox', role: 'switch', checked: s.ui.unreadOnly, onchange: (event) => setUnreadOnly(event.currentTarget.checked) }),
+      ),
+    );
+    items.push(
+      item('すべて既読にする', () => {
+        markAllRead(inboxRows(getState()));
+        dismissSheet();
+      }),
+    );
+  }
+  items.push(
+    item('メールボックスを編集', () => {
+      openSheet({ kind: 'boxes' });
+    }),
+  );
+  return { title: BOXES[box]?.title ?? '', nodes: [...items, actionsOf(cancel('閉じる'))] };
+}
+
+function boxesBody(s) {
+  const rows = s.local.boxes.map((box) => {
+    const meta = BOXES[box.id];
+    const groupMates = s.local.boxes.filter((other) => BOXES[other.id].group === meta.group);
+    const position = groupMates.findIndex((other) => other.id === box.id);
+    return el(
+      'div',
+      { class: 'box-row' },
+      icon(meta.icon, 'box-row__icon'),
+      el('span', { class: 'box-row__title', text: meta.title }),
+      el('input', {
+        type: 'checkbox',
+        role: 'switch',
+        checked: box.visible,
+        disabled: box.id === 'inbox',
+        'aria-label': `${meta.title}を表示`,
+        onchange: (event) => setBoxVisible(box.id, event.currentTarget.checked),
+      }),
+      el('button', {
+        class: 'glass glass--circle box-row__move',
+        type: 'button',
+        'aria-label': `${meta.title}を上へ`,
+        disabled: box.id === 'inbox' || position <= 0,
+        onclick: () => moveBox(box.id, -1),
+      }, icon('up')),
+      el('button', {
+        class: 'glass glass--circle box-row__move',
+        type: 'button',
+        'aria-label': `${meta.title}を下へ`,
+        disabled: box.id === 'inbox' || position >= groupMates.length - 1,
+        onclick: () => moveBox(box.id, 1),
+      }, icon('down')),
+    );
+  });
+  return { title: 'メールボックスを編集', nodes: [...rows, text('受信は、いつも一番上にあります。'), actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '完了', onclick: dismissSheet }))] };
+}
+
+function personMenuBody(s, pubkey) {
+  const v = context(s);
+  const vip = v.vip.has(pubkey);
+  const muted = isMuted(pubkey);
+  return {
+    title: nameOf(s, pubkey),
+    nodes: [
+      item(vip ? 'VIPから外す' : 'VIPに入れる', () => {
+        dismissSheet();
+        toggleVip(pubkey);
+      }),
+      item(muted ? 'ミュートを解除' : 'ミュートする', () => {
+        dismissSheet();
+        void setMuted(pubkey, !muted);
+      }),
+      actionsOf(cancel('閉じる')),
+    ],
+  };
+}
+
+// アカウントの一覧から、鍵とセキュリティ・リレーの画面へ。取り込み・バックアップ・ログアウトは、鍵の画面に置く
+function accountBody(s) {
+  const link = (label, href) =>
+    el('a', { class: 'sheet__item', href, onclick: () => dismissSheet() }, label, icon('chevron', 'chev'));
+  return {
+    title: nameOf(s, s.me?.pubkey ?? ''),
+    nodes: [
+      text(shortNpub(s.me?.pubkey ?? '')),
+      link('鍵とセキュリティ', '#/keys'),
+      link('リレー', '#/relays'),
+      actionsOf(cancel('閉じる')),
+    ],
+  };
+}

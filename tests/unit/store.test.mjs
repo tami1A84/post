@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_BOXES, absorb, fromRecord, getState, resetAccount, sanitizeLocal, toRecord, update } from '../../app/store.js';
+import { ALICE, BOB, signed } from './helpers.mjs';
+
+const TIME = 1_700_000_000;
+
+test('端末の記録：知らない箱や重なった箱は捨て、足りない箱は表示ありで足す（受信は常に表示）', () => {
+  const local = sanitizeLocal({
+    boxes: [
+      { id: 'sent', visible: false },
+      { id: 'sent', visible: true },
+      { id: 'nope', visible: true },
+      { id: 'inbox', visible: false },
+    ],
+    read: ['x', 1, 'y'],
+    filter: 'reactions',
+    lastBox: 'drafts',
+  });
+  assert.deepEqual(local.boxes.map((box) => box.id).sort(), [...DEFAULT_BOXES].sort());
+  assert.equal(local.boxes.find((box) => box.id === 'sent').visible, false);
+  assert.equal(local.boxes.find((box) => box.id === 'inbox').visible, true);
+  assert.deepEqual([...local.read], ['x', 'y']);
+  assert.equal(local.filter, 'reactions');
+  assert.equal(local.lastBox, 'drafts');
+});
+
+test('端末の記録：下書きは、id と本文がある形のものだけ。壊れた値は既定に戻す', () => {
+  const local = sanitizeLocal({ drafts: [{ id: 'a', text: 'ok' }, { id: 1 }, null], vip: ['nope', BOB.pubkey], filter: 'zzz' });
+  assert.equal(local.drafts.length, 1);
+  assert.deepEqual(local.vip, [BOB.pubkey]);
+  assert.equal(local.filter, 'all');
+  assert.deepEqual(sanitizeLocal(null).drafts, []);
+});
+
+test('記録の往復：保存して読み直すと、投稿・プロフィール・既読が残る', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const note = signed(BOB, { content: '保存する', created_at: TIME });
+  absorb({ own: {}, notes: [note], reactions: [], profiles: [], relayLists: [] });
+  update({ local: { ...getState().local, read: new Set([note.id]), baseline: TIME } });
+  const record = JSON.parse(JSON.stringify(toRecord(getState())));
+  const restored = fromRecord(record, ALICE.pubkey);
+  assert.equal(restored.notes.get(note.id).content, '保存する');
+  assert.equal(restored.local.baseline, TIME);
+  assert.ok(restored.local.read.has(note.id));
+});
+
+test('記録の往復では、送信中の投稿（pending）は入れない', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const placeholder = { id: 'pending:tmp', pubkey: ALICE.pubkey, created_at: TIME, kind: 1, tags: [], content: '送信中', sig: '' };
+  getState().notes.set(placeholder.id, placeholder);
+  getState().pending.set(placeholder.id, true);
+  const record = toRecord(getState());
+  assert.equal(record.notes.some((event) => event.id === placeholder.id), false);
+  getState().notes.delete(placeholder.id);
+  getState().pending.delete(placeholder.id);
+});
+
+test('同期の結果：新しい方の情報を残し、古いものでは置き換えない', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const older = signed(ALICE, { kind: 0, content: JSON.stringify({ name: '古い' }), created_at: TIME });
+  const newer = signed(ALICE, { kind: 0, content: JSON.stringify({ name: '新しい' }), created_at: TIME + 10 });
+  absorb({ own: { profile: newer }, notes: [], reactions: [], profiles: [], relayLists: [] });
+  absorb({ own: { profile: older }, notes: [], reactions: [], profiles: [], relayLists: [] });
+  assert.equal(getState().profile.id, newer.id);
+});
+
+test('ご自身のフォロー一覧は、kind:3 の p タグから作る', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const follow = signed(ALICE, { kind: 3, tags: [['p', BOB.pubkey], ['p', 'nothex']], created_at: TIME });
+  absorb({ own: { follow }, notes: [], reactions: [], profiles: [], relayLists: [] });
+  assert.deepEqual([...getState().follows], [BOB.pubkey]);
+});

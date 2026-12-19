@@ -1,0 +1,214 @@
+// 1件の投稿を読む画面（pattern.reader）。主役は本文。差出人と時刻は上に小さくまとめる。
+// 本文は文字として組み立てる（innerHTML は使わない）。リンクは https と nostr: の参照だけ。
+// ⌃⌄ で、いま開いている一覧の前後へ移る（置き換えるので、履歴は増えない）。
+import { el, icon } from '../dom.js';
+import { avatar, glassCircle, nav } from '../components.js';
+import { getState, touch } from '../store.js';
+import { HEART, nameOf, profileOf, repliesOf, reactionSummary } from '../model.js';
+import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
+import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
+import { isImageUrl, segmentsOf } from '../content.js';
+import { parentRefOf } from '../nip10.js';
+import { headOf, noteHref, noteRow, personHref } from './rows.js';
+import { openSheet } from './sheets.js';
+import { checkNip05 } from '../nip05.js';
+import { replaceHash } from '../history.js';
+
+const SHORT_BODY = 140; // これより短い投稿は、本文を大きく出す（foundation.type）
+const LONG_PRESS_MS = 450;
+
+const threads = new Map(); // 投稿の id → 'loading' | 'done'（会話を読んでいる最中か）
+let order = []; // いま開いている一覧の、投稿の id の並び（前後へ移るため）
+
+// 一覧（受信・箱・人の投稿）が、表示している順番を知らせる
+export function setReadingOrder(ids) {
+  order = ids;
+}
+
+function stepTo(id, delta) {
+  const index = order.indexOf(id);
+  const target = index < 0 ? undefined : order[index + delta];
+  if (!target) return;
+  const note = getState().notes.get(target);
+  replaceHash(noteHref(target, note?.pubkey) ?? `#/e/${target}`, 'none');
+}
+
+function bodyNodes(state, content) {
+  return segmentsOf(content).map((segment) => {
+    switch (segment.type) {
+      case 'url':
+        return el('a', { class: 'link', href: segment.href, target: '_blank', rel: 'noopener noreferrer', text: segment.value });
+      case 'mention':
+        return el('a', { class: 'link', href: personHref(segment.pubkey), text: `@${nameOf(state, segment.pubkey)}` });
+      case 'note': {
+        const href = noteHref(segment.id, state.notes.get(segment.id)?.pubkey);
+        return href ? el('a', { class: 'link', href, text: `${segment.value.slice(0, 18)}…` }) : segment.value;
+      }
+      case 'tag':
+        return el('span', { class: 'stamp', text: segment.value });
+      default:
+        return segment.value;
+    }
+  });
+}
+
+// 返信の先（1件だけ。押すとその投稿を読む）。読めていないあいだは、読んでいる最中だけ一行出す
+function quoteNode(state, note, status) {
+  const parentId = parentRefOf(note).replyId;
+  if (!parentId) return null;
+  const parent = state.notes.get(parentId);
+  if (!parent) return status === 'loading' ? el('p', { class: 'quote quote--pending', role: 'status', text: '返信先を読んでいます…' }) : null;
+  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined, text: `${nameOf(state, parent.pubkey)}：${headOf(parent.content, 90)}` });
+}
+
+// 差出人：アバターと名前（押すとその人の投稿の一覧）、確認済みのアドレス（確認できたときだけ）、時刻
+function fromNode(state, note, id) {
+  const profile = profileOf(state, note.pubkey);
+  const verified = checkNip05(note.pubkey, profile.nip05, () => touch()) === true;
+  const name = nameOf(state, note.pubkey, { verified });
+  return el(
+    'header',
+    { class: 'from' },
+    el(
+      'a',
+      { class: 'from__link', href: personHref(note.pubkey) },
+      avatar({ picture: profile.picture, name, size: 'reader', transition: avatarTransitionName(id) }),
+      el('span', { class: 'from__text' }, el('span', { class: 'from__name', text: name }), verified ? el('span', { class: 'from__nip05', text: profile.nip05 }) : null),
+    ),
+    el('time', { class: 'from__time', datetime: new Date(note.created_at * 1000).toISOString(), text: fullTimeLabel(note.created_at) }),
+  );
+}
+
+// 本文に写真の URL があれば、本文の下に幅いっぱいで出す（https だけ。押すと全画面で開く）
+function photoNodes(content) {
+  return segmentsOf(content)
+    .filter((segment) => segment.type === 'url' && isImageUrl(segment.href))
+    .map((segment) => httpsUrl(segment.href))
+    .filter(Boolean)
+    .map((src) => el('a', { class: 'reader__photo', href: src, target: '_blank', rel: 'noopener noreferrer' }, el('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' })));
+}
+
+// リアクションの一行（「♡ 12　🎉 3」）。押すと、誰がしたかのシート
+function reactionsNode(state, id) {
+  const summary = reactionSummary(state, id);
+  if (summary.total === 0) return null;
+  const text = summary.counts.map(([symbol, count]) => `${symbol} ${count}`).join('　');
+  return el('button', { class: 'reactions', type: 'button', 'aria-label': `リアクション ${summary.total}件を見る`, onclick: () => openSheet({ kind: 'reactors', id }), text });
+}
+
+function repliesNode(state, id) {
+  const rows = repliesOf(state, id);
+  if (rows.length === 0) return null;
+  return el(
+    'section',
+    { class: 'replies', 'aria-labelledby': 'replies-title' },
+    el('h2', { class: 'h2', id: 'replies-title', text: `返信 ${rows.length}件` }),
+    el('div', { class: 'rows' }, ...rows.map((row) => noteRow(state, row))),
+  );
+}
+
+// ハートは、押すとハートを付け外しする。長く押すと、絵文字を選ぶシート
+function heartButton(state, id) {
+  const mine = reactionSummary(state, id).mine !== null;
+  const pending = state.ui.reactionPending.get(id);
+  const liked = pending !== undefined ? pending !== null : mine;
+  let pressTimer = null;
+  let longPressed = false;
+  const button = el(
+    'button',
+    {
+      class: 'toolbar__button',
+      type: 'button',
+      'aria-label': liked ? 'リアクション済み' : 'リアクション',
+      'aria-pressed': String(liked),
+      onclick: () => {
+        if (longPressed) {
+          longPressed = false;
+          return;
+        }
+        react(id, HEART);
+      },
+    },
+    icon('heart', liked ? 'heart--on' : ''),
+  );
+  button.addEventListener('pointerdown', () => {
+    longPressed = false;
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      openSheet({ kind: 'react', id });
+    }, LONG_PRESS_MS);
+  });
+  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(type, () => clearTimeout(pressTimer));
+  return button;
+}
+
+function build(state, id) {
+  const note = state.notes.get(id);
+  const status = threads.get(id);
+  const index = order.indexOf(id);
+  const prevId = index > 0 ? order[index - 1] : null;
+  const nextId = index >= 0 && index < order.length - 1 ? order[index + 1] : null;
+  const stepper = el(
+    'span',
+    { class: 'glass glass--capsule stepper' },
+    el('button', { class: 'stepper__button', type: 'button', 'aria-label': '前の投稿', disabled: !prevId, onclick: () => stepTo(id, -1) }, icon('up')),
+    el('button', { class: 'stepper__button', type: 'button', 'aria-label': '次の投稿', disabled: !nextId, onclick: () => stepTo(id, 1) }, icon('down')),
+  );
+  const head = nav({
+    start: glassCircle({ icon: 'back', label: '受信', href: '#/box/inbox' }),
+    end: note ? stepper : null,
+  });
+  if (!note) {
+    return [
+      head,
+      el(
+        'main',
+        { class: 'page reader' },
+        el('p', { class: 'empty', role: 'status', text: status === 'done' ? '投稿を読めませんでした。少し待ってから、開き直してください。' : '読んでいます…' }),
+      ),
+    ];
+  }
+
+  const bookmarked = isBookmarked(id);
+  const bookmark = el(
+    'button',
+    { class: 'toolbar__button', type: 'button', 'aria-label': 'ブックマーク', 'aria-pressed': String(bookmarked), onclick: () => toggleBookmark(id) },
+    icon('bookmark', bookmarked ? 'is-on' : ''),
+  );
+  const reply = el('button', { class: 'toolbar__button', type: 'button', 'aria-label': '返信', onclick: () => openCompose({ replyTo: parentOf(note) }) }, icon('reply'));
+  const compose = glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() });
+  compose.classList.add('dock__end');
+
+  const main = el(
+    'main',
+    { class: 'page reader' },
+    quoteNode(state, note, status),
+    fromNode(state, note, id),
+    el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...bodyNodes(state, note.content)),
+    ...photoNodes(note.content),
+    reactionsNode(state, id),
+    el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
+    repliesNode(state, id),
+  );
+  const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), reply), compose);
+  return [head, main, dock];
+}
+
+// 読む画面。開いたら、その投稿を既読にし、会話（返信・リアクション・投稿の先）を読みに行く
+export function readerView(state, id) {
+  const node = el('section', { class: 'screen screen--plain', 'aria-label': '投稿' });
+  threads.set(id, 'loading');
+  // 描き終えてから行う（描く途中で状態が変わると、画面を二重に組み直すため）
+  queueMicrotask(() => {
+    markNoteRead(id);
+    loadThread(id)
+      .catch(() => {})
+      .finally(() => {
+        threads.set(id, 'done');
+        touch();
+      });
+  });
+  const paint = (s) => node.replaceChildren(...build(s, id));
+  paint(state);
+  return { node, update: paint };
+}

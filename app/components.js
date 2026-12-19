@@ -1,0 +1,109 @@
+// 画面の部品：アバター、上部のナビゲーション、ガラスのボタン、シート、読み込みの一行、ホーム画面への案内。
+import { el, icon } from './dom.js';
+import { avatarTransitionName, httpsUrl, initialOf, timeLabel } from './format.js';
+import { goBack } from './history.js';
+
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 写真がないとき（または読み込みに失敗したとき）は、灰色の円と名前の頭文字（foundation.identity）
+// transition は、読む画面への動き（view-transition-name）。同じ画面に同じ名前を二つ置かない
+export function avatar({ picture, name, size = 'row', transition = '' }) {
+  const fallback = el('span', { class: `avatar avatar--${size} avatar--fallback`, 'aria-hidden': 'true', text: initialOf(name) });
+  if (transition && !reduceMotion()) fallback.style.viewTransitionName = transition;
+  const src = httpsUrl(picture);
+  if (!src) return fallback;
+  const img = el('img', { class: `avatar avatar--${size}`, src, alt: '', loading: 'lazy', decoding: 'async' });
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', () => img.replaceWith(fallback), { once: true });
+  if (transition && !reduceMotion()) img.style.viewTransitionName = transition;
+  return img;
+}
+
+export { avatarTransitionName };
+
+export function nav({ start = null, title = '', end = null } = {}) {
+  return el(
+    'header',
+    { class: 'nav' },
+    start ?? el('span', { class: 'nav__slot' }),
+    title ? el('span', { class: 'nav__title', 'aria-hidden': 'true', text: title }) : el('span', { class: 'nav__slot' }),
+    end ?? el('span', { class: 'nav__slot' }),
+  );
+}
+
+// 戻るボタン（href あり）は、履歴を戻る（左端のスワイプと同じ履歴）。href は、親の画面の場所として残す
+export function glassCircle({ icon: name, label, href, onClick, pressed }) {
+  const attrs = { class: 'glass glass--circle', 'aria-label': label, 'aria-pressed': pressed === undefined ? undefined : String(pressed) };
+  if (href) {
+    return el(
+      'a',
+      {
+        ...attrs,
+        href,
+        onclick: (event) => {
+          event.preventDefault();
+          goBack(href);
+        },
+      },
+      icon(name),
+    );
+  }
+  return el('button', { ...attrs, type: 'button', onclick: onClick }, icon(name));
+}
+
+export function glassCapsule({ text, label, onClick, pressed, disabled = false }) {
+  return el(
+    'button',
+    { class: 'glass glass--capsule', type: 'button', 'aria-label': label, 'aria-pressed': pressed === undefined ? undefined : String(pressed), disabled, onclick: onClick },
+    text,
+  );
+}
+
+// 一覧の上の一行。「アップデート：たった今」など。読んでいるとき・失敗したときは、その状態を書く（pattern.inbox）
+export function updateLine(sync, now = Date.now()) {
+  if (sync.status === 'loading') return 'リレーから読んでいます…';
+  if (sync.status === 'error') return 'リレーから読めませんでした';
+  if (sync.status === 'cached') return '保存した内容を表示しています';
+  if (sync.status === 'done' && sync.at) return `アップデート：${sinceLabel(sync.at, now)}`;
+  return '';
+}
+
+function sinceLabel(at, now) {
+  const minutes = Math.floor((now / 1000 - at) / 60);
+  if (minutes < 1) return 'たった今';
+  if (minutes < 60) return `${minutes}分前`;
+  return timeLabel(at, now);
+}
+
+// ホーム画面への追加の案内（Safari のタブで開いている人に、一度だけ）。閉じたら二度と出さない
+const NOTICE_KEY = 'post.home-notice-dismissed';
+export function homeScreenNotice() {
+  if (window.navigator.standalone === true || !window.matchMedia('(display-mode: browser)').matches) return null;
+  try {
+    if (localStorage.getItem(NOTICE_KEY)) return null;
+  } catch {
+    // 保存できない環境では、案内を出すだけにする
+  }
+  const notice = el(
+    'aside',
+    { class: 'notice', role: 'note' },
+    el('p', { text: 'Safariの共有メニューから「ホーム画面に追加」すると、通知が届き、データが消えにくくなります。' }),
+    el(
+      'button',
+      {
+        class: 'button button--text',
+        type: 'button',
+        onclick: () => {
+          try {
+            localStorage.setItem(NOTICE_KEY, '1');
+          } catch {
+            // 次に開いたときも案内が出るだけ
+          }
+          notice.remove();
+        },
+      },
+      '閉じる',
+    ),
+  );
+  return notice;
+}

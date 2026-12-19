@@ -1,0 +1,189 @@
+// 箱の一覧（pattern.inbox）と、人の投稿の一覧。受信は、フィルター・検索・「新しい投稿」の知らせを持つ。
+// 検索の入力では、画面全体を組み直さない（入力欄の文字と、キーボードの位置を保つため。行だけを組み直す）。
+import { el, icon } from '../dom.js';
+import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
+import { getState } from '../store.js';
+import { BOXES, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
+import { markRead, markUnread, openCompose, setFilter, setMuted, toggleBookmark } from '../actions.js';
+import { draftRow, muteRow, noteRow, reactionRow } from './rows.js';
+import { openSheet } from './sheets.js';
+import { setReadingOrder } from './reader.js';
+import { shortNpub } from '../format.js';
+import { isHex64 } from '../events.js';
+
+const FILTERS = Object.freeze([
+  ['all', 'すべて'],
+  ['addressed', 'あなた宛て'],
+  ['reactions', 'リアクション'],
+]);
+
+// 受信が空のとき、箱ごとに出す一文（foundation.voice の言い方）
+const EMPTY = Object.freeze({
+  inbox: 'フォローしている人の投稿と、あなた宛ての返信がここに届きます',
+  vip: 'VIPに入れた人の投稿が、ここに出ます',
+  sent: '送った投稿が、ここに出ます',
+  drafts: '下書きは、ここに残ります',
+  bookmarks: 'ブックマークした投稿が、ここに出ます',
+  mutes: 'ミュートした人は、ここに出ます',
+});
+
+const SCROLLED_AT = 24; // これより下にいるとき、一覧の組み直しを止める
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const scrollToTop = () => window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
+
+// 行から、読む画面の並び（前後の移動に使う）を作る。リアクションの行は、その投稿の並びに入れる
+function readingIds(rows) {
+  const ids = [];
+  for (const row of rows) {
+    const id = row.type === 'note' ? row.id : row.type === 'reaction' ? row.targetId : null;
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+function rowNodeFor(state, row, { box, isInbox }) {
+  if (row.type === 'note') {
+    const swipe = {
+      right: isInbox || box === 'vip' ? () => (row.unread ? markRead([row.key]) : markUnread([row.key])) : undefined,
+      left: () => {
+        if (!row.pending && isHex64(row.id)) toggleBookmark(row.id);
+      },
+    };
+    return noteRow(state, row, { swipe });
+  }
+  if (row.type === 'reaction') {
+    return reactionRow(state, row, { swipe: { right: () => (row.unread ? markRead([row.readKey]) : markUnread([row.readKey])) } });
+  }
+  if (row.type === 'draft') {
+    return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }));
+  }
+  if (row.type === 'mute') return muteRow(state, row, (pubkey) => setMuted(pubkey, false));
+  return null;
+}
+
+// 箱の一覧（受信・VIP・送信済み・下書き・ブックマーク・ミュート）
+export function boxView(state, box) {
+  const isInbox = box === 'inbox';
+  const title = BOXES[box]?.title ?? '';
+  const searchable = box !== 'mutes' && box !== 'drafts';
+  let search = '';
+  let shown = null; // 受信で、今表示している行の鍵（読んでいる位置では、行を入れ替えない）
+  let mode = ''; // フィルターと検索の組み。変わったら、行を一から組み直す
+
+  const status = el('p', { class: 'status', role: 'status' });
+  const empty = el('p', { class: 'empty', hidden: true });
+  const list = el('div', { class: 'rows' });
+  const chipButtons = FILTERS.map(([value, label]) => [value, el('button', { class: 'chip', type: 'button', role: 'tab', 'aria-selected': 'false', text: label, onclick: () => setFilter(value) })]);
+  const chips = isInbox ? el('div', { class: 'chips', role: 'tablist', 'aria-label': 'フィルター' }, ...chipButtons.map(([, button]) => button)) : null;
+  const capsule = isInbox ? glassCapsule({ text: '新しい投稿', label: '新しい投稿を表示', onClick: scrollToTop }) : null;
+  if (capsule) {
+    capsule.classList.add('new-posts');
+    capsule.hidden = true;
+  }
+
+  const input = searchable
+    ? el('input', { type: 'search', placeholder: '検索', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': `${title}を検索` })
+    : null;
+  input?.addEventListener('input', () => {
+    search = input.value;
+    paint(getState());
+  });
+
+  const rowsOf = (s) => {
+    if (isInbox) return filterRows(s, inboxRows(s), { filter: s.local.filter, unreadOnly: s.ui.unreadOnly, search });
+    return filterRows(s, boxRows(s, box), { search });
+  };
+
+  const paint = (s) => {
+    status.textContent = isInbox || box === 'vip' || box === 'sent' || box === 'bookmarks' ? updateLine(s.sync) : '';
+    for (const [value, button] of chipButtons) button.setAttribute('aria-selected', String(s.local.filter === value));
+
+    const nextMode = `${s.local.filter}|${s.ui.unreadOnly}|${search}`;
+    if (nextMode !== mode) {
+      mode = nextMode;
+      shown = null;
+    }
+    const rows = rowsOf(s);
+    let visible = rows;
+    if (isInbox && shown && window.scrollY >= SCROLLED_AT) {
+      // 読んでいる位置では、行は動かさない。表示している行の今の状態だけを反映し、新しい投稿の数を知らせる
+      const byKey = new Map(rows.map((row) => [row.key, row]));
+      visible = [...shown].map((key) => byKey.get(key)).filter(Boolean);
+      const fresh = rows.filter((row) => !shown.has(row.key)).length;
+      capsule.hidden = fresh === 0;
+      capsule.textContent = `新しい投稿 ${fresh}件`;
+    } else {
+      shown = new Set(rows.map((row) => row.key));
+      if (capsule) capsule.hidden = true;
+    }
+
+    list.replaceChildren(...visible.map((row) => rowNodeFor(s, row, { box, isInbox })).filter(Boolean));
+    setReadingOrder(readingIds(visible));
+    empty.hidden = visible.length > 0;
+    if (!empty.hidden) {
+      if (search) empty.textContent = '見つかりませんでした';
+      else if (isInbox && s.ui.unreadOnly) empty.textContent = '未読はありません';
+      else empty.textContent = EMPTY[box] ?? '';
+    }
+  };
+
+  const node = el(
+    'section',
+    { class: 'screen screen--plain', 'aria-label': title },
+    nav({
+      start: glassCircle({ icon: 'back', label: 'メールボックス', href: '#/mailboxes' }),
+      title,
+      end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'box-menu', box }) }),
+    }),
+    el('main', { class: 'page' }, el('h1', { class: 'large-title', text: title }), status, chips, empty, list),
+    capsule,
+    el(
+      'footer',
+      { class: 'dock' },
+      isInbox ? glassCircle({ icon: 'filter', label: 'フィルター', onClick: () => openSheet({ kind: 'box-menu', box }) }) : null,
+      input ? el('label', { class: 'glass glass--capsule search' }, icon('search'), input) : null,
+      glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() }),
+    ),
+  );
+
+  // 受信で、一番上にいるときだけ、行を新しい状態に組み直す。下にいるときは「新しい投稿」の知らせだけを更新する
+  const onScroll = () => {
+    if (isInbox && window.scrollY < SCROLLED_AT && capsule && !capsule.hidden) paint(getState());
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  paint(state);
+  return {
+    node,
+    update: paint,
+    destroy: () => window.removeEventListener('scroll', onScroll),
+  };
+}
+
+// 人の投稿の一覧（その人の名前、VIP・ミュートは「…」から）
+export function personView(state, pubkey) {
+  const heading = el('h1', { class: 'large-title' });
+  const subline = el('p', { class: 'status', text: shortNpub(pubkey) });
+  const empty = el('p', { class: 'empty', hidden: true, text: 'この人の投稿は、まだ端末にありません。' });
+  const list = el('div', { class: 'rows' });
+  const node = el(
+    'section',
+    { class: 'screen screen--plain', 'aria-label': 'この人の投稿' },
+    nav({
+      start: glassCircle({ icon: 'back', label: '戻る', href: '#/box/inbox' }),
+      title: '',
+      end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'person-menu', pubkey }) }),
+    }),
+    el('main', { class: 'page' }, heading, subline, empty, list),
+    el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() })),
+  );
+  const paint = (s) => {
+    heading.textContent = nameOf(s, pubkey);
+    const rows = filterRows(s, boxRows(s, `person:${pubkey}`), {});
+    list.replaceChildren(...rows.map((row) => noteRow(s, row)));
+    setReadingOrder(readingIds(rows));
+    empty.hidden = rows.length > 0;
+  };
+  paint(state);
+  return { node, update: paint };
+}
