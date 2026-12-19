@@ -4,17 +4,19 @@ import { el, icon } from '../dom.js';
 import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
-import { markRead, markUnread, openCompose, setFilter, setMuted, toggleBookmark } from '../actions.js';
+import { isBookmarked, markRead, markUnread, openCompose, setFilter, setMuted, toggleBookmark } from '../actions.js';
 import { draftRow, muteRow, noteRow, reactionRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
 
+// 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
 const FILTERS = Object.freeze([
-  ['all', 'すべて'],
-  ['addressed', 'あなた宛て'],
-  ['reactions', 'リアクション'],
+  ['follow', 'フォロー', 'person'],
+  ['addressed', 'あなた宛て', 'at'],
+  ['reactions', 'リアクション', 'heart'],
+  ['all', 'すべてのイベント', 'list'],
 ]);
 
 // 受信が空のとき、箱ごとに出す一文（foundation.voice の言い方）
@@ -41,18 +43,19 @@ function readingIds(rows) {
   return ids;
 }
 
+// 既読と未読の切り替え（右へのスワイプ）。今の状態の名前とアイコンを出す
+const readAction = (unread, run) => ({ label: unread ? '既読にする' : '未読にする', icon: unread ? 'check' : 'dot', run });
+
 function rowNodeFor(state, row, { box, isInbox }) {
   if (row.type === 'note') {
     const swipe = {
-      right: isInbox || box === 'vip' ? () => (row.unread ? markRead([row.key]) : markUnread([row.key])) : undefined,
-      left: () => {
-        if (!row.pending && isHex64(row.id)) toggleBookmark(row.id);
-      },
+      right: isInbox || box === 'vip' ? readAction(row.unread, () => (row.unread ? markRead([row.key]) : markUnread([row.key]))) : null,
+      left: row.pending || !isHex64(row.id) ? null : { label: isBookmarked(row.id) ? 'ブックマーク\nを外す' : 'ブックマーク\nに追加', icon: 'bookmark', run: () => toggleBookmark(row.id) },
     };
     return noteRow(state, row, { swipe });
   }
   if (row.type === 'reaction') {
-    return reactionRow(state, row, { swipe: { right: () => (row.unread ? markRead([row.readKey]) : markUnread([row.readKey])) } });
+    return reactionRow(state, row, { swipe: { right: readAction(row.unread, () => (row.unread ? markRead([row.readKey]) : markUnread([row.readKey]))), left: null } });
   }
   if (row.type === 'draft') {
     return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }));
@@ -73,7 +76,10 @@ export function boxView(state, box) {
   const status = el('p', { class: 'status', role: 'status' });
   const empty = el('p', { class: 'empty', hidden: true });
   const list = el('div', { class: 'rows' });
-  const chipButtons = FILTERS.map(([value, label]) => [value, el('button', { class: 'chip', type: 'button', role: 'tab', 'aria-selected': 'false', text: label, onclick: () => setFilter(value) })]);
+  const chipButtons = FILTERS.map(([value, label, iconName]) => [
+    value,
+    el('button', { class: 'chip', type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-label': label, title: label, onclick: () => setFilter(value) }, icon(iconName), el('span', { class: 'chip__text', text: label })),
+  ]);
   const chips = isInbox ? el('div', { class: 'chips', role: 'tablist', 'aria-label': 'フィルター' }, ...chipButtons.map(([, button]) => button)) : null;
   const capsule = isInbox ? glassCapsule({ text: '新しい投稿', label: '新しい投稿を表示', onClick: scrollToTop }) : null;
   if (capsule) {

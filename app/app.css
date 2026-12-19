@@ -392,6 +392,67 @@ img {
   background: var(--surface-pressed);
 }
 
+/* 行のスワイプ：動かした向きの下から、操作の名前とアイコンが出る。面は --tint、文字は --label-on-tint（ライトもダークも読める） */
+.swipe {
+  position: relative;
+  overflow: hidden;
+}
+
+.swipe > .row {
+  position: relative;
+  z-index: 1;
+  /* 横の動きは、このアプリのスワイプに任せる（ブラウザに取られて、途中で取り消されないように）。縦のスクロールはそのまま */
+  touch-action: pan-y;
+}
+
+.swipe__back {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-xs);
+  padding: 0 var(--inset-page);
+  background: var(--tint);
+  color: var(--label-on-tint);
+  font: var(--text-headline);
+}
+
+.swipe__back[hidden] {
+  display: none;
+}
+
+.swipe__back--right {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.swipe__back--left {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.swipe__label {
+  white-space: pre-line;
+}
+
+.swipe:last-child > .row .row__text {
+  box-shadow: none;
+}
+
+/* リアクションの絵文字：文字と画像（カスタム絵文字）を、文字の大きさに合わせて並べる */
+.row__reactions > * + * {
+  margin-left: var(--gap-xs);
+}
+
+.emoji-img {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -0.2em;
+  object-fit: contain;
+}
+
 .dot {
   flex: none;
   width: var(--unread-dot);
@@ -567,6 +628,11 @@ img {
 
 .chip {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  white-space: nowrap;
   height: var(--chip);
   padding: 0 var(--gap-lg);
   border: 0;
@@ -579,6 +645,16 @@ img {
 .chip[aria-selected="true"] {
   background: var(--tint);
   color: var(--label-on-tint);
+}
+
+/* 選んでいないフィルターは、アイコンだけの丸。名前は aria-label で持つ。選んだものだけ文字を出す */
+.chip:not([aria-selected="true"]) {
+  width: var(--chip);
+  padding: 0;
+}
+
+.chip:not([aria-selected="true"]) .chip__text {
+  display: none;
 }
 
 /* ── メールボックス（グループの面、箱の行、アカウントの見出し） ── */

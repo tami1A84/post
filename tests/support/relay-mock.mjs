@@ -22,6 +22,7 @@ function isNewer(event, current) {
 function matches(filter, event) {
   if (Array.isArray(filter.kinds) && !filter.kinds.includes(event.kind)) return false;
   if (Array.isArray(filter.authors) && !filter.authors.includes(event.pubkey)) return false;
+  if (Array.isArray(filter.ids) && !filter.ids.includes(event.id)) return false;
   for (const [name, values] of Object.entries(filter)) {
     if (!name.startsWith('#')) continue;
     if (!event.tags.some((tag) => tag[0] === name.slice(1) && values.includes(tag[1]))) return false;

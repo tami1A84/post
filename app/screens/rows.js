@@ -6,7 +6,7 @@ import { avatarTransitionName, timeLabel } from '../format.js';
 import { hasImage } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
-import { nameOf, profileOf, symbolOf } from '../model.js';
+import { customEmojiOf, nameOf, profileOf, reactionKeyOf } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
 export function noteHref(id, author) {
@@ -33,13 +33,29 @@ function authorName(state, pubkey) {
 }
 
 // 行を、スワイプで操作できるようにする（ガイド：右で既読、左でブックマーク）。
-// 画面の左端から20px以内で始まった横の動きは、Safari の戻るジェスチャーに譲る
-export function attachSwipe(node, { right, left }) {
+// 動かすと、行の下から、その操作の名前とアイコンが出る（色は --tint と --label-on-tint。ライトもダークも読める）。
+// 画面の左端から20px以内で始まった横の動きは、Safari の戻るジェスチャーに譲る。戻り値は、行を包んだ要素
+export function attachSwipe(node, { right = null, left = null }) {
+  const wrap = el('div', { class: 'swipe' });
+  const panelRight = right ? actionPanel('right', right) : null;
+  const panelLeft = left ? actionPanel('left', left) : null;
   let startX = null;
   let startY = null;
   let dx = 0;
   let active = false;
   let moved = false;
+  // 動かせる長さ（＝操作が決まる長さ）は、名前とアイコンの全部が見えるところまで。短くても 96px
+  let reach = 96;
+  const showPanels = (offset) => {
+    if (panelRight) panelRight.hidden = offset <= 0;
+    if (panelLeft) panelLeft.hidden = offset >= 0;
+  };
+  const reachOf = (panel) => {
+    const box = wrap.getBoundingClientRect();
+    const parts = [...panel.children].map((child) => child.getBoundingClientRect());
+    const far = panel === panelRight ? Math.max(...parts.map((part) => part.right)) - box.left : box.right - Math.min(...parts.map((part) => part.left));
+    return Math.max(96, Math.ceil(far + 16));
+  };
   node.addEventListener('pointerdown', (event) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (event.clientX < 20) return;
@@ -58,20 +74,36 @@ export function attachSwipe(node, { right, left }) {
       return;
     }
     if (Math.abs(dx) > 8) moved = true;
-    if (moved) node.style.transform = `translateX(${Math.max(-96, Math.min(96, dx))}px)`;
+    if (!moved) return;
+    // 操作がない向きには動かさない
+    const panel = dx > 0 ? panelRight : panelLeft;
+    if (!panel) {
+      node.style.transform = '';
+      showPanels(0);
+      return;
+    }
+    showPanels(dx);
+    reach = reachOf(panel);
+    const offset = Math.max(-reach, Math.min(reach, dx));
+    node.style.transform = `translateX(${offset}px)`;
   });
-  const finish = () => {
-    if (!active) return;
+  const reset = () => {
     active = false;
     node.style.transform = '';
-    if (dx > 72) right?.();
-    else if (dx < -72) left?.();
+    showPanels(0);
   };
-  node.addEventListener('pointerup', finish);
-  node.addEventListener('pointercancel', () => {
-    active = false;
-    node.style.transform = '';
+  node.addEventListener('pointerup', () => {
+    if (!active) return;
+    const pulled = dx;
+    const needed = reach;
+    reset();
+    // 名前とアイコンの全部が見えるところまで動かして離したときだけ、操作する（途中で離したら戻る）
+    if (pulled > 0 && panelRight && pulled >= needed) right.run();
+    else if (pulled < 0 && panelLeft && -pulled >= needed) left.run();
   });
+  node.addEventListener('pointercancel', reset);
+  // リンクの行を、マウスで動かしたとき、ブラウザの「つかんで動かす」に取られて、スワイプが止まらないように
+  node.addEventListener('dragstart', (event) => event.preventDefault());
   // スワイプのあとの「押した」は、開かないようにする
   node.addEventListener(
     'click',
@@ -83,6 +115,20 @@ export function attachSwipe(node, { right, left }) {
     },
     true,
   );
+  wrap.append(node);
+  for (const panel of [panelRight, panelLeft]) if (panel) wrap.append(panel);
+  return wrap;
+}
+
+// 行の下に出す、操作の名前とアイコン（動かした向きの面だけ見える）
+function actionPanel(side, { label, icon: name }) {
+  return el('div', { class: `swipe__back swipe__back--${side}`, 'aria-hidden': 'true', hidden: true }, icon(name), el('span', { class: 'swipe__label', text: label }));
+}
+
+// 絵文字の一つ：文字、またはカスタム絵文字の画像（https だけ。リファラは送らず、遅らせて読む）
+export function glyphNode(key, custom) {
+  if (!custom) return el('span', { class: 'glyph', text: key });
+  return el('img', { class: 'emoji-img', src: custom.url, alt: key, width: 18, height: 18, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
 }
 
 // 投稿の行（受信・送信済み・VIP・ブックマーク・人の投稿、返信）。row は model.js の行
@@ -125,8 +171,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
   const node = href
     ? el('a', { class: classes, href, 'data-id': id }, ...children)
     : el('div', { class: classes, 'data-id': id }, ...children);
-  if (swipe) attachSwipe(node, swipe);
-  return node;
+  return swipe ? attachSwipe(node, swipe) : node;
 }
 
 // リアクションの行：同じ投稿へのリアクションを1行にまとめる（名前は2人まで、絵文字は3種類まで）
@@ -135,7 +180,15 @@ export function reactionRow(state, row, { swipe = null } = {}) {
   const names = people.slice(0, 2).map((pubkey) => nameOf(state, pubkey));
   const others = people.length - names.length;
   const who = others > 0 ? `${names.join('、')}ほか${others}人` : names.join('、');
-  const symbols = [...new Set(row.items.map((item) => symbolOf(item.content)))].slice(0, 3);
+  const glyphs = [];
+  const seen = new Set();
+  for (const item of row.items) {
+    const key = reactionKeyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    glyphs.push({ key, custom: customEmojiOf(item) });
+    if (glyphs.length === 3) break;
+  }
   const target = row.target;
   const quote = target ? headOf(target.content, 80) : '';
   const href = noteHref(row.targetId, target?.pubkey);
@@ -153,15 +206,14 @@ export function reactionRow(state, row, { swipe = null } = {}) {
       el('time', { class: 'row__time', datetime: new Date(row.at * 1000).toISOString(), text: timeLabel(row.at) }),
       el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron')),
     ),
-    el('span', { class: 'row__reactions', text: symbols.join(' ') }),
+    el('span', { class: 'row__reactions' }, ...glyphs.map((glyph) => glyphNode(glyph.key, glyph.custom))),
     quote ? el('span', { class: 'row__quote', text: quote }) : null,
   );
   const firstPicture = first ? profileOf(state, first).picture : '';
   const children = [dot, avatar({ picture: firstPicture, name: avatarName }), content];
   const classes = ['row', 'row--reaction', row.unread ? 'row--unread' : ''].filter(Boolean).join(' ');
   const node = href ? el('a', { class: classes, href, 'data-key': row.key }, ...children) : el('div', { class: classes, 'data-key': row.key }, ...children);
-  if (swipe) attachSwipe(node, swipe);
-  return node;
+  return swipe ? attachSwipe(node, swipe) : node;
 }
 
 // 下書きの行（押すと、新規ポストのシートで続きを書ける）

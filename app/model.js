@@ -1,7 +1,7 @@
 // 画面に出す行の組み立て（純粋な関数。状態から作り、画面はこの結果だけを描く）。
 // 受信＝フォローしている人の投稿 ＋ あなた宛ての返信・メンション（誰からでも）＋ あなたの投稿へのリアクション（まとめて1行）。
 // 未読は、端末の記録（既読の鍵）と、初回の同期の時刻（baseline）で決める。Nostr には何も送らない（foundation/flow の決まり）。
-import { displayName, parseProfile } from './format.js';
+import { displayName, httpsUrl, parseProfile } from './format.js';
 import { isReply, parentRefOf } from './nip10.js';
 import { isHex64, isNewer, lastTagValue, tagValues } from './events.js';
 
@@ -34,6 +34,21 @@ export function placedBoxes(boxes, id, position) {
 // リアクションの絵文字。ハート（+）は ♡ として表示する（foundation.voice）
 export const HEART = '+';
 export const symbolOf = (content) => (content === HEART || !content ? '♡' : [...content].slice(0, 4).join(''));
+
+// NIP-30：カスタム絵文字。内容が :名前: で、emoji タグに同じ名前と https の画像があるものだけ、画像で出す（ほかは文字）
+const SHORTCODE = /^:([A-Za-z0-9_]{1,64}):$/;
+export function customEmojiOf(event) {
+  const match = SHORTCODE.exec(String(event?.content ?? ''));
+  if (!match) return null;
+  const tag = (event.tags ?? []).find((candidate) => candidate[0] === 'emoji' && candidate[1] === match[1] && httpsUrl(candidate[2]));
+  return tag ? { shortcode: match[1], url: httpsUrl(tag[2]) } : null;
+}
+
+// 集計の鍵：カスタムは「:名前:」（同じ絵文字をまとめる）、ほかは symbolOf
+export function reactionKeyOf(event) {
+  const custom = customEmojiOf(event);
+  return custom ? `:${custom.shortcode}:` : symbolOf(event.content);
+}
 
 const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', nip05: '' });
 const profileMemo = new WeakMap();
@@ -156,9 +171,10 @@ export function inboxRows(state) {
   return rows.sort(byNewest);
 }
 
-// 受信の中での絞り込み。filter は all（すべて）・addressed（あなた宛て）・reactions（リアクション）
+// 受信の中での絞り込み。filter は all（すべてのイベント）・follow（フォロー）・addressed（あなた宛て）・reactions（リアクション）
 export function filterRows(state, rows, { filter = 'all', unreadOnly = false, search = '' } = {}) {
   let out = rows;
+  if (filter === 'follow') out = out.filter((row) => row.type === 'note' && state.follows.has(row.author));
   if (filter === 'addressed') out = out.filter((row) => row.type === 'note' && row.addressed);
   if (filter === 'reactions') out = out.filter((row) => row.type === 'reaction');
   if (unreadOnly) out = out.filter((row) => row.unread);
@@ -226,16 +242,18 @@ export function repliesOf(state, id) {
 export function reactionSummary(state, id) {
   const v = context(state);
   const counts = new Map();
+  const glyphs = new Map(); // 集計の鍵 → カスタム絵文字（画像で出す）。ほかは文字
   const people = [];
   let mine = null;
   for (const event of reactionsTo(state, id)) {
     if (v.mutes.has(event.pubkey)) continue;
     if (event.pubkey === v.me) mine = event;
-    const symbol = symbolOf(event.content);
-    counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
+    const key = reactionKeyOf(event);
+    if (!glyphs.has(key)) glyphs.set(key, customEmojiOf(event));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
     people.push(event.pubkey);
   }
-  return { total: people.length, counts: [...counts.entries()], people, mine };
+  return { total: people.length, counts: [...counts.entries()], glyphs, people, mine };
 }
 
 // 既読にする鍵（行を開いたとき・すべて既読にしたとき）
