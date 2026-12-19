@@ -4,6 +4,7 @@
 import { displayName, httpsUrl, parseProfile } from './format.js';
 import { isReply, parentRefOf } from './nip10.js';
 import { isHex64, isNewer, lastTagValue, tagValues } from './events.js';
+import { hasImage } from './content.js';
 
 export const BOXES = Object.freeze({
   inbox: Object.freeze({ title: '受信', group: 'a', icon: 'inbox' }),
@@ -195,12 +196,14 @@ export function inboxRows(state) {
 }
 
 // 受信の中での絞り込み。filter は all（すべてのイベント）・follow（フォロー：フォローしている人の投稿。返信は入れない）・addressed（あなた宛て）・reactions（リアクション）
-export function filterRows(state, rows, { filter = 'all', unreadOnly = false, search = '' } = {}) {
+// narrow は、フィルターのシートの条件（NARROW_KEYS）。投稿の行だけを絞る（未読だけは、リアクションの行も絞る）
+export function filterRows(state, rows, { filter = 'all', unreadOnly = false, search = '', narrow = {} } = {}) {
   let out = rows;
   if (filter === 'follow') out = out.filter((row) => row.type === 'note' && state.follows.has(row.author) && !isReply(row.event));
   if (filter === 'addressed') out = out.filter((row) => row.type === 'note' && row.addressed);
   if (filter === 'reactions') out = out.filter((row) => row.type === 'reaction');
   if (unreadOnly) out = out.filter((row) => row.unread);
+  if (NARROW_KEYS.some((key) => narrow[key])) out = narrowRows(state, out, narrow);
   const query = String(search ?? '').trim().toLowerCase();
   if (query) {
     out = out.filter((row) => {
@@ -211,6 +214,32 @@ export function filterRows(state, rows, { filter = 'all', unreadOnly = false, se
     });
   }
   return out;
+}
+
+// フィルターのシートの条件（端末に残さない）。含める（保存済み）、宛先（返信・メンション）、絞り込み（画像・VIP・今日）
+export const NARROW_KEYS = Object.freeze(['saved', 'reply', 'mention', 'image', 'vip', 'today']);
+
+// 条件のうち選んだものだけを使う。宛先の中は「どれか」（返信か、メンション）、ほかの条件はすべてに合う（投稿の行だけ）
+function narrowRows(state, rows, narrow) {
+  const v = context(state);
+  const today = startOfToday();
+  const addressed = narrow.reply || narrow.mention;
+  return rows.filter((row) => {
+    if (row.type !== 'note') return false;
+    if (addressed && !((narrow.reply && row.label === 'reply') || (narrow.mention && row.label === 'mention'))) return false;
+    if (narrow.saved && !v.bookmarks.has(row.id)) return false;
+    if (narrow.image && !hasImage(row.event.content)) return false;
+    if (narrow.vip && !v.vip.has(row.author)) return false;
+    if (narrow.today && row.at < today) return false;
+    return true;
+  });
+}
+
+// 今日の始まり（端末の時刻の0時）を、秒で
+function startOfToday() {
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  return Math.floor(day.getTime() / 1000);
 }
 
 // 箱の中身の行。inbox・vip・sent・drafts・bookmarks・mutes、または person:公開鍵（その人の投稿の一覧）

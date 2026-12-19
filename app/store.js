@@ -20,6 +20,7 @@ export function defaultLocal() {
     boxes: DEFAULT_BOXES.map((id) => ({ id, visible: true })),
     lastBox: 'inbox',
     filter: 'all',
+    view: { categories: true, avatars: true },
     drafts: [],
     flags: { firstPostConfirmed: false },
   };
@@ -47,6 +48,7 @@ function freshState() {
       compose: null, // 新規ポストのシート（開いているときだけ）
       notice: '',
       unreadOnly: false,
+      narrow: { saved: false, reply: false, mention: false, image: false, vip: false, today: false },
       reactionPending: new Map(), // 投稿の id → 送信中の絵文字（取り消すときは null）
     },
     signin: { support: 'checking', busy: false, notice: '', choice: null },
@@ -151,6 +153,7 @@ export function toRecord(s) {
       boxes: s.local.boxes,
       lastBox: s.local.lastBox,
       filter: s.local.filter,
+      view: s.local.view,
       drafts: s.local.drafts,
       flags: s.local.flags,
     },
@@ -205,6 +208,7 @@ export function sanitizeLocal(raw) {
     boxes: [...known, ...missing],
     lastBox: DEFAULT_BOXES.includes(raw.lastBox) ? raw.lastBox : 'inbox',
     filter: ['all', 'follow', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
+    view: { categories: raw.view?.categories !== false, avatars: raw.view?.avatars !== false },
     drafts,
     flags: { firstPostConfirmed: raw.flags?.firstPostConfirmed === true },
   };

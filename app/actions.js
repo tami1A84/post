@@ -216,6 +216,17 @@ export function setUnreadOnly(unreadOnly) {
   update({ ui: { ...getState().ui, unreadOnly } });
 }
 
+// フィルターのシートの条件（この画面を開いている間だけ）
+export function setNarrow(key, on) {
+  const s = getState();
+  update({ ui: { ...s.ui, narrow: { ...s.ui.narrow, [key]: on } } });
+}
+
+// 表示オプション（端末に残す）：カテゴリを出すか（categories）、連絡先の写真を出すか（avatars）
+export function setView(key, on) {
+  setLocal({ view: { ...getState().local.view, [key]: on } });
+}
+
 export function setBoxVisible(id, visible) {
   if (id === 'inbox') return;
   const boxes = getState().local.boxes.map((box) => (box.id === id ? { ...box, visible } : box));

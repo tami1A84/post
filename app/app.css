@@ -1080,6 +1080,32 @@ dialog.sheet[open] {
   text-align: left;
 }
 
+/* 選ぶ項目（✓）：フィルターと表示オプション。選んだものの右に ✓ */
+.sheet__item--check {
+  justify-content: space-between;
+}
+
+.sheet__item--check .check-mark {
+  visibility: hidden;
+}
+
+.sheet__item--check[aria-checked="true"] .check-mark {
+  visibility: visible;
+}
+
+/* 組の見出し（含める、宛先） */
+.sheet__group {
+  margin: var(--gap-md) 0 0;
+  padding: 0 var(--gap-lg);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+
+/* 表示オプションで連絡先の写真を消したとき（ほかの箱の一覧も同じ） */
+.rows--no-avatar .avatar {
+  display: none;
+}
+
 .secret-input {
   box-sizing: border-box;
   width: 100%;

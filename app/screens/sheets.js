@@ -27,7 +27,9 @@ import {
   react,
   setBoxVisible,
   setMuted,
+  setNarrow,
   setUnreadOnly,
+  setView,
   shareNote,
   toggleVip,
   isMuted,
@@ -323,7 +325,13 @@ function uiBody(s, sheet) {
     case 'draft-choice':
       return draftChoiceBody(sheet.draft);
     case 'box-menu':
-      return boxMenuBody(s, sheet.box);
+      return boxMenuBody(sheet.box);
+    case 'inbox-filter':
+      return inboxFilterBody(s);
+    case 'inbox-view':
+      return inboxViewBody(s);
+    case 'categories-help':
+      return categoriesHelpBody();
     case 'boxes':
       return boxesBody(s);
     case 'person-menu':
@@ -476,24 +484,8 @@ function draftChoiceBody(draft) {
   };
 }
 
-function boxMenuBody(s, box) {
+function boxMenuBody(box) {
   const items = [];
-  if (box === 'inbox') {
-    items.push(
-      el(
-        'label',
-        { class: 'switch-row' },
-        el('span', { text: '未読だけ表示' }),
-        el('input', { type: 'checkbox', role: 'switch', checked: s.ui.unreadOnly, onchange: (event) => setUnreadOnly(event.currentTarget.checked) }),
-      ),
-    );
-    items.push(
-      item('すべて既読にする', () => {
-        markAllRead(inboxRows(getState()));
-        dismissSheet();
-      }),
-    );
-  }
   items.push(
     item('受信ボックスを編集', () => {
       openSheet({ kind: 'boxes' });
@@ -501,6 +493,80 @@ function boxMenuBody(s, box) {
   );
   return { title: BOXES[box]?.title ?? '', nodes: [...items, actionsOf(cancel('閉じる'))] };
 }
+
+// 受信のフィルター（下のボタン）：含める、宛先、絞り込み。Apple Mail のフィルタと同じ組（オーナーの指示、2026-12-20）
+function inboxFilterBody(s) {
+  const narrow = s.ui.narrow ?? {};
+  return {
+    title: 'フィルター',
+    nodes: [
+      groupLabel('含める'),
+      checkItem('未読', s.ui.unreadOnly, () => setUnreadOnly(!s.ui.unreadOnly)),
+      checkItem('保存済み', narrow.saved, () => setNarrow('saved', !narrow.saved)),
+      groupLabel('宛先'),
+      checkItem('宛先：自分（返信）', narrow.reply, () => setNarrow('reply', !narrow.reply)),
+      checkItem('Cc：自分（メンション）', narrow.mention, () => setNarrow('mention', !narrow.mention)),
+      switchRow('画像付きのみ', narrow.image, (on) => setNarrow('image', on)),
+      switchRow('VIPからのみ', narrow.vip, (on) => setNarrow('vip', on)),
+      switchRow('今日の投稿のみ', narrow.today, (on) => setNarrow('today', on)),
+      actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '完了', onclick: dismissSheet })),
+    ],
+  };
+}
+
+// 受信の表示オプション（上の「…」）：カテゴリを出すか、連絡先の写真を出すか。ほかに、カテゴリの説明、すべて既読、箱の編集
+function inboxViewBody(s) {
+  const view = s.local.view ?? {};
+  return {
+    title: '表示オプション',
+    nodes: [
+      checkItem('カテゴリを表示', view.categories !== false, () => setView('categories', view.categories === false)),
+      checkItem('連絡先の写真を表示', view.avatars !== false, () => setView('avatars', view.avatars === false)),
+      item('カテゴリについて', () => openSheet({ kind: 'categories-help' })),
+      item('すべて既読にする', () => {
+        markAllRead(inboxRows(getState()));
+        dismissSheet();
+      }),
+      item('受信ボックスを編集', () => openSheet({ kind: 'boxes' })),
+      actionsOf(cancel('閉じる')),
+    ],
+  };
+}
+
+// カテゴリの説明（ガイド pattern.inbox の言い方）
+function categoriesHelpBody() {
+  return {
+    title: 'カテゴリについて',
+    nodes: [
+      text('フォロー：フォローしている人の投稿を、返信を入れずに出します。'),
+      text('あなた宛て：あなたへの返信と、あなたへのメンションを出します。'),
+      text('リアクション：あなたの投稿へのリアクションを出します。'),
+      text('すべてのイベント：投稿、返信、リアクションのすべてを出します。'),
+      actionsOf(cancel('閉じる')),
+    ],
+  };
+}
+
+// 選ぶ項目（✓）。選んだものの右に ✓ を出す（ガイド foundation.controls）
+const checkItem = (label, checked, onClick) =>
+  el(
+    'button',
+    { class: 'sheet__item sheet__item--check', type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(Boolean(checked)), onclick: onClick },
+    el('span', { text: label }),
+    icon('check', 'check-mark'),
+  );
+
+// 切り替え（スイッチ）。ひとつずつ、オンとオフを切り替える
+const switchRow = (label, checked, onChange) =>
+  el(
+    'label',
+    { class: 'switch-row' },
+    el('span', { text: label }),
+    el('input', { type: 'checkbox', role: 'switch', checked: Boolean(checked), onchange: (event) => onChange(event.currentTarget.checked) }),
+  );
+
+// 組の見出し（含める、宛先）
+const groupLabel = (label) => el('p', { class: 'sheet__group', text: label });
 
 function boxesBody(s) {
   const rows = s.local.boxes.map((box) => {

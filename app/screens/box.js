@@ -3,7 +3,7 @@
 import { el, icon } from '../dom.js';
 import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
-import { BOXES, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
+import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { isBookmarked, markRead, markUnread, openCompose, setFilter, setMuted, toggleBookmark } from '../actions.js';
 import { draftRow, muteRow, noteRow, reactionRow } from './rows.js';
 import { openSheet } from './sheets.js';
@@ -42,6 +42,12 @@ function readingIds(rows) {
   }
   return ids;
 }
+
+// 表示オプションで「カテゴリを表示」を消しているときは、カテゴリで絞らない（隠したものでは絞らない）
+const categoryOf = (s) => (s.local.view?.categories === false ? 'all' : s.local.filter);
+// フィルターの条件のしるし（組み直しの判断に使う）と、一つでも選んでいるか
+const narrowKeyOf = (s) => NARROW_KEYS.map((key) => (s.ui.narrow?.[key] ? '1' : '0')).join('');
+const narrowed = (s) => narrowKeyOf(s).includes('1');
 
 // 既読と未読の切り替え（右へのスワイプ）。今の状態の名前とアイコンを出す
 const readAction = (unread, run) => ({ label: unread ? '既読にする' : '未読にする', icon: unread ? 'check' : 'dot', run });
@@ -96,15 +102,17 @@ export function boxView(state, box) {
   });
 
   const rowsOf = (s) => {
-    if (isInbox) return filterRows(s, inboxRows(s), { filter: s.local.filter, unreadOnly: s.ui.unreadOnly, search });
+    if (isInbox) return filterRows(s, inboxRows(s), { filter: categoryOf(s), unreadOnly: s.ui.unreadOnly, search, narrow: s.ui.narrow });
     return filterRows(s, boxRows(s, box), { search });
   };
 
   const paint = (s) => {
     status.textContent = isInbox || box === 'vip' || box === 'sent' || box === 'bookmarks' ? updateLine(s.sync) : '';
+    if (chips) chips.hidden = s.local.view?.categories === false;
+    list.classList.toggle('rows--no-avatar', s.local.view?.avatars === false);
     for (const [value, button] of chipButtons) button.setAttribute('aria-selected', String(s.local.filter === value));
 
-    const nextMode = `${s.local.filter}|${s.ui.unreadOnly}|${search}`;
+    const nextMode = `${categoryOf(s)}|${s.ui.unreadOnly}|${narrowKeyOf(s)}|${search}`;
     if (nextMode !== mode) {
       mode = nextMode;
       shown = null;
@@ -128,6 +136,7 @@ export function boxView(state, box) {
     empty.hidden = visible.length > 0;
     if (!empty.hidden) {
       if (search) empty.textContent = '見つかりませんでした';
+      else if (isInbox && narrowed(s)) empty.textContent = '条件に合う投稿はなく、フィルターを外すと、ここに出ます。';
       else if (isInbox && s.ui.unreadOnly) empty.textContent = '未読はありません';
       else empty.textContent = EMPTY[box] ?? '';
     }
@@ -139,14 +148,14 @@ export function boxView(state, box) {
     nav({
       start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }),
       title,
-      end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'box-menu', box }) }),
+      end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet(isInbox ? { kind: 'inbox-view' } : { kind: 'box-menu', box }) }),
     }),
     el('main', { class: 'page' }, el('h1', { class: 'large-title', text: title }), status, chips, empty, list),
     capsule,
     el(
       'footer',
       { class: 'dock' },
-      isInbox ? glassCircle({ icon: 'filter', label: 'フィルター', onClick: () => openSheet({ kind: 'box-menu', box }) }) : null,
+      isInbox ? glassCircle({ icon: 'filter', label: 'フィルター', onClick: () => openSheet({ kind: 'inbox-filter' }) }) : null,
       input ? el('label', { class: 'glass glass--capsule search' }, icon('search'), input) : null,
       glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() }),
     ),

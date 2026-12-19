@@ -262,3 +262,58 @@ test.describe('受信', () => {
     });
   });
 });
+
+test.describe('受信のフィルターと表示オプション', () => {
+  test('フィルター：宛先の返信を選ぶと、返信がなければ「条件に合う投稿はありません」。メンションに変えると、メンションが出る', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: 'フィルター', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'フィルター', exact: true });
+    await expect(sheet.getByText('含める', { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('menuitemcheckbox', { name: '未読', exact: true })).toHaveAttribute('aria-checked', 'false');
+    await expect(sheet.getByRole('switch', { name: 'VIPからのみ', exact: true })).not.toBeChecked();
+    await sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true }).click();
+    await expect(sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await sheet.getByRole('button', { name: '完了', exact: true }).click();
+    await expect(page.getByText('条件に合う投稿はなく、フィルターを外すと、ここに出ます。', { exact: true })).toBeVisible();
+    await expect(followsNote(page)).toHaveCount(0);
+    await expect(mention(page)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'フィルター', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: 'Cc：自分（メンション）', exact: true }).click();
+    await sheet.getByRole('button', { name: '完了', exact: true }).click();
+    await expect(mention(page)).toBeVisible();
+    await expect(followsNote(page)).toHaveCount(0);
+  });
+
+  test('表示オプション：連絡先の写真とカテゴリを隠せて、読み直しても残る', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await enterInbox(page, context);
+    await expect(followsNote(page)).toBeVisible();
+    await expect(page.locator('.rows .avatar').first()).toBeVisible();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
+    await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: 'カテゴリを表示', exact: true }).click();
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
+    await expect(page.locator('.rows .avatar').first()).toBeHidden();
+
+    await page.waitForTimeout(1000);
+    await stubRelays(page, {});
+    await page.reload();
+    await expect(followsNote(page)).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
+    await expect(page.locator('.rows .avatar').first()).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test('表示オプション：カテゴリについては、四つの説明を出す', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('dialog', { name: '表示オプション', exact: true }).getByRole('button', { name: 'カテゴリについて', exact: true }).click();
+    const help = page.getByRole('dialog', { name: 'カテゴリについて', exact: true });
+    await expect(help).toContainText('フォロー：フォローしている人の投稿を、返信を入れずに出します。');
+    await expect(help).toContainText('すべてのイベント：投稿、返信、リアクションのすべてを出します。');
+  });
+});
