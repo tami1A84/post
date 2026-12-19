@@ -1,0 +1,70 @@
+---
+for: 1件の投稿を読む画面。差出人、本文、会話（返信先と返信）、リアクション、下部のツールバー、前後の投稿への移動。
+materials:
+  - .ghost/materials/tokens.css
+  - locator: .ghost/materials/example.screens.html
+    note: 4画面の見本。
+---
+
+## Usage
+
+1通の手紙を開いて読む画面。主役は本文。差出人と時刻は上に小さくまとめ、本文を大きく、ゆったり出す。
+読み終わったら、上の ⌃⌄ で前後の投稿へ移るか、戻る。
+
+## Rules
+
+- 上部：左にガラスの円の戻る、右にガラスのカプセルの ⌃⌄（`aria-label="前の投稿"`／`"次の投稿"`、受信の並びで前後へ）。
+- 返信なら、本文の上に、返信先の投稿を `--surface-quote` の面で1件だけ（2行で省略）。押すとその投稿を読む画面へ。
+  さらに前の会話があれば「会話の前の投稿 N件」の行を置き、押したら展開する。
+- 差出人：アバター（`--avatar-reader`）、名前（`--text-headline`）、その下に確認済みアドレス（あれば）、右に時刻。
+  アバターか名前を押すと、その人の投稿の一覧へ。
+- 本文：`--text-reading`（短い投稿は `--text-display`）、`--label`。リンク・メンション・ハッシュタグは `--stamp`。
+  画像のURLは本文の下に、幅いっぱい・角丸 `--radius-surface` で出す（押すと全画面）。
+- 本文の下に、届いたリアクションを `--text-label` で1行（「♡ 12　🎉 3」）。押すと誰がしたかのシート。数字を大きくしない。
+- その下に、この投稿への返信を、受信の行と同じ形で並べる（見出し「返信 N件」）。
+- 下部のツールバー（ガラスのカプセル）：ブックマーク、リアクション（♡）、返信。右にガラスの円の新規ポスト。
+  リアクション済みなら♡は `--seal` の塗り。ブックマーク済みならブックマークのアイコンを塗る（`--label`）。
+- 「…」のメニュー（上部に置かず、ツールバーのリアクションの長押しと、本文の下の「…」から）：
+  リアクションを選ぶ、引用して投稿、Nostr IDをコピー、共有、○○さんをミュート、（自分の投稿なら）この投稿を削除。
+- 開いたら、その投稿を既読にする。
+
+## Never
+
+- 本文の前に、プロフィールの自己紹介や大きなヘッダー画像を出さない。代わりに、差出人は1行で済ませる。
+- リアクション数・返信数を大きな数字や棒グラフにしない。
+
+## Skeleton
+
+```html
+<body class="screen screen--plain">
+  <header class="nav">
+    <a class="glass glass--circle" href="#/inbox" aria-label="受信"><svg class="icon" aria-hidden="true"><!-- chevron-left --></svg></a>
+    <span class="nav__spacer"></span>
+    <span class="glass glass--capsule stepper">
+      <button type="button" aria-label="前の投稿"><svg class="icon" aria-hidden="true"><!-- chevron-up --></svg></button>
+      <button type="button" aria-label="次の投稿"><svg class="icon" aria-hidden="true"><!-- chevron-down --></svg></button>
+    </span>
+  </header>
+
+  <main class="reader">
+    <a class="quote" href="#/e/{parentNevent}">{返信先の投稿の頭}</a>
+    <header class="from">
+      <img class="avatar avatar--reader" src="{picture}" alt="" style="view-transition-name: avatar-{id8}">
+      <span class="from__text"><span class="from__name">{name}</span><span class="from__nip05">{nip05}</span></span>
+      <time class="from__time" datetime="{iso}">{time}</time>
+    </header>
+    <article class="reader__body">{本文}</article>
+    <button class="reactions" type="button">♡ 12　🎉 3</button>
+    <section aria-labelledby="replies"><h2 id="replies">返信 4件</h2><ol class="list list--plain"><!-- 受信と同じ行 --></ol></section>
+  </main>
+
+  <footer class="dock">
+    <span class="glass glass--capsule toolbar">
+      <button type="button" aria-label="ブックマーク" aria-pressed="false"><svg class="icon" aria-hidden="true"><!-- bookmark --></svg></button>
+      <button type="button" aria-label="リアクション" aria-pressed="false"><svg class="icon" aria-hidden="true"><!-- heart --></svg></button>
+      <button type="button" aria-label="返信"><svg class="icon" aria-hidden="true"><!-- reply --></svg></button>
+    </span>
+    <button class="glass glass--circle" type="button" aria-label="新規ポスト"><svg class="icon" aria-hidden="true"><!-- square-pen --></svg></button>
+  </footer>
+</body>
+```

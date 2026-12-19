@@ -1,0 +1,21 @@
+# AGENTS.md
+
+「ポスト」は、iPhoneのSafari（ホーム画面Webアプリ）向けのNostrクライアントです。kind:1（投稿）が中心で、
+画面の組み立てはiPhoneの「メール」を手本にしています（メールボックス → 受信 → 読む画面、新規ポストのシート）。
+
+## デザインとブランド
+
+UI、コピー、鍵や署名、送る流れを作る前に、必ず ghost のガイドを読んでください。
+
+```sh
+npx @design-intelligence/ghost gather "<これからやること>"
+npx @design-intelligence/ghost pull <当てはまるID…>
+```
+
+- トークンの出どころは `.ghost/materials/tokens.css` だけです。色・角丸・余白・時間を直接書かないでください。
+- 4画面の見本は `.ghost/materials/example.screens.html` にあります（ブラウザで開けます）。
+- アプリアイコンの元の絵は `.ghost/materials/app-icon-source.jpg` です。描き直さないでください。
+- 変更したら `npx @design-intelligence/ghost validate` と `npx @design-intelligence/ghost review` を実行してください。
+- 色は白と黒が基本です。橙（`--seal`）は未読と自分のリアクション、紺（`--stamp`）は本文のリンクと「あなた宛て」の印にだけ使います。
+- 通知（返信・メンション・リアクション）は、別の画面を作らず受信に混ぜます。
+- ガイドに書かれていない、鍵・署名・公開する書き込み・送り先のリレー・新しい画面に関わる判断は、実装する前に人間に確認してください。
