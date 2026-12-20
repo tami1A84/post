@@ -1382,11 +1382,12 @@ dialog.sheet--popover .sheet__title {
   background: var(--surface-quote);
 }
 
+/* 見本は、読む画面の写真と同じ角丸（--radius-surface）の四角。小さいと円になり、人の丸い絵と紛れるため、大きさを上げる */
 .compose__thumb {
   flex: none;
-  width: var(--dock-button);
-  height: var(--dock-button);
-  border-radius: var(--radius-control);
+  width: calc(var(--dock-button) * 1.5);
+  height: calc(var(--dock-button) * 1.5);
+  border-radius: var(--radius-surface);
   object-fit: cover;
 }
 
