@@ -160,6 +160,41 @@ test.describe('受信', () => {
     await expect(page.locator('a.quote')).toHaveCount(0);
   });
 
+  test('受信の行：写真・リンク・引用は、文字では出ず、本文の頭に印（アイコン）で出る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const quoted = signed(CAROL.sk, { content: '引用される投稿です', created_at: now - 900 });
+    const photo = signed(BOB.sk, { content: '写真です https://img.example/cat.png', created_at: now - 200 });
+    const article = signed(BOB.sk, { content: 'この記事です https://example.com/article', created_at: now - 210 });
+    const cited = signed(BOB.sk, { content: `この投稿です nostr:${neventFromHex(quoted.id, { author: CAROL.pubkey, kind: 1 })}`, created_at: now - 220 });
+    await connectRelay(page, [...events, quoted, photo, article, cited]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    const photoRow = page.getByRole('link', { name: /写真です/ });
+    await expect(photoRow.getByRole('img', { name: '写真' })).toBeAttached();
+    await expect(photoRow).not.toContainText('img.example');
+    const articleRow = page.getByRole('link', { name: /この記事です/ });
+    await expect(articleRow.getByRole('img', { name: 'リンク' })).toBeAttached();
+    await expect(articleRow).not.toContainText('example.com');
+    const citedRow = page.getByRole('link', { name: /この投稿です/ });
+    await expect(citedRow.getByRole('img', { name: '引用' })).toBeAttached();
+    await expect(citedRow).not.toContainText('nevent1');
+  });
+
+  test('受信の行：リアクションの行で引用される、あなたの投稿の頭にも、同じ印が出る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const mine = signed(ME.sk, { content: 'わたしの写真です https://img.example/mine.png https://example.com/mine', created_at: now - 7000 });
+    const heart = signed(CAROL.sk, { kind: 7, content: '+', tags: [['e', mine.id], ['p', ME.pubkey], ['k', '1']], created_at: now - 100 });
+    await connectRelay(page, [...events, mine, heart]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    const quote = page.locator('.row--reaction .row__quote', { hasText: 'わたしの写真です' });
+    await expect(quote).toHaveText('わたしの写真です');
+    await expect(quote.getByRole('img', { name: '写真' })).toBeAttached();
+    await expect(quote.getByRole('img', { name: 'リンク' })).toBeAttached();
+  });
+
   test('フォローには、フォローしている人の返信を入れない。すべてのイベントには入る', async ({ page, context }) => {
     const { events, ids } = eventsForInbox();
     const reply = signed(BOB.sk, {

@@ -9,7 +9,7 @@ import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, t
 import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
 import { isImageUrl, noteIdsOf, previewOf, segmentsOf } from '../content.js';
 import { parentRefOf } from '../nip10.js';
-import { glyphNode, headOf, noteHref, noteRow, personHref, textNodes } from './rows.js';
+import { glyphNode, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
@@ -91,7 +91,7 @@ function quoteNode(state, note, status) {
   if (!parentId) return null;
   const parent = state.notes.get(parentId);
   if (!parent) return status === 'loading' ? el('p', { class: 'quote quote--pending', role: 'status', text: '返信先を読んでいます…' }) : null;
-  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...textNodes(headOf(parent.content, 90), parent.tags));
+  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...textNodes(previewOf(parent.content, 90), parent.tags));
 }
 
 // 差出人：アバターと名前（押すとその人の投稿の一覧）、確認済みのアドレス（確認できたときだけ）、時刻

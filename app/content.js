@@ -81,3 +81,18 @@ export function previewOf(text, max = 160) {
     .trim()
     .slice(0, max);
 }
+
+// 受信の行の頭：文字と、写真・リンク・引用が入っているか。写真・リンク・引用は文字にせず、印（アイコン）で出す。
+// 写真の URL は photo、そのほかの URL は link、nostr: の投稿の参照は quote。印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
+export function rowSummaryOf(text, max = 160) {
+  const marks = { photo: false, link: false, quote: false };
+  const words = [];
+  for (const segment of segmentsOf(text)) {
+    if (segment.type === 'note') marks.quote = true;
+    else if (segment.type === 'url') {
+      if (isImageUrl(segment.href)) marks.photo = true;
+      else marks.link = true;
+    } else words.push(segment.value);
+  }
+  return { text: words.join('').replace(/\s+/g, ' ').trim().slice(0, max), ...marks };
+}

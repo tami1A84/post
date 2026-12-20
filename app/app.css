@@ -570,8 +570,18 @@ img {
   -webkit-box-orient: vertical;
 }
 
-.row__photo {
+/* 受信の行の印（写真・リンク・引用）。文字の大きさに合わせ、灰色（--stamp は本文のリンクだけ） */
+.row__attach {
+  display: inline-block;
+  margin-right: var(--gap-xs);
   color: var(--label-secondary);
+  vertical-align: middle;
+}
+
+.row__attach .icon {
+  display: block;
+  width: 1em;
+  height: 1em;
 }
 
 .row__reactions {

@@ -3,7 +3,7 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { avatarTransitionName, timeLabel } from '../format.js';
-import { hasImage } from '../content.js';
+import { rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
 import { customEmojiOf, emojiSegmentsOf, nameOf, profileOf, reactionKeyOf, showPhotos } from '../model.js';
@@ -136,6 +136,21 @@ export function glyphNode(key, custom) {
   return el('img', { class: 'emoji-img', src: custom.url, alt: key, width: 18, height: 18, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
 }
 
+// 行の頭の印：写真・リンク・引用。文字では出さず、同じ灰色の線のアイコンで出す。
+// 文字は2行で切れるので、印は本文の頭に置く（オーナーの指示、2026-12-20）
+function markNodes({ photo, link, quote }) {
+  const marks = [];
+  if (photo) marks.push(['image', '写真']);
+  if (link) marks.push(['link', 'リンク']);
+  if (quote) marks.push(['quote', '引用']);
+  return marks.map(([name, label]) => el('span', { class: 'row__attach', role: 'img', 'aria-label': label }, icon(name)));
+}
+
+// 行の本文の節点：印を先に、そのあとに文字（rowSummaryOf の text）。文字も印もなければ空の配列
+function summaryNodes(summary, tags) {
+  return [...markNodes(summary), ...(summary.text ? textNodes(summary.text, tags) : [])];
+}
+
 // 行の写真の欄。「連絡先の写真を表示」がオフのときは、欄ごとなくす（写真も頭文字の丸も出さず、文字は左に詰まる）
 function photoSlot(state, props) {
   return showPhotos(state) ? [avatar(props)] : [];
@@ -148,8 +163,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
   const name = mine ? '自分' : nameOf(state, author);
   const parentPubkey = event.tags.find((tag) => tag[0] === 'p' && isHex64(tag[1]) && tag[1] !== author)?.[1] ?? null;
   const replyLine = label === 'reply' && parentPubkey ? `返信先：${authorName(state, parentPubkey)}` : label === 'reply' ? '返信' : null;
-  const photo = hasImage(event.content);
-  const body = headOf(event.content);
+  const bodyNodes = summaryNodes(rowSummaryOf(event.content), event.tags);
   const href = noteHref(id, author);
   const stamp = addressed
     ? icon(label === 'reply' ? 'reply' : 'at', 'icon--stamp')
@@ -170,7 +184,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
     ),
     replyLine ? el('span', { class: 'row__reply', text: replyLine }) : null,
     pending ? el('span', { class: 'row__pending', role: 'status', text: '送信中' }) : null,
-    el('span', { class: 'row__body' }, ...(body ? textNodes(body, event.tags) : ['（本文なし）']), photo ? el('span', { class: 'row__photo', text: '　写真' }) : null),
+    el('span', { class: 'row__body' }, ...(bodyNodes.length ? bodyNodes : ['（本文なし）'])),
   );
   const children = [
     dot,
@@ -200,7 +214,8 @@ export function reactionRow(state, row, { swipe = null } = {}) {
     if (glyphs.length === 3) break;
   }
   const target = row.target;
-  const quote = target ? headOf(target.content, 80) : '';
+  const quote = target ? rowSummaryOf(target.content, 80) : null;
+  const quoteNodes = quote ? summaryNodes(quote, target.tags) : [];
   const href = noteHref(row.targetId, target?.pubkey);
   const dot = row.unread ? el('span', { class: 'dot', role: 'img', 'aria-label': '未読' }) : el('span', { class: 'dot dot--off', 'aria-hidden': 'true' });
   const avatarName = names[0] ?? '';
@@ -217,7 +232,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
       el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron')),
     ),
     el('span', { class: 'row__reactions' }, ...glyphs.map((glyph) => glyphNode(glyph.key, glyph.custom))),
-    quote ? el('span', { class: 'row__quote' }, ...textNodes(quote, target.tags)) : null,
+    quoteNodes.length ? el('span', { class: 'row__quote' }, ...quoteNodes) : null,
   );
   const firstPicture = first ? profileOf(state, first).picture : '';
   const children = [dot, ...photoSlot(state, { picture: firstPicture, name: avatarName }), content];
