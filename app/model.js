@@ -195,6 +195,12 @@ export function inboxRows(state) {
   return rows.sort(byNewest);
 }
 
+// 写真を出すか。「連絡先の写真を表示」をオフにしたとき、フォローしている人の写真だけ出さない（行は頭文字の丸になり、位置はずれない）。ほかの人の写真は、そのまま
+export function photoFor(state, pubkey, picture) {
+  if (state.local.view?.avatars !== false) return picture;
+  return state.follows.has(pubkey) ? '' : picture;
+}
+
 // 受信の中での絞り込み。filter は all（すべてのイベント）・follow（フォロー：フォローしている人の投稿。返信は入れない）・addressed（あなた宛て）・reactions（リアクション）
 // narrow は、フィルターのシートの条件（NARROW_KEYS）。投稿の行だけを絞る（未読だけは、リアクションの行も絞る）
 export function filterRows(state, rows, { filter = 'all', unreadOnly = false, search = '', narrow = {} } = {}) {

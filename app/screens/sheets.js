@@ -66,7 +66,7 @@ function activeSheet(s) {
     return { id: `signin:${choice.kind}:${choice.step ?? ''}`, dismiss: () => signin.dismiss(), build: () => signinBody(s, choice) };
   }
   if (s.ui.sheet) {
-    return { id: `ui:${s.ui.sheet.token}`, dismiss: dismissSheet, build: () => uiBody(s, s.ui.sheet) };
+    return { id: `ui:${s.ui.sheet.token}`, dismiss: dismissSheet, build: () => uiBody(s, s.ui.sheet), popover: s.ui.sheet.kind === 'inbox-view' };
   }
   return null;
 }
@@ -87,11 +87,17 @@ export function renderSheets(s) {
       open.dialog.close();
       open.dialog.remove();
     }
-    const dialog = el('dialog', { class: 'sheet' });
+    const dialog = el('dialog', { class: active.popover ? 'sheet sheet--popover' : 'sheet' });
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
       dismissCurrent();
     });
+    // ポップオーバーは、外を押すと閉じる（シートは、やめるで閉じる）
+    if (active.popover) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dismissCurrent();
+      });
+    }
     document.getElementById(ROOT_ID).append(dialog);
     open = { id: active.id, dialog, dismiss: active.dismiss };
     dialog.showModal();
@@ -520,15 +526,16 @@ function inboxViewBody(s) {
   return {
     title: '表示オプション',
     nodes: [
-      checkItem('カテゴリを表示', view.categories !== false, () => setView('categories', view.categories === false)),
-      checkItem('連絡先の写真を表示', view.avatars !== false, () => setView('avatars', view.avatars === false)),
-      item('カテゴリについて', () => openSheet({ kind: 'categories-help' })),
-      item('すべて既読にする', () => {
+      popoverCheck('カテゴリを表示', 'list', view.categories !== false, () => setView('categories', view.categories === false)),
+      popoverCheck('連絡先の写真を表示', 'person', view.avatars !== false, () => setView('avatars', view.avatars === false)),
+      popoverRule(),
+      popoverItem('カテゴリについて', 'info', () => openSheet({ kind: 'categories-help' })),
+      popoverRule(),
+      popoverItem('すべて既読にする', 'check', () => {
         markAllRead(inboxRows(getState()));
         dismissSheet();
       }),
-      item('受信ボックスを編集', () => openSheet({ kind: 'boxes' })),
-      actionsOf(cancel('閉じる')),
+      popoverItem('受信ボックスを編集', 'inbox', () => openSheet({ kind: 'boxes' })),
     ],
   };
 }
@@ -546,6 +553,25 @@ function categoriesHelpBody() {
     ],
   };
 }
+
+// ポップオーバーの項目（表示オプション）。✓ は左に置き、選んでいるものだけ見せる（送られた画像どおり）
+const popoverCheck = (label, iconName, checked, onClick) =>
+  el(
+    'button',
+    { class: 'popover__item', type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(Boolean(checked)), onclick: onClick },
+    el('span', { class: 'popover__check', 'aria-hidden': 'true' }, icon('check', 'check-mark')),
+    icon(iconName, 'popover__icon'),
+    el('span', { class: 'popover__label', text: label }),
+  );
+const popoverItem = (label, iconName, onClick) =>
+  el(
+    'button',
+    { class: 'popover__item', type: 'button', onclick: onClick },
+    el('span', { class: 'popover__check', 'aria-hidden': 'true' }),
+    icon(iconName, 'popover__icon'),
+    el('span', { class: 'popover__label', text: label }),
+  );
+const popoverRule = () => el('hr', { class: 'popover__rule' });
 
 // 選ぶ項目（✓）。選んだものの右に ✓ を出す（ガイド foundation.controls）
 const checkItem = (label, checked, onClick) =>

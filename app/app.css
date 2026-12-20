@@ -1101,9 +1101,95 @@ dialog.sheet[open] {
   color: var(--label-secondary);
 }
 
-/* 表示オプションで連絡先の写真を消したとき（ほかの箱の一覧も同じ） */
-.rows--no-avatar .avatar {
+/* 表示オプション：「…」の真下に出るポップオーバー（foundation.glass の4つ目の場所）。角丸は --radius-surface（送られた画像どおり） */
+dialog.sheet--popover {
+  inset: calc(var(--safe-top) + var(--nav-button) + var(--gap-sm)) var(--inset-page) auto auto;
+  width: 16rem;
+  max-width: calc(100vw - 2 * var(--inset-page));
+  max-height: calc(100dvh - var(--safe-top) - var(--nav-button) - 2 * var(--gap-lg));
+  border-radius: var(--radius-surface);
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  color: var(--label);
+  transform-origin: top right;
+}
+
+dialog.sheet--popover[open] {
+  animation: popover-in var(--dur-normal) var(--ease);
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet--popover[open] {
+    animation: none;
+  }
+}
+
+dialog.sheet--popover .grabber {
   display: none;
+}
+
+dialog.sheet--popover .sheet__inner {
+  gap: 0;
+  padding: var(--gap-xs) 0;
+}
+
+dialog.sheet--popover .sheet__title {
+  margin: var(--gap-sm) var(--gap-lg) var(--gap-xs);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+
+.popover__item {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  width: 100%;
+  min-height: var(--hit-min);
+  padding: 0 var(--gap-lg);
+  border: 0;
+  background: none;
+  color: var(--label);
+  font: var(--text-body);
+  text-align: left;
+}
+
+.popover__check {
+  display: flex;
+  flex: none;
+  width: 1rem;
+  justify-content: center;
+}
+
+.popover__item .check-mark {
+  visibility: hidden;
+}
+
+.popover__item[aria-checked="true"] .check-mark {
+  visibility: visible;
+}
+
+.popover__icon {
+  flex: none;
+}
+
+.popover__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.popover__rule {
+  margin: var(--gap-xs) var(--gap-lg);
+  border: 0;
+  border-top: 0.5px solid var(--separator);
 }
 
 .secret-input {

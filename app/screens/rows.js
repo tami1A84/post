@@ -6,7 +6,7 @@ import { avatarTransitionName, timeLabel } from '../format.js';
 import { hasImage } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
-import { customEmojiOf, emojiSegmentsOf, nameOf, profileOf, reactionKeyOf } from '../model.js';
+import { customEmojiOf, emojiSegmentsOf, nameOf, photoFor, profileOf, reactionKeyOf } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
 export function noteHref(id, author) {
@@ -169,7 +169,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
   );
   const children = [
     dot,
-    avatar({ picture: profile.picture, name, transition: avatarTransitionName(id) }),
+    avatar({ picture: photoFor(state, author, profile.picture), name, transition: avatarTransitionName(id) }),
     content,
   ];
   const classes = ['row', unread ? 'row--unread' : '', pending ? 'row--pending' : ''].filter(Boolean).join(' ');
@@ -215,7 +215,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
     quote ? el('span', { class: 'row__quote' }, ...textNodes(quote, target.tags)) : null,
   );
   const firstPicture = first ? profileOf(state, first).picture : '';
-  const children = [dot, avatar({ picture: firstPicture, name: avatarName }), content];
+  const children = [dot, avatar({ picture: photoFor(state, first, firstPicture), name: avatarName }), content];
   const classes = ['row', 'row--reaction', row.unread ? 'row--unread' : ''].filter(Boolean).join(' ');
   const node = href ? el('a', { class: classes, href, 'data-key': row.key }, ...children) : el('div', { class: classes, 'data-key': row.key }, ...children);
   return swipe ? attachSwipe(node, swipe) : node;
@@ -246,7 +246,7 @@ export function muteRow(state, row, onUnmute) {
   return el(
     'div',
     { class: 'row row--mute' },
-    avatar({ picture: profile.picture, name }),
+    avatar({ picture: photoFor(state, row.pubkey, profile.picture), name }),
     el('span', { class: 'row__text' }, el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: name })), el('span', { class: 'row__body', text: 'ミュート中' })),
     el('button', { class: 'button button--text', type: 'button', onclick: () => onUnmute(row.pubkey), text: '解除' }),
   );

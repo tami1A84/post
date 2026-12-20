@@ -287,25 +287,53 @@ test.describe('受信のフィルターと表示オプション', () => {
     await expect(followsNote(page)).toHaveCount(0);
   });
 
-  test('表示オプション：連絡先の写真とカテゴリを隠せて、読み直しても残る', async ({ page, context }) => {
-    const errors = trackErrors(page);
+  test('表示オプション：「…」の真下に、ポップオーバーで出る。外を押すと閉じる', async ({ page, context }) => {
     await enterInbox(page, context);
-    await expect(followsNote(page)).toBeVisible();
-    await expect(page.locator('.rows .avatar').first()).toBeVisible();
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
+    await expect(sheet).toBeVisible();
+    const box = await sheet.boundingBox();
+    const view = page.viewportSize();
+    expect(box.y).toBeLessThan(view.height / 4);
+    expect(view.width - (box.x + box.width)).toBeLessThanOrEqual(24);
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+  });
+
+  test('表示オプション：連絡先の写真は、フォローしている人だけ頭文字になり、ほかの人の写真は残る。カテゴリを隠せて、読み直しても残る', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    const now = Math.floor(Date.now() / 1000);
+    const { events } = eventsForInbox();
+    const pictures = [
+      signed(BOB.sk, { kind: 0, content: JSON.stringify({ name: 'ボブ', picture: 'https://pics.example/bob.png' }), created_at: now - 60 }),
+      signed(CAROL.sk, { kind: 0, content: JSON.stringify({ name: 'キャロル', picture: 'https://pics.example/carol.png' }), created_at: now - 60 }),
+    ];
+    await connectRelay(page, [...events, ...pictures]);
+    await page.route('https://pics.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await expect(followsNote(page).locator('img.avatar')).toHaveCount(1);
+    await expect(mention(page).locator('img.avatar')).toHaveCount(1);
+
     await page.getByRole('button', { name: 'その他', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
     await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
     await sheet.getByRole('menuitemcheckbox', { name: 'カテゴリを表示', exact: true }).click();
-    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
+    const view = page.viewportSize();
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+
     await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
-    await expect(page.locator('.rows .avatar').first()).toBeHidden();
+    await expect(followsNote(page).locator('img.avatar')).toHaveCount(0);
+    await expect(followsNote(page).locator('.avatar--fallback')).toHaveText('ボ');
+    await expect(mention(page).locator('img.avatar')).toHaveCount(1);
 
     await page.waitForTimeout(1000);
     await stubRelays(page, {});
     await page.reload();
     await expect(followsNote(page)).toBeVisible();
     await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
-    await expect(page.locator('.rows .avatar').first()).toBeHidden();
+    await expect(followsNote(page).locator('img.avatar')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

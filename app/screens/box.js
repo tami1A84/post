@@ -109,7 +109,6 @@ export function boxView(state, box) {
   const paint = (s) => {
     status.textContent = isInbox || box === 'vip' || box === 'sent' || box === 'bookmarks' ? updateLine(s.sync) : '';
     if (chips) chips.hidden = s.local.view?.categories === false;
-    list.classList.toggle('rows--no-avatar', s.local.view?.avatars === false);
     for (const [value, button] of chipButtons) button.setAttribute('aria-selected', String(s.local.filter === value));
 
     const nextMode = `${categoryOf(s)}|${s.ui.unreadOnly}|${narrowKeyOf(s)}|${search}`;
