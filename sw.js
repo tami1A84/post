@@ -29,6 +29,7 @@ const SHELL = [
   'app/relay.js',
   'app/relay-list.js',
   'app/router.js',
+  'app/scroll-lock.js',
   'app/secret.js',
   'app/signin.js',
   'app/store.js',
