@@ -10,6 +10,7 @@ import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
+import { pageScrollY } from '../scroll-lock.js';
 
 // 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
 const FILTERS = Object.freeze([
@@ -118,7 +119,7 @@ export function boxView(state, box) {
     }
     const rows = rowsOf(s);
     let visible = rows;
-    if (isInbox && shown && window.scrollY >= SCROLLED_AT) {
+    if (isInbox && shown && pageScrollY() >= SCROLLED_AT) {
       // 読んでいる位置では、行は動かさない。表示している行の今の状態だけを反映し、新しい投稿の数を知らせる
       const byKey = new Map(rows.map((row) => [row.key, row]));
       visible = [...shown].map((key) => byKey.get(key)).filter(Boolean);
@@ -162,7 +163,7 @@ export function boxView(state, box) {
 
   // 受信で、一番上にいるときだけ、行を新しい状態に組み直す。下にいるときは「新しい投稿」の知らせだけを更新する
   const onScroll = () => {
-    if (isInbox && window.scrollY < SCROLLED_AT && capsule && !capsule.hidden) paint(getState());
+    if (isInbox && pageScrollY() < SCROLLED_AT && capsule && !capsule.hidden) paint(getState());
   };
   window.addEventListener('scroll', onScroll, { passive: true });
 

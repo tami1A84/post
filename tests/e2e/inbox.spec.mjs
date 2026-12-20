@@ -128,6 +128,35 @@ test.describe('受信', () => {
     await expect(page.locator('a.quote')).toContainText('今日の一枚です');
   });
 
+  test('新規ポストやポップオーバーが開いているあいだ、後ろの受信は動かず、閉じると元の位置に戻る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const many = Array.from({ length: 40 }, (_, index) => signed(BOB.sk, { content: `たくさんの投稿 ${index}`, created_at: now - 600 - index * 60 }));
+    await connectRelay(page, [...events, ...many]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await expect(page.locator('.row').nth(20)).toBeAttached();
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    const before = await page.evaluate(() => window.scrollY);
+
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '新規ポスト', exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
+    await page.evaluate(() => window.scrollBy(0, 300));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+
+    // 表示オプションのポップオーバーも、同じように止める
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+  });
+
   test('読む画面：本文の写真と、手元にある投稿の参照は、本文に文字のリンクを出さず、本文の下に出る', async ({ page, context }) => {
     const { events } = eventsForInbox();
     const now = Math.floor(Date.now() / 1000);
