@@ -24,6 +24,7 @@ import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
 import { keysToRead, placedBoxes, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { uploadImage } from './upload.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
@@ -48,6 +49,13 @@ const deps = () => ({
 // ボタンを押した処理の中で呼ぶ。失敗（取り消し）は、そのあとの署名の結果で伝える
 function unlockNow() {
   passkey.unlockForWrite().catch(() => {});
+}
+
+// 写真を送る（share.yabu.me）。送るボタンを押した処理の中で鍵を使える状態にしてから、描き直して送る。URL を返す
+// async にするのは、同期の失敗も拒否にして、送る画面で受け取れるようにするため（unlockNow は、押した処理の中で同期に呼ばれる）
+export async function sendPhoto(file) {
+  unlockNow();
+  return uploadImage(file, { sign: (template) => passkey.signWithCurrentKey(template) });
 }
 
 // ---- 端末の保存 ----------------------------------------------------------------

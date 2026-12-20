@@ -1370,6 +1370,46 @@ dialog.sheet--popover .sheet__title {
   height: var(--dock-button);
 }
 
+/* ── 選んだ写真の一行（本文の下）。見本・説明・送る・取り消し。送るまで出す ── */
+
+.compose__attach {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  margin: var(--gap-md) 0 0;
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius-surface);
+  background: var(--surface-quote);
+}
+
+.compose__thumb {
+  flex: none;
+  width: var(--dock-button);
+  height: var(--dock-button);
+  border-radius: var(--radius-control);
+  object-fit: cover;
+}
+
+.compose__attach-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  min-width: 0;
+}
+
+.compose__attach-text {
+  margin: 0;
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+
+.compose__attach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-xs);
+}
+
 .send {
   display: grid;
   place-items: center;
