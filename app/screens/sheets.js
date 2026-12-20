@@ -520,7 +520,7 @@ function inboxFilterBody(s) {
   };
 }
 
-// 受信の表示オプション（上の「…」）：カテゴリを出すか、連絡先の写真を出すか。ほかに、カテゴリの説明、すべて既読、箱の編集
+// 受信の表示オプション（上の「…」）：カテゴリを出すか、連絡先の写真を出すか。ほかに、カテゴリの説明と、すべて既読。箱の編集は置かない（受信ボックスの一覧の「編集」から開く）
 function inboxViewBody(s) {
   const view = s.local.view ?? {};
   return {
@@ -535,7 +535,6 @@ function inboxViewBody(s) {
         markAllRead(inboxRows(getState()));
         dismissSheet();
       }),
-      popoverItem('受信ボックスを編集', 'inbox', () => openSheet({ kind: 'boxes' })),
     ],
   };
 }

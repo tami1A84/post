@@ -19,6 +19,7 @@ materials:
 - アバターは常に円。画像は `object-fit: cover`、`loading="lazy"`、`decoding="async"`。
 - 写真がない、または読み込みに失敗したときは、`--avatar-fallback-bg` の円に名前の1文字目
   （書記素単位、`Intl.Segmenter` で取り出す）を `--avatar-fallback-fg` で載せる。
+- 一覧で写真の欄を出さない設定（受信の表示オプション「連絡先の写真を表示」をオフ）のときは、写真も頭文字の丸も出さず、欄をなくす。文字は左に詰める（`pattern.inbox`。オーナーの指示、2026-12-20 09:33）。
 - 確認済みアドレス（NIP-05）は、検証できたときだけ読む画面で名前の下に出す。受信の行には出さない。
 - 本文の中の `nostr:npub…`／`nostr:nprofile…` は「@名前」に置き換え、`--stamp` の文字で出す。押すとその人の投稿の一覧へ。
 - 投稿とプロフィールはテキストとして描画する。`innerHTML` に入れない（Obligation）。

@@ -287,7 +287,7 @@ test.describe('受信のフィルターと表示オプション', () => {
     await expect(followsNote(page)).toHaveCount(0);
   });
 
-  test('表示オプション：「…」の真下に、ポップオーバーで出る。外を押すと閉じる', async ({ page, context }) => {
+  test('表示オプション：「…」の真下に、ポップオーバーで出る。外を押すと閉じる。受信ボックスの編集は出ない', async ({ page, context }) => {
     await enterInbox(page, context);
     await page.getByRole('button', { name: 'その他', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
@@ -296,11 +296,13 @@ test.describe('受信のフィルターと表示オプション', () => {
     const view = page.viewportSize();
     expect(box.y).toBeLessThan(view.height / 4);
     expect(view.width - (box.x + box.width)).toBeLessThanOrEqual(24);
+    await expect(sheet.getByRole('button', { name: 'すべて既読にする', exact: true })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: '受信ボックスを編集', exact: true })).toHaveCount(0);
     await page.mouse.click(view.width / 2, view.height - 40);
     await expect(sheet).toBeHidden();
   });
 
-  test('表示オプション：連絡先の写真は、フォローしている人だけ頭文字になり、ほかの人の写真は残る。カテゴリを隠せて、読み直しても残る', async ({ page, context }) => {
+  test('表示オプション：連絡先の写真をオフにすると、どの人の写真も頭文字の丸も出ず、文字は左に詰まる。カテゴリを隠せて、読み直しても残る', async ({ page, context }) => {
     const errors = trackErrors(page);
     const now = Math.floor(Date.now() / 1000);
     const { events } = eventsForInbox();
@@ -312,8 +314,15 @@ test.describe('受信のフィルターと表示オプション', () => {
     await page.route('https://pics.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
     await useAuthenticator(context, page);
     await importAccount(page);
+    // 文字の左端までの距離（行の左端から）。写真の欄があるときは 80px ほど、ないときは 30px ほど
+    const textLeft = async (link) => {
+      const row = await link.boundingBox();
+      const text = await link.locator('.row__text').boundingBox();
+      return text.x - row.x;
+    };
     await expect(followsNote(page).locator('img.avatar')).toHaveCount(1);
     await expect(mention(page).locator('img.avatar')).toHaveCount(1);
+    expect(await textLeft(followsNote(page))).toBeGreaterThan(60);
 
     await page.getByRole('button', { name: 'その他', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
@@ -324,16 +333,28 @@ test.describe('受信のフィルターと表示オプション', () => {
     await expect(sheet).toBeHidden();
 
     await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
-    await expect(followsNote(page).locator('img.avatar')).toHaveCount(0);
-    await expect(followsNote(page).locator('.avatar--fallback')).toHaveText('ボ');
-    await expect(mention(page).locator('img.avatar')).toHaveCount(1);
+    await expect(page.locator('.rows .avatar')).toHaveCount(0);
+    expect(await textLeft(followsNote(page))).toBeLessThan(40);
+    expect(await textLeft(mention(page))).toBeLessThan(40);
 
+    // オンに戻すと、写真が出る（読み直す前に確かめる）
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+    await expect(followsNote(page).locator('img.avatar')).toHaveCount(1);
+
+    // オフにして読み直しても、オフのまま
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
     await page.waitForTimeout(1000);
     await stubRelays(page, {});
     await page.reload();
     await expect(followsNote(page)).toBeVisible();
     await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
-    await expect(followsNote(page).locator('img.avatar')).toHaveCount(0);
+    await expect(page.locator('.rows .avatar')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

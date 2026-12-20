@@ -1,22 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, photoFor, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
 const DAVE = keyFrom('4'.repeat(64));
 
-// 写真：「連絡先の写真を表示」をオフにすると、フォローしている人の写真だけ出さない（ほかの人は、そのまま）
-test('写真：オフのとき、フォローしている人の写真は出さず、ほかの人の写真は出す', () => {
+// 写真：「連絡先の写真を表示」をオフにすると、フォローしている人も、ほかの人も、写真の欄（頭文字の丸を含む）を出さない
+test('写真：オフのとき、フォローしている人も、ほかの人も、写真の欄を出さない', () => {
   const state = { local: { view: { avatars: false } }, follows: new Set([BOB.pubkey]) };
-  assert.equal(photoFor(state, BOB.pubkey, 'https://img.example/bob.png'), '');
-  assert.equal(photoFor(state, CAROL.pubkey, 'https://img.example/carol.png'), 'https://img.example/carol.png');
+  assert.equal(showPhotos(state), false);
 });
 
-test('写真：オンのとき（設定がないときも）、どの人の写真も出す', () => {
+test('写真：オンのとき（設定がないときも）、写真の欄を出す', () => {
   const follows = new Set([BOB.pubkey]);
-  assert.equal(photoFor({ local: { view: { avatars: true } }, follows }, BOB.pubkey, 'https://img.example/bob.png'), 'https://img.example/bob.png');
-  assert.equal(photoFor({ local: {}, follows }, BOB.pubkey, 'https://img.example/bob.png'), 'https://img.example/bob.png');
+  assert.equal(showPhotos({ local: { view: { avatars: true } }, follows }), true);
+  assert.equal(showPhotos({ local: {}, follows }), true);
 });
 
 // 画面の状態（store の形）を、必要な分だけ作る

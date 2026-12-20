@@ -195,10 +195,9 @@ export function inboxRows(state) {
   return rows.sort(byNewest);
 }
 
-// 写真を出すか。「連絡先の写真を表示」をオフにしたとき、フォローしている人の写真だけ出さない（行は頭文字の丸になり、位置はずれない）。ほかの人の写真は、そのまま
-export function photoFor(state, pubkey, picture) {
-  if (state.local.view?.avatars !== false) return picture;
-  return state.follows.has(pubkey) ? '' : picture;
+// 写真の欄を出すか（「連絡先の写真を表示」）。オフのときは、どの人の写真も、頭文字の丸も出さず、行の文字を左に詰める
+export function showPhotos(state) {
+  return state.local.view?.avatars !== false;
 }
 
 // 受信の中での絞り込み。filter は all（すべてのイベント）・follow（フォロー：フォローしている人の投稿。返信は入れない）・addressed（あなた宛て）・reactions（リアクション）
