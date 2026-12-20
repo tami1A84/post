@@ -8,6 +8,7 @@ import { closeCompose, sendPost } from '../actions.js';
 import { nameOf, profileOf } from '../model.js';
 import { headOf } from './rows.js';
 import { openSheet } from './sheets.js';
+import { lockScroll, unlockScroll } from '../scroll-lock.js';
 
 const MAX_SUGGEST = 6;
 const MENTION = /(^|\s)@([^\s@]{0,40})$/;
@@ -208,6 +209,7 @@ function openView(compose, state) {
     },
   };
   refreshSend();
+  lockScroll('compose');
   dialog.showModal();
   grow();
   textarea.focus();
@@ -219,4 +221,5 @@ function closeView() {
   current.dispose();
   current.dialog.close();
   current.dialog.remove();
+  unlockScroll('compose');
 }

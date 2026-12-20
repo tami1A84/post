@@ -12,6 +12,7 @@ import { personHref } from './rows.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
 import * as signin from '../signin.js';
+import { lockScroll, unlockScroll } from '../scroll-lock.js';
 import {
   changeList,
   closeCompose,
@@ -79,6 +80,7 @@ export function renderSheets(s) {
       open.dialog.close();
       open.dialog.remove();
       open = null;
+      unlockScroll('sheet');
     }
     return;
   }
@@ -86,6 +88,7 @@ export function renderSheets(s) {
     if (open) {
       open.dialog.close();
       open.dialog.remove();
+      unlockScroll('sheet');
     }
     const dialog = el('dialog', { class: active.popover ? 'sheet sheet--popover' : 'sheet' });
     dialog.addEventListener('cancel', (event) => {
@@ -100,6 +103,7 @@ export function renderSheets(s) {
     }
     document.getElementById(ROOT_ID).append(dialog);
     open = { id: active.id, dialog, dismiss: active.dismiss };
+    lockScroll('sheet');
     dialog.showModal();
   }
   open.dismiss = active.dismiss;

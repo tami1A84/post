@@ -13,6 +13,7 @@ import { renderSheets } from './screens/sheets.js';
 import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
 import * as keys from './keys.js';
+import { pageScrollY } from './scroll-lock.js';
 
 const app = document.getElementById('app');
 const scrollMemory = new Map(); // 経路 → 離れたときのスクロール位置（戻ったときに、そこへ戻す）
@@ -65,7 +66,7 @@ function buildView(route, state) {
 function mount(route, direction) {
   const key = keyOf(route);
   if (mounted) {
-    scrollMemory.set(mounted.key, window.scrollY);
+    scrollMemory.set(mounted.key, pageScrollY());
     mounted.view.destroy?.();
   }
   const view = buildView(route, getState());
@@ -157,7 +158,7 @@ function start() {
   window.addEventListener(
     'scroll',
     () => {
-      document.documentElement.toggleAttribute('data-scrolled', window.scrollY > 40);
+      document.documentElement.toggleAttribute('data-scrolled', pageScrollY() > 40);
     },
     { passive: true },
   );
