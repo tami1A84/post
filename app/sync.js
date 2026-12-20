@@ -11,6 +11,7 @@ const MAX_RELAY_GROUPS = 12;
 const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;
 const MAX_MENTION_AUTHORS = 500;
+const MAX_SAVED_AUTHORS = 500;
 
 const unique = (values) => [...new Set(values)];
 const pick = (events, kind, author) => newest(events.filter((event) => event.kind === kind && event.pubkey === author));
@@ -34,8 +35,9 @@ export function groupFollowsByRelay(follows, lists) {
   return out;
 }
 
-// 一回の同期。戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）
-export async function syncAccount(me, { knownIds = new Set(), now = () => Math.floor(Date.now() / 1000), query = queryRelays, relays = relaysFor, relayLists = fetchRelayListsFor } = {}) {
+// 一回の同期。戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）。
+// bookmarkedAuthors は、ブックマークした投稿のうち端末にあるものの書いた人（その人の名前と写真を読み直す）
+export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors = [], now = () => Math.floor(Date.now() / 1000), query = queryRelays, relays = relaysFor, relayLists = fetchRelayListsFor } = {}) {
   const own = await relays(me);
   const readUrls = readUrlsOf(own);
   const ownUrls = unique([...readUrls, ...writeUrlsOf(own)]);
@@ -71,6 +73,15 @@ export async function syncAccount(me, { knownIds = new Set(), now = () => Math.f
     ? await query(unique([...readUrls, FALLBACK_RELAY]), [{ ids: missingIds.slice(0, 200), kinds: [1] }])
     : { events: [], reached: 0 };
 
+  // ブックマークした投稿の相手の名前と写真（kind:0）。フォローしていない人でも、保存の一覧に名前と写真を出すため。
+  // 端末にある投稿の相手も読み直す（前の同期で読めなかった人も、次の同期で取れる）
+  const savedAuthors = unique([...bookmarkedAuthors, ...bookmarked.events.map((event) => event.pubkey)])
+    .filter((pubkey) => isHex64(pubkey) && pubkey !== me)
+    .slice(0, MAX_SAVED_AUTHORS);
+  const saved = savedAuthors.length
+    ? await query(unique([...readUrls, FALLBACK_RELAY]), [{ kinds: [0], authors: savedAuthors }])
+    : { events: [], reached: 0 };
+
   // 受信に出てくる人（返信やメンションの相手）と、ミュートの人の名前
   const nameAuthors = unique([
     ...addressed.events.map((event) => event.pubkey),
@@ -88,7 +99,7 @@ export async function syncAccount(me, { knownIds = new Set(), now = () => Math.f
   const targetIds = unique(addressed.events.filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e')).filter((id) => isHex64(id) && !have.has(id)));
   const targets = targetIds.length ? await query(unique([...ownUrls, FALLBACK_RELAY]), [{ ids: targetIds.slice(0, 200), kinds: [1] }]) : { events: [], reached: 0 };
   return {
-    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached + targets.reached,
+    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached + saved.reached + targets.reached,
     own: {
       profile: pick(mine.events, 0, me),
       follow,
@@ -107,7 +118,7 @@ export async function syncAccount(me, { knownIds = new Set(), now = () => Math.f
       ...targets.events.filter((event) => event.kind === 1 && targetIds.includes(event.id)),
     ],
     reactions: addressed.events.filter((event) => event.kind === 7),
-    profiles: [...followEvents, ...names.events].filter((event) => event.kind === 0),
+    profiles: [...followEvents, ...names.events, ...saved.events].filter((event) => event.kind === 0),
     relayLists: [...lists.values()].map((list) => list.event).filter(Boolean),
   };
 }

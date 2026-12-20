@@ -71,3 +71,29 @@ test('投稿が上限いっぱいあっても、フォローしている人の�
   assert.ok(result.profiles.some((event) => event.id === profile.id), 'フォローの人の kind:0 は、投稿が多くても入る');
   assert.equal(result.notes.filter((event) => event.pubkey === BOB.pubkey).length, 500, '投稿は上限の500件まで入る');
 });
+
+// 手元の一覧から、フィルター（kinds・authors・ids・#p）に合うものを返す（読みの相手の代わり）
+function poolRelay(events) {
+  const matches = (filter, event) =>
+    (!filter.kinds || filter.kinds.includes(event.kind)) &&
+    (!filter.authors || filter.authors.includes(event.pubkey)) &&
+    (!filter.ids || filter.ids.includes(event.id)) &&
+    (!filter['#p'] || event.tags.some((tag) => tag[0] === 'p' && filter['#p'].includes(tag[1])));
+  return async (urls, filters) => ({ events: events.filter((event) => filters.some((filter) => matches(filter, event))), reached: 1 });
+}
+
+test('ブックマークした投稿の相手は、フォローしていなくても名前と写真（kind:0）を読む', async () => {
+  const note = signed(BOB, { content: '保存する投稿', created_at: TIME });
+  const profile = signed(BOB, { kind: 0, content: JSON.stringify({ name: 'ボブ', picture: 'https://pics.example/bob.png' }), created_at: TIME });
+  const bookmarks = signed(ALICE, { kind: 10003, tags: [['e', note.id]], created_at: TIME });
+  const query = poolRelay([bookmarks, note, profile]);
+  const now = () => TIME + 200;
+
+  // 初めて保存した投稿（端末にない）：投稿を取りに行き、その相手の kind:0 も取る
+  const first = await syncAccount(ALICE.pubkey, { query, relays, relayLists, now });
+  assert.ok(first.profiles.some((event) => event.id === profile.id), '保存した投稿の相手の kind:0 は入る');
+
+  // 端末にある投稿（取りに行かない）：その相手の kind:0 は読み直す（前の同期で読めなかった人も）
+  const later = await syncAccount(ALICE.pubkey, { query, relays, relayLists, now, knownIds: new Set([note.id]), bookmarkedAuthors: [BOB.pubkey] });
+  assert.ok(later.profiles.some((event) => event.id === profile.id), '端末にある保存の投稿の相手も入る');
+});
