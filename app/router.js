@@ -5,12 +5,11 @@
 //   #/person/<公開鍵>     その人の投稿の一覧
 //   #/e/<nevent|note|16進>  1件の投稿を読む画面
 //   #/keys               鍵とセキュリティ（アカウントの一覧から開く）
-//   #/relays             リレー（アカウントの一覧から開く。表示だけ）
 import { decodeEntity } from './bech32.js';
 import { isHex64 } from './events.js';
 import { BOX_IDS } from './model.js';
 
-const DEPTH = { root: 0, welcome: 0, mailboxes: 0, box: 1, person: 2, note: 2, notFound: 1, keys: 1, relays: 1 };
+const DEPTH = { root: 0, welcome: 0, mailboxes: 0, box: 1, person: 2, note: 2, notFound: 1, keys: 1 };
 
 function safeDecode(part) {
   try {
@@ -31,7 +30,6 @@ export function parseRoute(hash) {
   if (head === 'welcome' && parts.length === 1) return { name: 'welcome' };
   if (head === 'mailboxes' && parts.length === 1) return { name: 'mailboxes' };
   if (head === 'keys' && parts.length === 1) return { name: 'keys' };
-  if (head === 'relays' && parts.length === 1) return { name: 'relays' };
   // ホーム画面のアプリの開始位置（manifest の start_url）。受信と同じ
   if (head === 'inbox' && parts.length === 1) return { name: 'box', box: 'inbox' };
   if (head === 'box' && parts.length === 2 && BOX_IDS.includes(arg)) return { name: 'box', box: arg };

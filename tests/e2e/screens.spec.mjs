@@ -50,7 +50,7 @@ for (const scheme of ['light', 'dark']) {
       await page.screenshot({ path: `${SHOTS}/${scheme}-mailboxes.png` });
     });
 
-    test(`鍵とセキュリティ・書き出し・リレー（${scheme}）`, async ({ page, context }) => {
+    test(`鍵とセキュリティ・書き出し（${scheme}）`, async ({ page, context }) => {
       await enterInbox(page, context);
       await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
       await page.locator('.account__name').click();
@@ -69,13 +69,6 @@ for (const scheme of ['light', 'dark']) {
       await expect(page.locator('.keys-secret')).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${scheme}-export-shown.png` });
       await page.getByRole('button', { name: '閉じる', exact: true }).click();
-
-      await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
-      await page.locator('.account__name').click();
-      await page.getByRole('dialog').getByRole('link', { name: 'リレー', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'リレー', exact: true, level: 1 })).toBeVisible();
-      await page.waitForTimeout(600);
-      await page.screenshot({ path: `${SHOTS}/${scheme}-relays.png` });
     });
   });
 }

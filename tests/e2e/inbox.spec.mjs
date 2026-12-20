@@ -57,7 +57,7 @@ test.describe('受信', () => {
     await expect(page.locator('.reactions')).toBeVisible();
   });
 
-  test('横にはみ出さない（iPhone 12 mini の幅で、受信・読む画面・受信ボックス・鍵とセキュリティ・リレー）', async ({ page, context }) => {
+  test('横にはみ出さない（iPhone 12 mini の幅で、受信・読む画面・受信ボックス・鍵とセキュリティ）', async ({ page, context }) => {
     await enterInbox(page, context);
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     await expect(followsNote(page)).toBeVisible();
@@ -73,10 +73,6 @@ test.describe('受信', () => {
 
     await page.goto('/#/keys');
     await expect(page.getByRole('heading', { name: '鍵とセキュリティ', exact: true, level: 1 })).toBeVisible();
-    expect(await overflow()).toBeLessThanOrEqual(0);
-
-    await page.goto('/#/relays');
-    await expect(page.getByRole('heading', { name: 'リレー', exact: true, level: 1 })).toBeVisible();
     expect(await overflow()).toBeLessThanOrEqual(0);
   });
 

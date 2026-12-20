@@ -39,7 +39,6 @@ const SHELL = [
   'app/screens/keys.js',
   'app/screens/mailboxes.js',
   'app/screens/reader.js',
-  'app/screens/relays.js',
   'app/screens/rows.js',
   'app/screens/sheets.js',
   'app/screens/welcome.js',

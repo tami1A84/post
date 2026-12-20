@@ -12,7 +12,6 @@ import { readerView } from './screens/reader.js';
 import { renderSheets } from './screens/sheets.js';
 import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
-import { relaysView } from './screens/relays.js';
 import * as keys from './keys.js';
 
 const app = document.getElementById('app');
@@ -40,7 +39,7 @@ function guard(route) {
   const signedIn = Boolean(getState().me);
   if (route.name === 'root' || route.name === 'notFound') return signedIn ? '#/box/inbox' : '#/welcome';
   if (route.name === 'welcome') return signedIn ? '#/box/inbox' : null;
-  if (['mailboxes', 'box', 'person', 'note', 'keys', 'relays'].includes(route.name)) {
+  if (['mailboxes', 'box', 'person', 'note', 'keys'].includes(route.name)) {
     return signedIn ? null : '#/welcome';
   }
   return null;
@@ -58,8 +57,6 @@ function buildView(route, state) {
       return readerView(state, route.id);
     case 'keys':
       return keysView(state);
-    case 'relays':
-      return relaysView(state);
     default:
       return welcomeView(state);
   }

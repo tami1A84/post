@@ -57,6 +57,11 @@ img {
   background: var(--bg-grouped);
 }
 
+/* 灰色の画面のときは、文書の地も灰色にする。端を引っ張ったときや、下の安全域に、白い地が出ないように */
+html:has(.screen--grouped) {
+  background: var(--bg-grouped);
+}
+
 .page {
   padding: calc(var(--safe-top) + var(--nav-button) + var(--gap-lg) * 2) calc(var(--inset-page) + var(--safe-right)) calc(var(--dock-button) + var(--safe-bottom) + var(--gap-xl) * 2) calc(var(--inset-page) + var(--safe-left));
 }
@@ -780,19 +785,6 @@ button.cell {
   font: var(--text-mono);
   overflow-wrap: anywhere;
   text-align: right;
-}
-
-/* 面の外、上に置く見出し（リレーの三つの面） */
-.relay-section__title {
-  margin: 0 0 var(--gap-sm);
-  padding: 0 var(--gap-lg);
-  color: var(--label);
-  font: var(--text-section);
-}
-
-.relay-url {
-  font: var(--text-mono);
-  overflow-wrap: anywhere;
 }
 
 .keys-note {

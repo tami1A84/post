@@ -14,12 +14,19 @@ const token = (page, name) => page.evaluate((key) => getComputedStyle(document.d
 
 test.describe('画面の枠', () => {
   test('受信ボックスの上の帯は、画面の地と同じ色になる（受信は白、受信ボックスは灰色）', async ({ page, context }) => {
+    // 文書の地（端を引っ張ったときや、下の安全域に出る色）も、画面の地と同じ
+    const rootBg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+    const screenBg = () => page.evaluate(() => getComputedStyle(document.querySelector('.screen')).backgroundColor);
     await enterInbox(page, context);
     expect(await themeColor(page)).toBe(await token(page, '--bg-plain'));
+    expect(await rootBg()).toBe(await screenBg());
 
     await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
     await expect(page.getByRole('heading', { name: '受信ボックス', exact: true, level: 1 })).toBeVisible();
     expect(await themeColor(page)).toBe(await token(page, '--bg-grouped'));
+    expect(await rootBg()).toBe(await screenBg());
+    // 灰色の画面は、画面の下の端まで届く（下に白が出ないように）
+    expect(await page.evaluate(() => document.querySelector('.screen').getBoundingClientRect().bottom >= window.innerHeight)).toBe(true);
   });
 
   test('表示オプションを開いても、シートの枠に線は出ない（フォーカスの線を含む）', async ({ page, context }) => {

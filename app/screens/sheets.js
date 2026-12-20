@@ -701,7 +701,7 @@ function personMenuBody(s, pubkey) {
   };
 }
 
-// アカウントの一覧から、鍵とセキュリティ・リレーの画面へ。取り込み・バックアップ・ログアウトは、鍵の画面に置く
+// アカウントの一覧から、鍵とセキュリティの画面へ。取り込み・バックアップ・ログアウトは、鍵の画面に置く
 function accountBody(s) {
   const link = (label, href) =>
     el('a', { class: 'sheet__item', href, onclick: () => dismissSheet() }, label, icon('chevron', 'chev'));
@@ -710,7 +710,6 @@ function accountBody(s) {
     nodes: [
       text(shortNpub(s.me?.pubkey ?? '')),
       link('鍵とセキュリティ', '#/keys'),
-      link('リレー', '#/relays'),
       actionsOf(cancel('閉じる')),
     ],
   };
