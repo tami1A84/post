@@ -271,6 +271,7 @@ test.describe('受信のフィルターと表示オプション', () => {
     await expect(sheet.getByText('含める', { exact: true })).toBeVisible();
     await expect(sheet.getByRole('menuitemcheckbox', { name: '未読', exact: true })).toHaveAttribute('aria-checked', 'false');
     await expect(sheet.getByRole('switch', { name: 'VIPからのみ', exact: true })).not.toBeChecked();
+    await expect(sheet.getByRole('switch', { name: 'VIPからのみ', exact: true })).toHaveAttribute('switch', '');
     await sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true }).click();
     await expect(sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true })).toHaveAttribute('aria-checked', 'true');
     await sheet.getByRole('button', { name: '完了', exact: true }).click();

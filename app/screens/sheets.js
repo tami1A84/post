@@ -562,7 +562,7 @@ const switchRow = (label, checked, onChange) =>
     'label',
     { class: 'switch-row' },
     el('span', { text: label }),
-    el('input', { type: 'checkbox', role: 'switch', checked: Boolean(checked), onchange: (event) => onChange(event.currentTarget.checked) }),
+    el('input', { type: 'checkbox', switch: true, role: 'switch', checked: Boolean(checked), onchange: (event) => onChange(event.currentTarget.checked) }),
   );
 
 // 組の見出し（含める、宛先）
@@ -578,6 +578,7 @@ function boxesBody(s) {
       el('span', { class: 'box-row__title', text: meta.title }),
       el('input', {
         type: 'checkbox',
+        switch: true,
         role: 'switch',
         checked: box.visible,
         disabled: box.id === 'inbox',
