@@ -1014,6 +1014,11 @@ dialog.sheet::backdrop {
   background: var(--scrim);
 }
 
+/* シートとポップオーバーの <dialog> は、開くとフォーカスを受ける。その枠（:focus-visible の線）は出さない。中の操作要素の枠は、そのまま残す */
+dialog.sheet:focus {
+  outline: none;
+}
+
 dialog.sheet[open] {
   animation: sheet-in var(--dur-slow) var(--ease);
 }

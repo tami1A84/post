@@ -19,7 +19,7 @@ Safariのタブで開いても動くようにするが、体験の基準はホ�
 
 - ビューポートは `width=device-width, initial-scale=1, viewport-fit=cover`。
   ピンチによる拡大を禁止しない（`user-scalable=no` と `maximum-scale` は使わない。Obligation）。
-- `theme-color` はライトとダークで2つ書く（`media="(prefers-color-scheme: dark)"`）。値は `--bg-plain` と同じ色。
+- `theme-color` はライトとダークで2つ書く（`media="(prefers-color-scheme: dark)"`）。値は、いま開いている画面の地と同じ色：受信ボックスなど `--bg-grouped` の画面は `--bg-grouped`、ほかは `--bg-plain`。画面が変わるときと、ライトとダークが変わるときに、`app/main.js` の `syncThemeColor` で書き直す（オーナーの指示、2026-12-20。ステータスバーの帯が、受信ボックスの地と違って白く見えたため）。
 - `manifest.webmanifest`：`"display": "standalone"`、`"lang": "ja"`、`"name": "ポスト"`、`"short_name": "ポスト"`、
   `id` と `start_url`（`/#/inbox`）を指定する。あわせて `<meta name="apple-mobile-web-app-title" content="ポスト">`。
 
