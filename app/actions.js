@@ -20,6 +20,7 @@ import { publishEvent } from './publish.js';
 import { queryRelays } from './relay.js';
 import { parseRelayTags, writeUrlsOf } from './relay-list.js';
 import { parentRefOf } from './nip10.js';
+import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
 import { keysToRead, placedBoxes, reactionsTo, symbolOf, unreadCount } from './model.js';
@@ -151,11 +152,15 @@ export async function loadThread(id) {
   const parentIds = note ? [parentRefOf(note).replyId].filter(Boolean) : [];
   const parents = parentIds.filter((parent) => !current.notes.has(parent));
   const parentFound = parents.length ? await fetchNotesByIds(parents, { urls }) : { notes: [] };
+  // 本文が nostr: で指す投稿も、手元になければ読む（読めたら、読む画面で引用として本文の下に出る）
+  const subject = note ?? found;
+  const references = subject ? noteIdsOf(subject.content).filter((ref) => ref !== id && !current.notes.has(ref)) : [];
+  const referenced = references.length ? await fetchNotesByIds(references, { urls }) : { notes: [] };
   const replyAuthors = [...new Set(thread.notes.map((event) => event.pubkey))].filter((pubkey) => !getState().profiles.has(pubkey));
   const names = replyAuthors.length ? await queryRelays(urls, [{ kinds: [0], authors: replyAuthors.slice(0, 200) }]) : { events: [] };
   absorb({
     own: {},
-    notes: [...thread.notes, ...(found ? [found] : []), ...parentFound.notes],
+    notes: [...thread.notes, ...(found ? [found] : []), ...parentFound.notes, ...referenced.notes],
     reactions: thread.reactions,
     profiles: names.events,
     relayLists: [],

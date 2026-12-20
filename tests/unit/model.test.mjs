@@ -36,7 +36,7 @@ function stateWith({ follows = [], notes = [], reactions = [], mutes = [], vip =
 
 const TIME = 1_700_000_000;
 
-test('受信：フォローしている人の投稿と、あなた宛ての投稿（誰からでも）。自分とミュートした人は出さない', () => {
+test('受信：フォローしている人の投稿、あなた宛ての投稿（誰からでも）、ご自身の投稿。知らない人とミュートした人は出さない', () => {
   const followed = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
   const stranger = signed(CAROL, { content: '知らない人の投稿', created_at: TIME + 1 });
   const mention = signed(CAROL, { content: '@あなた', tags: [['p', ALICE.pubkey]], created_at: TIME + 2 });
@@ -47,9 +47,21 @@ test('受信：フォローしている人の投稿と、あなた宛ての投�
     notes: [followed, stranger, mention, own, muted],
     mutes: [DAVE],
   });
-  const keys = inboxRows(state).map((row) => row.key);
-  assert.deepEqual(keys, [mention.id, followed.id]);
-  assert.equal(inboxRows(state)[0].label, 'mention');
+  const rows = inboxRows(state);
+  assert.deepEqual(rows.map((row) => row.key), [own.id, mention.id, followed.id]);
+  assert.equal(rows.find((row) => row.key === mention.id).label, 'mention');
+  assert.equal(rows.find((row) => row.key === own.id).mine, true);
+  assert.equal(rows.find((row) => row.key === own.id).unread, false);
+});
+
+test('ご自身の投稿は「すべてのイベント」に出る。フォローとあなた宛てには出ない', () => {
+  const followed = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
+  const own = signed(ALICE, { content: '自分の投稿', created_at: TIME + 1 });
+  const state = stateWith({ follows: [BOB], notes: [followed, own] });
+  const rows = inboxRows(state);
+  assert.deepEqual(filterRows(state, rows).map((row) => row.key), [own.id, followed.id]);
+  assert.deepEqual(filterRows(state, rows, { filter: 'follow' }).map((row) => row.key), [followed.id]);
+  assert.deepEqual(filterRows(state, rows, { filter: 'addressed' }).map((row) => row.key), []);
 });
 
 test('返信は「reply」、メンションは「mention」の印', () => {
@@ -220,7 +232,8 @@ test('フィルターの条件は投稿の行だけを絞る。条件を選ぶ�
   const heart = signed(BOB, { kind: 7, content: '+', tags: [['e', mine.id], ['p', ALICE.pubkey]], created_at: TIME + 1 });
   const state = stateWith({ notes: [mine], reactions: [heart] });
   const rows = inboxRows(state);
-  assert.equal(filterRows(state, rows, {}).length, 1);
+  // すべてのイベントには、自分の投稿とリアクションの二つが並ぶ
+  assert.equal(filterRows(state, rows, {}).length, 2);
   assert.equal(filterRows(state, rows, { narrow: { saved: true } }).length, 0);
   assert.equal(filterRows(state, rows, { unreadOnly: true }).length, 1);
 });
