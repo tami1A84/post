@@ -14,6 +14,17 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const WARNING = '一覧にも出ます'; // 写真の注意の文。出さない（オーナーの指示、2026-12-20）
 
 const published = (relay, kind) => relay.published.filter((event) => event.kind === kind);
+// 処理の確認の認証：NIP-98 の GET（u は処理の場所、method は GET、payload なし）。本物の署名で、送った人の鍵のものだけ通す
+function isSignedGet(header) {
+  try {
+    if (!header?.startsWith('Nostr ')) return false;
+    const event = JSON.parse(Buffer.from(header.slice('Nostr '.length), 'base64').toString('utf8'));
+    const tag = (name) => event.tags.find((item) => item[0] === name)?.[1];
+    return verifyEvent(event) && event.kind === 27235 && event.pubkey === ME.pubkey && tag('u') === PROCESSING && tag('method') === 'GET' && tag('payload') === undefined;
+  } catch {
+    return false;
+  }
+}
 const composeDialog = (page) => page.getByRole('dialog', { name: '新規ポスト', exact: true });
 const sendButton = (dialog) => dialog.getByRole('button', { name: '送信', exact: true });
 const bodyField = (dialog) => dialog.getByRole('textbox', { name: '本文', exact: true });
@@ -38,6 +49,10 @@ async function serveShare(page, { uploadReply, pollReplies, image }) {
       return route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     }
     if (request.url() === PROCESSING) {
+      // 処理の確認は、送った人の署名（NIP-98 の GET）が要る。署名がなければ 401（share.yabu.me と同じ）
+      if (!isSignedGet(request.headers().authorization)) {
+        return route.fulfill({ status: 401, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'error', message: 'Authorization header not found' }) });
+      }
       share.polls += 1;
       const { status, body } = await pollReplies(share.polls);
       return route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });

@@ -9,7 +9,9 @@ export const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
 // 描き直すときの、長い辺の上限（大きすぎる写真を送らない。キャンバスの大きさの限りにも合う）
 export const MAX_SIDE = 2048;
 const POLL_MS = 1500;
-const POLL_TRIES = 40;
+// 確認のたびに、送った人の署名が要る。鍵は、Face ID のあと 60 秒だけ端末のキャッシュにある（passkey.js）。
+// それより後の署名は、ボタンの外では Face ID を求められず失敗するので、確認は 60 秒の中で終える回数にする
+const POLL_TRIES = 24;
 
 // 送れなかった理由。文言は uploadErrorText で出す
 export class UploadError extends Error {
@@ -57,9 +59,12 @@ export function withPhoto(text, url) {
   return head === '' ? url : `${head}\n${url}`;
 }
 
-// 認証のイベントの下書き（NIP-98）。u は送り先、method は POST、payload は送る写真の SHA-256
-export function authTemplate({ url, payload, now }) {
-  return { kind: 27235, created_at: now, tags: [['u', url], ['method', 'POST'], ['payload', payload]], content: '' };
+// 認証のイベントの下書き（NIP-98）。u は送り先、method は POST（送る）か GET（処理を見る）。
+// payload は送る写真の SHA-256。送るときだけ付ける（処理を見るときは付けない）
+export function authTemplate({ url, method = 'POST', payload, now }) {
+  const tags = [['u', url], ['method', method]];
+  if (payload !== undefined) tags.push(['payload', payload]);
+  return { kind: 27235, created_at: now, tags, content: '' };
 }
 
 // Authorization ヘッダー（"Nostr " と、署名したイベントの base64）
@@ -123,11 +128,25 @@ async function readJson(response) {
   }
 }
 
-// 処理が済むまで、processing_url を見る。202 は処理中、200 で url が出る
-async function waitForUrl(processing, { fetchFn, wait, pollMs, pollTries }) {
+// 署名して、Authorization の値にする。署名できなかったら auth（送らない）
+async function authorizationFor(sign, template) {
+  let signed;
+  try {
+    signed = await sign(template);
+  } catch {
+    // 署名を取り消した、または確かめられなかった（送っていない）
+    throw new UploadError('auth');
+  }
+  return authorizationOf(signed);
+}
+
+// 処理が済むまで、processing_url を見る。確認のたびに、送った人の署名（NIP-98 の GET）を付ける。
+// サーバーは、署名のない確認を 401 にする。202 は処理中、200（または 201）で url が出る
+async function waitForUrl(processing, { fetchFn, sign, now, wait, pollMs, pollTries }) {
   for (let tries = 0; tries < pollTries; tries += 1) {
     await wait(pollMs);
-    const response = await request(fetchFn, processing, { referrerPolicy: 'no-referrer' });
+    const authorization = await authorizationFor(sign, authTemplate({ url: processing, method: 'GET', now: now() }));
+    const response = await request(fetchFn, processing, { headers: { Authorization: authorization }, referrerPolicy: 'no-referrer' });
     if (response.status === 202) continue;
     if (!response.ok) throw new UploadError(REASON_OF_STATUS[response.status] ?? 'failed');
     const url = urlOfResult(await readJson(response));
@@ -151,19 +170,13 @@ export async function uploadImage(file, deps = {}) {
   } = deps;
   const { blob, type } = await strip(file);
   const payload = await sha256Hex(blob);
-  let signed;
-  try {
-    signed = await sign(authTemplate({ url: UPLOAD_URL, payload, now: now() }));
-  } catch {
-    // 署名を取り消した、または確かめられなかった（送っていない）
-    throw new UploadError('auth');
-  }
+  const authorization = await authorizationFor(sign, authTemplate({ url: UPLOAD_URL, payload, now: now() }));
   const form = new FormData();
   // 元のファイル名は送らない（写真の撮った時刻や機種が、名前に入っていることがあるため）
   form.append('file', blob, type === 'image/png' ? 'photo.png' : 'photo.jpg');
   const response = await request(fetchFn, UPLOAD_URL, {
     method: 'POST',
-    headers: { Authorization: authorizationOf(signed) },
+    headers: { Authorization: authorization },
     body: form,
     referrerPolicy: 'no-referrer',
   });
@@ -171,7 +184,7 @@ export async function uploadImage(file, deps = {}) {
   const body = await readJson(response);
   const processing = typeof body?.processing_url === 'string' && isHttps(body.processing_url) ? body.processing_url : '';
   // 202 は、処理が済むまで URL を使わない（nip94_event に入っていても、まだ見られないことがある）
-  if (response.status === 202 && processing) return waitForUrl(processing, { fetchFn, wait, pollMs, pollTries });
+  if (response.status === 202 && processing) return waitForUrl(processing, { fetchFn, sign, now, wait, pollMs, pollTries });
   const url = urlOfResult(body);
   if (!url) throw new UploadError('failed');
   return url;

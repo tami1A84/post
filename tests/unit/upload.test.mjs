@@ -234,3 +234,63 @@ test('受け付けられても URL が無ければ failed。処理の場所が h
   await assert.rejects(uploadImage(original(), { ...deps(), fetchFn: insecure.fetchFn }), { code: 'failed' });
   assert.equal(insecure.calls.length, 1);
 });
+
+test('確認（GET）の認証は、payload を付けない', () => {
+  assert.deepEqual(authTemplate({ url: PROCESSING, method: 'GET', now: NOW }), {
+    kind: 27235,
+    created_at: NOW,
+    tags: [
+      ['u', PROCESSING],
+      ['method', 'GET'],
+    ],
+    content: '',
+  });
+});
+
+test('処理が済むのを見るときも、送った人の署名（NIP-98 の GET）を付ける。サーバーは、署名のない確認を 401 にする', async () => {
+  const signed = [];
+  const { fetchFn, calls } = fetchQueue([
+    () => json(202, { status: 'processing', processing_url: PROCESSING }),
+    () => json(202, { status: 'processing', percentage: 50 }),
+    () => json(200, { status: 'success', nip94_event: { tags: [['url', FINAL]] } }),
+  ]);
+  const url = await uploadImage(original(), {
+    ...deps(),
+    sign: async (template) => {
+      const event = await signFake(template);
+      signed.push(event);
+      return event;
+    },
+    fetchFn,
+  });
+  assert.equal(url, FINAL);
+  assert.equal(calls.length, 3);
+  // 1つ目は送るときの署名。確認のたびに、GET の署名を付ける
+  assert.equal(signed.length, 3);
+  assert.deepEqual(signed[1].tags, [
+    ['u', PROCESSING],
+    ['method', 'GET'],
+  ]);
+  assert.equal(calls[1].url, PROCESSING);
+  assert.equal(calls[1].init.headers.Authorization, authorizationOf(signed[1]));
+  assert.equal(calls[2].init.headers.Authorization, authorizationOf(signed[2]));
+});
+
+test('確認の署名ができなかったときは、署名なしで確認を送らず、auth にする', async () => {
+  let signs = 0;
+  const { fetchFn, calls } = fetchQueue([() => json(202, { status: 'processing', processing_url: PROCESSING })]);
+  await assert.rejects(
+    uploadImage(original(), {
+      ...deps({
+        sign: async (template) => {
+          signs += 1;
+          if (signs > 1) throw new Error('locked');
+          return signFake(template);
+        },
+      }),
+      fetchFn,
+    }),
+    { code: 'auth' },
+  );
+  assert.equal(calls.length, 1); // 送ったのは写真だけ。確認は送っていない
+});
