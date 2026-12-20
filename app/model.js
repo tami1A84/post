@@ -181,14 +181,15 @@ function reactionRows(state, { me, mutes }) {
 
 const byNewest = (a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
-// 受信の行（すべて）：フォローしている人の投稿、あなた宛ての投稿、リアクション。ミュートは出さない
+// 受信の行（すべて）：フォローしている人の投稿、あなた宛ての投稿、リアクション、ご自身の投稿（「すべてのイベント」に出す。オーナーの指示、2026-12-20）。ミュートは出さない
 export function inboxRows(state) {
   const v = context(state);
   const rows = [];
   for (const event of state.notes.values()) {
-    if (event.pubkey === v.me || v.mutes.has(event.pubkey)) continue;
+    if (v.mutes.has(event.pubkey)) continue;
+    const mine = event.pubkey === v.me;
     const addressed = addressedTo(event, v.me);
-    if (!addressed && !v.follows.has(event.pubkey)) continue;
+    if (!mine && !addressed && !v.follows.has(event.pubkey)) continue;
     rows.push(noteRow(state, event, v.me));
   }
   rows.push(...reactionRows(state, v));
@@ -316,7 +317,8 @@ export function reactionSummary(state, id) {
 // 既読にする鍵（行を開いたとき・すべて既読にしたとき）
 export function keysToRead(rows) {
   return rows.flatMap((row) => {
-    if (row.type === 'note') return [row.id];
+    // ご自身の投稿は、未読にならない（既読の記録には入れない）
+    if (row.type === 'note') return row.mine ? [] : [row.id];
     if (row.type === 'reaction') return [row.readKey];
     return [];
   });
