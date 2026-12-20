@@ -6,7 +6,7 @@ import { avatarTransitionName, timeLabel } from '../format.js';
 import { hasImage } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
-import { customEmojiOf, emojiSegmentsOf, nameOf, profileOf, reactionKeyOf } from '../model.js';
+import { customEmojiOf, emojiSegmentsOf, nameOf, profileOf, reactionKeyOf, showPhotos } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
 export function noteHref(id, author) {
@@ -136,6 +136,11 @@ export function glyphNode(key, custom) {
   return el('img', { class: 'emoji-img', src: custom.url, alt: key, width: 18, height: 18, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
 }
 
+// 行の写真の欄。「連絡先の写真を表示」がオフのときは、欄ごとなくす（写真も頭文字の丸も出さず、文字は左に詰まる）
+function photoSlot(state, props) {
+  return showPhotos(state) ? [avatar(props)] : [];
+}
+
 // 投稿の行（受信・送信済み・VIP・ブックマーク・人の投稿、返信）。row は model.js の行
 export function noteRow(state, row, { swipe = null } = {}) {
   const { event, id, author, unread, pending, addressed, label, mine } = row;
@@ -169,7 +174,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
   );
   const children = [
     dot,
-    avatar({ picture: profile.picture, name, transition: avatarTransitionName(id) }),
+    ...photoSlot(state, { picture: profile.picture, name, transition: avatarTransitionName(id) }),
     content,
   ];
   const classes = ['row', unread ? 'row--unread' : '', pending ? 'row--pending' : ''].filter(Boolean).join(' ');
@@ -215,7 +220,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
     quote ? el('span', { class: 'row__quote' }, ...textNodes(quote, target.tags)) : null,
   );
   const firstPicture = first ? profileOf(state, first).picture : '';
-  const children = [dot, avatar({ picture: firstPicture, name: avatarName }), content];
+  const children = [dot, ...photoSlot(state, { picture: firstPicture, name: avatarName }), content];
   const classes = ['row', 'row--reaction', row.unread ? 'row--unread' : ''].filter(Boolean).join(' ');
   const node = href ? el('a', { class: classes, href, 'data-key': row.key }, ...children) : el('div', { class: classes, 'data-key': row.key }, ...children);
   return swipe ? attachSwipe(node, swipe) : node;
@@ -229,7 +234,7 @@ export function draftRow(state, row, onOpen) {
     'button',
     { class: 'row row--draft', type: 'button', onclick: () => onOpen(draft) },
     el('span', { class: 'dot dot--off', 'aria-hidden': 'true' }),
-    el('span', { class: 'avatar avatar--row avatar--fallback', 'aria-hidden': 'true', text: '下' }),
+    ...(showPhotos(state) ? [el('span', { class: 'avatar avatar--row avatar--fallback', 'aria-hidden': 'true', text: '下' })] : []),
     el(
       'span',
       { class: 'row__text' },
@@ -246,7 +251,7 @@ export function muteRow(state, row, onUnmute) {
   return el(
     'div',
     { class: 'row row--mute' },
-    avatar({ picture: profile.picture, name }),
+    ...photoSlot(state, { picture: profile.picture, name }),
     el('span', { class: 'row__text' }, el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: name })), el('span', { class: 'row__body', text: 'ミュート中' })),
     el('button', { class: 'button button--text', type: 'button', onclick: () => onUnmute(row.pubkey), text: '解除' }),
   );

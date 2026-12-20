@@ -262,3 +262,108 @@ test.describe('受信', () => {
     });
   });
 });
+
+test.describe('受信のフィルターと表示オプション', () => {
+  test('フィルター：宛先の返信を選ぶと、返信がなければ「条件に合う投稿はありません」。メンションに変えると、メンションが出る', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: 'フィルター', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'フィルター', exact: true });
+    await expect(sheet.getByText('含める', { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('menuitemcheckbox', { name: '未読', exact: true })).toHaveAttribute('aria-checked', 'false');
+    await expect(sheet.getByRole('switch', { name: 'VIPからのみ', exact: true })).not.toBeChecked();
+    await expect(sheet.getByRole('switch', { name: 'VIPからのみ', exact: true })).toHaveAttribute('switch', '');
+    await sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true }).click();
+    await expect(sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await sheet.getByRole('button', { name: '完了', exact: true }).click();
+    await expect(page.getByText('条件に合う投稿はなく、フィルターを外すと、ここに出ます。', { exact: true })).toBeVisible();
+    await expect(followsNote(page)).toHaveCount(0);
+    await expect(mention(page)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'フィルター', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: '宛先：自分（返信）', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: 'Cc：自分（メンション）', exact: true }).click();
+    await sheet.getByRole('button', { name: '完了', exact: true }).click();
+    await expect(mention(page)).toBeVisible();
+    await expect(followsNote(page)).toHaveCount(0);
+  });
+
+  test('表示オプション：「…」の真下に、ポップオーバーで出る。外を押すと閉じる。受信ボックスの編集は出ない', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
+    await expect(sheet).toBeVisible();
+    const box = await sheet.boundingBox();
+    const view = page.viewportSize();
+    expect(box.y).toBeLessThan(view.height / 4);
+    expect(view.width - (box.x + box.width)).toBeLessThanOrEqual(24);
+    await expect(sheet.getByRole('button', { name: 'すべて既読にする', exact: true })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: '受信ボックスを編集', exact: true })).toHaveCount(0);
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+  });
+
+  test('表示オプション：連絡先の写真をオフにすると、どの人の写真も頭文字の丸も出ず、文字は左に詰まる。カテゴリを隠せて、読み直しても残る', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    const now = Math.floor(Date.now() / 1000);
+    const { events } = eventsForInbox();
+    const pictures = [
+      signed(BOB.sk, { kind: 0, content: JSON.stringify({ name: 'ボブ', picture: 'https://pics.example/bob.png' }), created_at: now - 60 }),
+      signed(CAROL.sk, { kind: 0, content: JSON.stringify({ name: 'キャロル', picture: 'https://pics.example/carol.png' }), created_at: now - 60 }),
+    ];
+    await connectRelay(page, [...events, ...pictures]);
+    await page.route('https://pics.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    // 文字の左端までの距離（行の左端から）。写真の欄があるときは 80px ほど、ないときは 30px ほど
+    const textLeft = async (link) => {
+      const row = await link.boundingBox();
+      const text = await link.locator('.row__text').boundingBox();
+      return text.x - row.x;
+    };
+    await expect(followsNote(page).locator('img.avatar')).toHaveCount(1);
+    await expect(mention(page).locator('img.avatar')).toHaveCount(1);
+    expect(await textLeft(followsNote(page))).toBeGreaterThan(60);
+
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: '表示オプション', exact: true });
+    await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: 'カテゴリを表示', exact: true }).click();
+    const view = page.viewportSize();
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+
+    await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
+    await expect(page.locator('.rows .avatar')).toHaveCount(0);
+    expect(await textLeft(followsNote(page))).toBeLessThan(40);
+    expect(await textLeft(mention(page))).toBeLessThan(40);
+
+    // オンに戻すと、写真が出る（読み直す前に確かめる）
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+    await expect(followsNote(page).locator('img.avatar')).toHaveCount(1);
+
+    // オフにして読み直しても、オフのまま
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await sheet.getByRole('menuitemcheckbox', { name: '連絡先の写真を表示', exact: true }).click();
+    await page.mouse.click(view.width / 2, view.height - 40);
+    await expect(sheet).toBeHidden();
+    await page.waitForTimeout(1000);
+    await stubRelays(page, {});
+    await page.reload();
+    await expect(followsNote(page)).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'フィルター' })).toBeHidden();
+    await expect(page.locator('.rows .avatar')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('表示オプション：カテゴリについては、四つの説明を出す', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('dialog', { name: '表示オプション', exact: true }).getByRole('button', { name: 'カテゴリについて', exact: true }).click();
+    const help = page.getByRole('dialog', { name: 'カテゴリについて', exact: true });
+    await expect(help).toContainText('フォロー：フォローしている人の投稿を、返信を入れずに出します。');
+    await expect(help).toContainText('すべてのイベント：投稿、返信、リアクションのすべてを出します。');
+  });
+});

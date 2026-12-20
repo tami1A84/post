@@ -1,18 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
 const DAVE = keyFrom('4'.repeat(64));
 
+// 写真：「連絡先の写真を表示」をオフにすると、フォローしている人も、ほかの人も、写真の欄（頭文字の丸を含む）を出さない
+test('写真：オフのとき、フォローしている人も、ほかの人も、写真の欄を出さない', () => {
+  const state = { local: { view: { avatars: false } }, follows: new Set([BOB.pubkey]) };
+  assert.equal(showPhotos(state), false);
+});
+
+test('写真：オンのとき（設定がないときも）、写真の欄を出す', () => {
+  const follows = new Set([BOB.pubkey]);
+  assert.equal(showPhotos({ local: { view: { avatars: true } }, follows }), true);
+  assert.equal(showPhotos({ local: {}, follows }), true);
+});
+
 // 画面の状態（store の形）を、必要な分だけ作る
-function stateWith({ follows = [], notes = [], reactions = [], mutes = [], vip = [], read = [], baseline = 0, drafts = [], pending = [], profiles = [] } = {}) {
+function stateWith({ follows = [], notes = [], reactions = [], mutes = [], vip = [], read = [], baseline = 0, drafts = [], pending = [], profiles = [], bookmarks = [] } = {}) {
   return {
     me: { pubkey: ALICE.pubkey },
     follows: new Set(follows.map((key) => key.pubkey)),
     mutesEvent: mutes.length ? { tags: mutes.map((key) => ['p', key.pubkey]) } : null,
-    bookmarksEvent: null,
+    bookmarksEvent: bookmarks.length ? { tags: bookmarks.map((id) => ['e', id]) } : null,
     notes: new Map(notes.map((event) => [event.id, event])),
     reactions: new Map(reactions.map((event) => [event.id, event])),
     profiles: new Map(profiles.map((event) => [event.pubkey, event])),
@@ -172,6 +184,45 @@ test('フォロー：フォローしている人の投稿だけ。返信は入�
   assert.deepEqual(filterRows(state, rows, { filter: 'follow' }).map((row) => row.id), [followed.id]);
   assert.deepEqual(filterRows(state, rows, { filter: 'addressed' }).map((row) => row.id).sort(), [stranger.id, followedToMe.id].sort());
   assert.equal(filterRows(state, rows, { filter: 'all' }).length, 4);
+});
+
+test('フィルターの条件：投稿の行だけを絞る。保存済み・宛先（返信かメンション）・画像・VIP・今日。選んだものは、すべてに合う（宛先の中は、どれか）', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const mine = signed(ALICE, { content: '自分の投稿', created_at: now - 9000 });
+  const reply = signed(BOB, { content: '返信です', tags: [['e', mine.id, '', 'reply'], ['p', ALICE.pubkey]], created_at: now });
+  const mention = signed(DAVE, { content: '@あなた', tags: [['p', ALICE.pubkey]], created_at: now });
+  const vipMention = signed(CAROL, { content: 'VIPからの@あなた', tags: [['p', ALICE.pubkey]], created_at: now });
+  const photo = signed(BOB, { content: '今日の写真 https://img.example/a.png', created_at: now });
+  const old = signed(BOB, { content: '昨日の投稿', created_at: now - 3 * 86400 });
+  const state = stateWith({
+    follows: [BOB],
+    notes: [mine, reply, mention, vipMention, photo, old],
+    vip: [CAROL.pubkey],
+    bookmarks: [reply.id],
+  });
+  const rows = inboxRows(state);
+  const ids = (narrow) => filterRows(state, rows, { narrow }).map((row) => row.id).sort();
+  const of = (...events) => events.map((event) => event.id).sort();
+  assert.equal(ids({}).length, rows.length);
+  assert.deepEqual(ids({ saved: true }), of(reply));
+  assert.deepEqual(ids({ reply: true }), of(reply));
+  assert.deepEqual(ids({ mention: true }), of(mention, vipMention));
+  assert.deepEqual(ids({ reply: true, mention: true }), of(reply, mention, vipMention));
+  assert.deepEqual(ids({ image: true }), of(photo));
+  assert.deepEqual(ids({ vip: true }), of(vipMention));
+  assert.deepEqual(ids({ mention: true, vip: true }), of(vipMention));
+  assert.ok(!ids({ today: true }).includes(old.id));
+  assert.deepEqual(ids({ today: true, image: true }), of(photo));
+});
+
+test('フィルターの条件は投稿の行だけを絞る。条件を選ぶと、リアクションの行は出ない。未読だけは、リアクションの行も絞る', () => {
+  const mine = signed(ALICE, { content: '私の投稿', created_at: TIME });
+  const heart = signed(BOB, { kind: 7, content: '+', tags: [['e', mine.id], ['p', ALICE.pubkey]], created_at: TIME + 1 });
+  const state = stateWith({ notes: [mine], reactions: [heart] });
+  const rows = inboxRows(state);
+  assert.equal(filterRows(state, rows, {}).length, 1);
+  assert.equal(filterRows(state, rows, { narrow: { saved: true } }).length, 0);
+  assert.equal(filterRows(state, rows, { unreadOnly: true }).length, 1);
 });
 
 test('本文のカスタム絵文字：emoji タグに同じ名前と https の画像があるものだけ、画像の区間にする', () => {
