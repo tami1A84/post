@@ -1,7 +1,7 @@
 // パスキーを新しく作ってよい場所（flow.signin）。
-// 一旦（オーナーの依頼、2026-12-20）：Vercel のドメインでも作れるようにする。本番のドメインが決まったら、ここを差し替える（ガイド：本番のドメインは人間に確認する）。
+// 本番のドメインは www.npost.xyz（オーナーの依頼、2026-12-20）。npost.xyz は www へ転送する（Vercel）。
 // このドメインで作ったパスキーは、別のドメインでは使えない（rpId はホスト名に結びつく）。
-export const PRODUCTION_HOST = 'post-azure-iota.vercel.app';
+export const PRODUCTION_HOST = 'www.npost.xyz';
 const DEVELOPMENT_HOSTS = ['localhost'];
 
 export function canCreatePasskey(hostname) {
