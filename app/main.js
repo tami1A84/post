@@ -12,7 +12,6 @@ import { readerView } from './screens/reader.js';
 import { renderSheets } from './screens/sheets.js';
 import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
-import { relaysView } from './screens/relays.js';
 import * as keys from './keys.js';
 
 const app = document.getElementById('app');
@@ -40,7 +39,7 @@ function guard(route) {
   const signedIn = Boolean(getState().me);
   if (route.name === 'root' || route.name === 'notFound') return signedIn ? '#/box/inbox' : '#/welcome';
   if (route.name === 'welcome') return signedIn ? '#/box/inbox' : null;
-  if (['mailboxes', 'box', 'person', 'note', 'keys', 'relays'].includes(route.name)) {
+  if (['mailboxes', 'box', 'person', 'note', 'keys'].includes(route.name)) {
     return signedIn ? null : '#/welcome';
   }
   return null;
@@ -58,23 +57,10 @@ function buildView(route, state) {
       return readerView(state, route.id);
     case 'keys':
       return keysView(state);
-    case 'relays':
-      return relaysView(state);
     default:
       return welcomeView(state);
   }
 }
-
-// ステータスバーの帯（theme-color）は、いま開いている画面の地と同じ色にする。受信ボックスなど --bg-grouped の画面は、その色（platform.safari）。
-// ライトとダークが変わったときも、書き直す
-const schemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
-function syncThemeColor(node) {
-  const token = node?.classList.contains('screen--grouped') ? '--bg-grouped' : '--bg-plain';
-  const color = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
-  const scheme = schemeQuery.matches ? 'dark' : 'light';
-  document.querySelector(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`)?.setAttribute('content', color);
-}
-schemeQuery.addEventListener('change', () => syncThemeColor(mounted?.view.node));
 
 function mount(route, direction) {
   const key = keyOf(route);
@@ -85,7 +71,6 @@ function mount(route, direction) {
   const view = buildView(route, getState());
   app.replaceChildren(view.node);
   mounted = { key, view };
-  syncThemeColor(view.node);
   const remembered = direction === 'back' ? scrollMemory.get(key) : undefined;
   window.scrollTo(0, remembered ?? 0);
 }

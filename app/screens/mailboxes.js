@@ -37,7 +37,7 @@ function boxesIn(state, group) {
 
 export function mailboxesView(state) {
   let last = state;
-  const node = el('section', { class: 'screen screen--grouped', 'aria-label': '受信ボックス' });
+  const node = el('section', { class: 'screen screen--plain', 'aria-label': '受信ボックス' });
 
   const build = (s) => {
     last = s;

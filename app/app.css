@@ -53,10 +53,6 @@ img {
   background: var(--bg-plain);
 }
 
-.screen--grouped {
-  background: var(--bg-grouped);
-}
-
 .page {
   padding: calc(var(--safe-top) + var(--nav-button) + var(--gap-lg) * 2) calc(var(--inset-page) + var(--safe-right)) calc(var(--dock-button) + var(--safe-bottom) + var(--gap-xl) * 2) calc(var(--inset-page) + var(--safe-left));
 }
@@ -664,6 +660,8 @@ img {
   padding: 0 var(--gap-lg);
   border-radius: var(--radius-surface);
   background: var(--surface);
+  /* 白い地の上では面の縁が見えないので、0.5px のヘアラインで縁取る（影ではない） */
+  box-shadow: inset 0 0 0 0.5px var(--separator);
 }
 
 .cell {
@@ -780,19 +778,6 @@ button.cell {
   font: var(--text-mono);
   overflow-wrap: anywhere;
   text-align: right;
-}
-
-/* 面の外、上に置く見出し（リレーの三つの面） */
-.relay-section__title {
-  margin: 0 0 var(--gap-sm);
-  padding: 0 var(--gap-lg);
-  color: var(--label);
-  font: var(--text-section);
-}
-
-.relay-url {
-  font: var(--text-mono);
-  overflow-wrap: anywhere;
 }
 
 .keys-note {

@@ -1,15 +1,13 @@
-// 鍵とセキュリティ・リレー：公開鍵（16進）と鍵の操作、秘密鍵の書き出し（Face ID で確かめてから表示）、
-// この端末からの削除、リレーの表示（読むだけ。入力欄はない）。
+// 鍵とセキュリティ：公開鍵（16進）と鍵の操作、秘密鍵の書き出し（Face ID で確かめてから表示）、この端末からの削除。
 import { expect, test } from '@playwright/test';
 import { nsecFromHex } from '../../app/bech32.js';
-import { ME, ME_SECRET_HEX, connectRelay, enterInbox, eventsForInbox, importAccount } from '../support/app-helpers.mjs';
+import { ME, ME_SECRET_HEX, connectRelay, enterInbox } from '../support/app-helpers.mjs';
 import { keyInfoOf, trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
-import { signed } from '../support/signing.mjs';
 
 const startButton = (page) => page.getByRole('button', { name: 'パスキーで始める', exact: true });
 const heading = (page, name) => page.getByRole('heading', { name, exact: true, level: 1 });
 
-// 受信ボックス →（アカウントの見出し）→ 一覧の行（鍵とセキュリティ、リレー）
+// 受信ボックス →（アカウントの見出し）→ 一覧の行（鍵とセキュリティ）
 async function openFromAccount(page, name) {
   await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
   await page.locator('.account__name').click();
@@ -101,40 +99,15 @@ test.describe('鍵とセキュリティ', () => {
 });
 
 test.describe('アカウントの一覧', () => {
-  test('鍵とセキュリティとリレーへの行だけを出し、取り込み・ログアウトは鍵の画面に置く', async ({ page, context }) => {
+  test('鍵とセキュリティへの行だけを出し、取り込み・ログアウトは鍵の画面に置く', async ({ page, context }) => {
     await enterInbox(page, context);
     await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
     await page.locator('.account__name').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('link', { name: '鍵とセキュリティ', exact: true })).toBeVisible();
-    await expect(dialog.getByRole('link', { name: 'リレー', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('link', { name: 'リレー', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'ログアウト', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'バックアップを保存', exact: true })).toHaveCount(0);
-  });
-});
-
-test.describe('リレー', () => {
-  test('読むリレー・送るリレー・問い合わせ先を出す。入力欄はない（関係リストがないとき）', async ({ page, context }) => {
-    await enterInbox(page, context);
-    await openFromAccount(page, 'リレー');
-    await expect(heading(page, 'リレー')).toBeVisible();
-    await expect(page.getByText('関係リストは、まだ見つかっていません')).toBeVisible();
-    // 読むと送るの両方に yabu.me。問い合わせ先はインデクサー
-    await expect(page.locator('.relay-url', { hasText: 'wss://yabu.me' })).toHaveCount(2);
-    await expect(page.getByText('wss://directory.yabu.me', { exact: true })).toBeVisible();
-    await expect(page.getByRole('textbox')).toHaveCount(0);
-  });
-
-  test('ご自身の関係リスト（kind:10002）があるときは、その一覧から読みと送りを決める', async ({ page, context }) => {
-    const { events } = eventsForInbox();
-    const relayList = signed(ME.sk, { kind: 10002, tags: [['r', 'wss://relay.example.test']], created_at: Math.floor(Date.now() / 1000) - 600 });
-    await connectRelay(page, [...events, relayList]);
-    await useAuthenticator(context, page);
-    await importAccount(page);
-    await openFromAccount(page, 'リレー');
-    await expect(page.getByText('あなたの関係リスト（kind:10002）から決めています。')).toBeVisible();
-    // 読みと送りの両方に、その一覧のリレー
-    await expect(page.locator('.relay-url', { hasText: 'relay.example.test' })).toHaveCount(2);
   });
 });
 
