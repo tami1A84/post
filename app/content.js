@@ -62,3 +62,37 @@ export function isImageUrl(url) {
 export function hasImage(text) {
   return segmentsOf(text).some((segment) => segment.type === 'url' && isImageUrl(segment.href));
 }
+
+// 本文の参照（nostr:nevent・nostr:note）の投稿の id。本文の順に、同じ投稿は一度だけ
+export function noteIdsOf(text) {
+  const ids = segmentsOf(text)
+    .filter((segment) => segment.type === 'note' && /^[0-9a-f]{64}$/.test(segment.id ?? ''))
+    .map((segment) => segment.id);
+  return [...new Set(ids)];
+}
+
+// 引用や一覧の頭。写真の URL と、nostr: の参照は、文字にしない（写真は別に出し、参照は引用で出す）
+export function previewOf(text, max = 160) {
+  return segmentsOf(text)
+    .filter((segment) => segment.type !== 'note' && !(segment.type === 'url' && isImageUrl(segment.href)))
+    .map((segment) => segment.value)
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+// 受信の行の頭：文字と、写真・リンク・引用が入っているか。写真・リンク・引用は文字にせず、印（アイコン）で出す。
+// 写真の URL は photo、そのほかの URL は link、nostr: の投稿の参照は quote。印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
+export function rowSummaryOf(text, max = 160) {
+  const marks = { photo: false, link: false, quote: false };
+  const words = [];
+  for (const segment of segmentsOf(text)) {
+    if (segment.type === 'note') marks.quote = true;
+    else if (segment.type === 'url') {
+      if (isImageUrl(segment.href)) marks.photo = true;
+      else marks.link = true;
+    } else words.push(segment.value);
+  }
+  return { text: words.join('').replace(/\s+/g, ' ').trim().slice(0, max), ...marks };
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasImage, isImageUrl, segmentsOf } from '../../app/content.js';
+import { hasImage, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../../app/content.js';
 import { npubFromHex, noteFromHex } from '../../app/bech32.js';
 
 const PUB = 'b'.repeat(64);
@@ -48,4 +48,26 @@ test('写真の URL を見つける', () => {
 test('空や不正な入力でも落ちない', () => {
   assert.deepEqual(segmentsOf(undefined), []);
   assert.deepEqual(segmentsOf(''), []);
+});
+
+test('本文の参照の投稿 id は、本文の順に、一度ずつ取り出す', () => {
+  const OTHER = 'd'.repeat(64);
+  const text = `nostr:${noteFromHex(NOTE)} と nostr:${noteFromHex(OTHER)} と nostr:${noteFromHex(NOTE)}`;
+  assert.deepEqual(noteIdsOf(text), [NOTE, OTHER]);
+  assert.deepEqual(noteIdsOf('参照なし'), []);
+});
+
+test('一覧や引用の頭では、写真の URL と、投稿の参照は文字にしない', () => {
+  assert.equal(previewOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), '見て ね');
+  assert.equal(previewOf('  空白の\n\n続き  '), '空白の 続き');
+  assert.equal(previewOf('あいうえお', 3), 'あいう');
+});
+
+test('受信の行の頭では、写真・リンク・引用は文字にせず、印として数える', () => {
+  assert.deepEqual(rowSummaryOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), { text: '見て ね', photo: true, link: false, quote: true });
+  assert.deepEqual(rowSummaryOf('読んで https://example.com/a?b=1 です'), { text: '読んで です', photo: false, link: true, quote: false });
+  assert.deepEqual(rowSummaryOf('写真だけ https://img.example/a.jpg https://img.example/b.png'), { text: '写真だけ', photo: true, link: false, quote: false });
+  assert.deepEqual(rowSummaryOf('  文字の\n\n続き  '), { text: '文字の 続き', photo: false, link: false, quote: false });
+  assert.deepEqual(rowSummaryOf(''), { text: '', photo: false, link: false, quote: false });
+  assert.equal(rowSummaryOf('あいうえお', 3).text, 'あいう');
 });

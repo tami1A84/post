@@ -7,9 +7,9 @@ import { getState, touch } from '../store.js';
 import { HEART, nameOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
 import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
-import { isImageUrl, segmentsOf } from '../content.js';
+import { isImageUrl, noteIdsOf, previewOf, segmentsOf } from '../content.js';
 import { parentRefOf } from '../nip10.js';
-import { glyphNode, headOf, noteHref, noteRow, personHref, textNodes } from './rows.js';
+import { glyphNode, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
@@ -33,23 +33,56 @@ function stepTo(id, delta) {
   replaceHash(noteHref(target, note?.pubkey) ?? `#/e/${target}`, 'none');
 }
 
-function bodyNodes(state, content, tags) {
-  return segmentsOf(content).flatMap((segment) => {
+// 本文に出す写真（https の画像の URL）。写真は本文の下に出すので、本文の文字にはしない
+function photoSrcOf(segment) {
+  return segment.type === 'url' && isImageUrl(segment.href) ? httpsUrl(segment.href) : null;
+}
+
+// 本文の参照のうち、手元にある投稿（自分自身は除く）。引用は本文の下に出すので、本文の文字にはしない
+function quotedIdsOf(state, note) {
+  return noteIdsOf(note.content).filter((id) => id !== note.id && state.notes.has(id));
+}
+
+// 本文の文字と、そのリンク。写真と引用に出したものは文字に出さず、その前後の空白は一つにまとめる
+function bodyNodes(state, note) {
+  const quoted = new Set(quotedIdsOf(state, note));
+  const segments = segmentsOf(note.content);
+  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : photoSrcOf(segment) !== null));
+  const nodes = [];
+  let shownBefore = false;
+  segments.forEach((segment, index) => {
+    if (hidden[index]) return;
+    if (segment.type === 'text') {
+      let value = segment.value;
+      if (hidden[index + 1]) value = value.replace(/[\s　]+$/u, '');
+      if (!shownBefore) value = value.replace(/^[\s　]+/u, '');
+      if (!value) return;
+      nodes.push(...textNodes(value, note.tags));
+      shownBefore = true;
+      return;
+    }
+    shownBefore = true;
     switch (segment.type) {
       case 'url':
-        return [el('a', { class: 'link', href: segment.href, target: '_blank', rel: 'noopener noreferrer', text: segment.value })];
+        nodes.push(el('a', { class: 'link', href: segment.href, target: '_blank', rel: 'noopener noreferrer', text: segment.value }));
+        break;
       case 'mention':
-        return [el('a', { class: 'link', href: personHref(segment.pubkey), text: `@${nameOf(state, segment.pubkey)}` })];
+        nodes.push(el('a', { class: 'link', href: personHref(segment.pubkey), text: `@${nameOf(state, segment.pubkey)}` }));
+        break;
       case 'note': {
+        // 手元にない投稿は、リンクのまま出す（読み込めたら、下の引用に替わる）
         const href = noteHref(segment.id, state.notes.get(segment.id)?.pubkey);
-        return [href ? el('a', { class: 'link', href, text: `${segment.value.slice(0, 18)}…` }) : segment.value];
+        nodes.push(href ? el('a', { class: 'link', href, text: `${segment.value.slice(0, 18)}…` }) : segment.value);
+        break;
       }
       case 'tag':
-        return [el('span', { class: 'stamp', text: segment.value })];
+        nodes.push(el('span', { class: 'stamp', text: segment.value }));
+        break;
       default:
-        return textNodes(segment.value, tags);
+        break;
     }
   });
+  return nodes;
 }
 
 // 返信の先（1件だけ。押すとその投稿を読む）。読めていないあいだは、読んでいる最中だけ一行出す
@@ -58,7 +91,7 @@ function quoteNode(state, note, status) {
   if (!parentId) return null;
   const parent = state.notes.get(parentId);
   if (!parent) return status === 'loading' ? el('p', { class: 'quote quote--pending', role: 'status', text: '返信先を読んでいます…' }) : null;
-  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...textNodes(headOf(parent.content, 90), parent.tags));
+  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...textNodes(previewOf(parent.content, 90), parent.tags));
 }
 
 // 差出人：アバターと名前（押すとその人の投稿の一覧）、確認済みのアドレス（確認できたときだけ）、時刻
@@ -82,10 +115,17 @@ function fromNode(state, note, id) {
 // 本文に写真の URL があれば、本文の下に幅いっぱいで出す（https だけ。押すと全画面で開く）
 function photoNodes(content) {
   return segmentsOf(content)
-    .filter((segment) => segment.type === 'url' && isImageUrl(segment.href))
-    .map((segment) => httpsUrl(segment.href))
+    .map(photoSrcOf)
     .filter(Boolean)
     .map((src) => el('a', { class: 'reader__photo', href: src, target: '_blank', rel: 'noopener noreferrer' }, el('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' })));
+}
+
+// 本文の参照のうち手元にある投稿は、引用として本文の下に出す（押すと、その投稿を読む画面へ）
+function quotedNodes(state, note) {
+  return quotedIdsOf(state, note).map((id) => {
+    const quoted = state.notes.get(id);
+    return el('a', { class: 'quote', href: noteHref(quoted.id, quoted.pubkey) ?? undefined }, `${nameOf(state, quoted.pubkey)}：`, ...textNodes(previewOf(quoted.content, 90), quoted.tags));
+  });
 }
 
 // リアクションの一行（「♡ 12　🎉 3」）。押すと、誰がしたかのシート
@@ -183,13 +223,15 @@ function build(state, id) {
   const compose = glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() });
   compose.classList.add('dock__end');
 
+  const body = bodyNodes(state, note);
   const main = el(
     'main',
     { class: 'page reader' },
     quoteNode(state, note, status),
     fromNode(state, note, id),
-    el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...bodyNodes(state, note.content, note.tags)),
+    body.length ? el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...body) : null,
     ...photoNodes(note.content),
+    ...quotedNodes(state, note),
     reactionsNode(state, id),
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
     repliesNode(state, id),
