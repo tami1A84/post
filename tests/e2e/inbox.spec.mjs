@@ -13,14 +13,14 @@ const mention = (page) => page.getByRole('link', { name: /あなたへのメン�
 const reactionRow = (page) => page.locator('.row--reaction');
 
 test.describe('受信', () => {
-  test('フォローの投稿・あなた宛て・リアクションが並ぶ。自分の投稿は入らない', async ({ page, context }) => {
+  test('フォローの投稿・あなた宛て・リアクションが並ぶ。すべてのイベントには自分の投稿も入る', async ({ page, context }) => {
     const errors = trackErrors(page);
     await enterInbox(page, context);
     await expect(followsNote(page)).toBeVisible();
     await expect(mention(page).getByLabel('メンション')).toBeAttached();
     await expect(reactionRow(page)).toContainText('ボブ');
-    // 自分の投稿は、行としては入らない（リアクションの行には、その投稿の引用として出る）
-    await expect(page.locator('.row:not(.row--reaction)', { hasText: 'わたしの投稿です' })).toHaveCount(0);
+    // 自分の投稿も、すべてのイベントの行に入る（リアクションの行には、その投稿の引用として出る）
+    await expect(page.locator('.row:not(.row--reaction)', { hasText: 'わたしの投稿です' })).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
