@@ -929,6 +929,12 @@ a.sheet__item {
   height: auto;
 }
 
+/* 本文がないとき（写真や引用だけ）も、差出人の線の下に、本文と同じ間を空ける */
+.from + .reader__photo,
+.from + .quote {
+  margin-top: var(--gap-xl);
+}
+
 .reactions {
   display: block;
   width: 100%;

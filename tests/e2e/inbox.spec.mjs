@@ -1,6 +1,7 @@
 // 受信：フォローの投稿、あなた宛て、リアクションが混ざって並ぶ。自分の投稿は入らない。フィルター・検索・読む画面。
 import { expect, test } from '@playwright/test';
 import { BOB, CAROL, ME, connectRelay, enterInbox, eventsForInbox, importAccount, seed } from '../support/app-helpers.mjs';
+import { neventFromHex } from '../../app/bech32.js';
 import { signed } from '../support/signing.mjs';
 import { trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
 import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
@@ -125,6 +126,38 @@ test.describe('受信', () => {
     await page.getByRole('link', { name: /その返信です/ }).click();
     await expect(page.locator('a.quote img.emoji-img')).toHaveAttribute('alt', ':blobcat:');
     await expect(page.locator('a.quote')).toContainText('今日の一枚です');
+  });
+
+  test('読む画面：本文の写真と、手元にある投稿の参照は、本文に文字のリンクを出さず、本文の下に出る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const quoted = signed(CAROL.sk, { content: '引用される投稿です', created_at: now - 900 });
+    const photoNote = signed(BOB.sk, {
+      content: `写真を見て https://img.example/cat.png 可愛い nostr:${neventFromHex(quoted.id, { author: CAROL.pubkey, kind: 1 })}`,
+      created_at: now - 200,
+    });
+    await connectRelay(page, [...events, photoNote, quoted]);
+    await page.route('https://img.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await page.getByRole('link', { name: /写真を見て/ }).click();
+    await expect(page.locator('.reader__body')).toHaveText('写真を見て 可愛い');
+    await expect(page.locator('.reader__body a')).toHaveCount(0);
+    await expect(page.locator('.reader__photo img')).toHaveAttribute('src', 'https://img.example/cat.png');
+    await expect(page.locator('a.quote')).toContainText('引用される投稿です');
+  });
+
+  test('読む画面：手元になく読めない投稿の参照は、本文にリンクのまま出る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const missing = signed(CAROL.sk, { content: '届かない投稿です', created_at: now - 900 });
+    const note = signed(BOB.sk, { content: `続きは nostr:${neventFromHex(missing.id, { author: CAROL.pubkey, kind: 1 })}`, created_at: now - 200 });
+    await connectRelay(page, [...events, note]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await page.getByRole('link', { name: /続きは/ }).click();
+    await expect(page.locator('.reader__body a.link')).toContainText('nostr:nevent1');
+    await expect(page.locator('a.quote')).toHaveCount(0);
   });
 
   test('フォローには、フォローしている人の返信を入れない。すべてのイベントには入る', async ({ page, context }) => {

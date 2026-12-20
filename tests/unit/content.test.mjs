@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasImage, isImageUrl, segmentsOf } from '../../app/content.js';
+import { hasImage, isImageUrl, noteIdsOf, previewOf, segmentsOf } from '../../app/content.js';
 import { npubFromHex, noteFromHex } from '../../app/bech32.js';
 
 const PUB = 'b'.repeat(64);
@@ -48,4 +48,17 @@ test('写真の URL を見つける', () => {
 test('空や不正な入力でも落ちない', () => {
   assert.deepEqual(segmentsOf(undefined), []);
   assert.deepEqual(segmentsOf(''), []);
+});
+
+test('本文の参照の投稿 id は、本文の順に、一度ずつ取り出す', () => {
+  const OTHER = 'd'.repeat(64);
+  const text = `nostr:${noteFromHex(NOTE)} と nostr:${noteFromHex(OTHER)} と nostr:${noteFromHex(NOTE)}`;
+  assert.deepEqual(noteIdsOf(text), [NOTE, OTHER]);
+  assert.deepEqual(noteIdsOf('参照なし'), []);
+});
+
+test('一覧や引用の頭では、写真の URL と、投稿の参照は文字にしない', () => {
+  assert.equal(previewOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), '見て ね');
+  assert.equal(previewOf('  空白の\n\n続き  '), '空白の 続き');
+  assert.equal(previewOf('あいうえお', 3), 'あいう');
 });
