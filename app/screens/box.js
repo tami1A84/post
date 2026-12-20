@@ -65,7 +65,7 @@ function rowNodeFor(state, row, { box, isInbox }) {
     return reactionRow(state, row, { swipe: { right: readAction(row.unread, () => (row.unread ? markRead([row.readKey]) : markUnread([row.readKey]))), left: null } });
   }
   if (row.type === 'draft') {
-    return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }));
+    return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }));
   }
   if (row.type === 'mute') return muteRow(state, row, (pubkey) => setMuted(pubkey, false));
   return null;

@@ -22,7 +22,6 @@ export function defaultLocal() {
     filter: 'all',
     view: { categories: true, avatars: true },
     drafts: [],
-    flags: { firstPostConfirmed: false },
   };
 }
 
@@ -155,7 +154,6 @@ export function toRecord(s) {
       filter: s.local.filter,
       view: s.local.view,
       drafts: s.local.drafts,
-      flags: s.local.flags,
     },
   };
 }
@@ -210,7 +208,6 @@ export function sanitizeLocal(raw) {
     filter: ['all', 'follow', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
     view: { categories: raw.view?.categories !== false, avatars: raw.view?.avatars !== false },
     drafts,
-    flags: { firstPostConfirmed: raw.flags?.firstPostConfirmed === true },
   };
 }
 

@@ -16,7 +16,6 @@ import { lockScroll, unlockScroll } from '../scroll-lock.js';
 import {
   changeList,
   closeCompose,
-  confirmFirstPost,
   copyText,
   deleteNote,
   discardDraft,
@@ -322,14 +321,6 @@ function uiBody(s, sheet) {
           ),
         ],
       };
-    case 'confirm-first-post':
-      return {
-        title: '投稿の前に',
-        nodes: [
-          text('投稿は公開されます。誰でも読むことができ、あとから完全に消すことはできません。'),
-          actionsOf(el('button', { class: 'button button--primary', type: 'button', text: '投稿する', onclick: () => confirmFirstPost(sheet.draft) }), cancel()),
-        ],
-      };
     case 'confirm-list':
       return confirmListBody(sheet);
     case 'draft-choice':
@@ -473,7 +464,7 @@ function draftChoiceBody(draft) {
           type: 'button',
           text: '下書きを保存',
           onclick: () => {
-            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }, '下書きに保存しました');
+            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, '下書きに保存しました');
             closeCompose();
             dismissSheet();
           },

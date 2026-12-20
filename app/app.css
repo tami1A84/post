@@ -1297,9 +1297,13 @@ dialog.sheet--popover .sheet__title {
   background: var(--surface-pressed);
 }
 
-.compose {
-  bottom: var(--kbd, 0);
-  height: calc(100dvh - 2.75rem);
+/* キーボードが出ると、見えている場所（visualViewport）がずれたり縮んだりする。シートは、その見えている場所に合わせる（compose.js の place が --view-top と --view-height を入れる）。
+   上端は見えている場所の上端から 2.75rem 下、高さは見えている場所の高さから同じだけ引く。見出しと × は見えたまま、下端（写真を添える）がキーボードの上に来る。
+   dialog.sheet の inset に負けないよう、セレクタは dialog.sheet.compose */
+dialog.sheet.compose {
+  top: calc(var(--view-top) + 2.75rem);
+  bottom: auto;
+  height: calc(var(--view-height) - 2.75rem);
   max-height: none;
 }
 
@@ -1370,7 +1374,7 @@ dialog.sheet--popover .sheet__title {
   height: var(--dock-button);
 }
 
-/* ── 選んだ写真の一行（本文の下）。見本・説明・送る・取り消し。送るまで出す ── */
+/* ── 選んだ写真の欄（本文の下）。送るまでは見本・送る・取り消し。送り終わったら画像と取り消し（URL の文字は出さない） ── */
 
 .compose__attach {
   display: flex;
@@ -1382,11 +1386,12 @@ dialog.sheet--popover .sheet__title {
   background: var(--surface-quote);
 }
 
+/* 見本は、読む画面の写真と同じ角丸（--radius-surface）の四角。小さいと円になり、人の丸い絵と紛れるため、大きさを上げる */
 .compose__thumb {
   flex: none;
-  width: var(--dock-button);
-  height: var(--dock-button);
-  border-radius: var(--radius-control);
+  width: calc(var(--dock-button) * 1.5);
+  height: calc(var(--dock-button) * 1.5);
+  border-radius: var(--radius-surface);
   object-fit: cover;
 }
 
@@ -1408,6 +1413,19 @@ dialog.sheet--popover .sheet__title {
   display: flex;
   flex-wrap: wrap;
   gap: var(--gap-xs);
+}
+
+/* 送り終わった写真は、欄の幅いっぱいの画像で出す（送るは隠し、取り消しだけ残す） */
+.compose__attach--ready {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.compose__attach--ready .compose__thumb {
+  width: 100%;
+  height: auto;
+  max-height: 28vh;
+  object-fit: contain;
 }
 
 .send {

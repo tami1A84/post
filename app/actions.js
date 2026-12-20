@@ -24,7 +24,7 @@ import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
 import { keysToRead, placedBoxes, reactionsTo, symbolOf, unreadCount } from './model.js';
-import { uploadImage } from './upload.js';
+import { uploadImage, withPhoto } from './upload.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
@@ -272,6 +272,7 @@ export function keepDraft(draft, message) {
     replyTo: draft.replyTo ?? null,
     quote: draft.quote ?? null,
     mentions: draft.mentions ?? [],
+    photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く）
     updated: now(),
   };
   const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);
@@ -284,30 +285,28 @@ export function discardDraft(id) {
   setLocal({ drafts: s.local.drafts.filter((draft) => draft.id !== id) });
 }
 
-// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき
-export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null } = {}) {
-  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, token: newId() } } });
+// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真
+export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null, photoUrl = null } = {}) {
+  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, photoUrl, token: newId() } } });
 }
 
 export function closeCompose() {
   update({ ui: { ...getState().ui, compose: null } });
 }
 
-// 送る。初めての投稿だけ、公開の確認を挟む。オフラインのときは下書きに残し、勝手に送らない
-export function sendPost(draft, { confirmed = false } = {}) {
+// 送る。公開の確認は出さない（オーナーの決定、2026-12-20）。オフラインのときは下書きに残し、勝手に送らない
+export function sendPost(draft) {
   const s = getState();
   const me = s.me?.pubkey;
   if (!me) return;
-  if (!confirmed && !s.local.flags.firstPostConfirmed) {
-    update({ ui: { ...s.ui, sheet: { kind: 'confirm-first-post', draft } } });
-    return;
-  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     closeCompose();
     keepDraft({ ...draft, id: draft.draftId }, 'オフラインのため、下書きに残しました。つながったら、下書きから送れます。');
     return;
   }
-  const template = buildNoteTemplate({ text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, now: now() });
+  // 送り終わった写真があれば、その URL を本文の末尾に一行で付ける（欄には URL の文字を出さないので、送るときに付ける）
+  const text = draft.photoUrl ? withPhoto(draft.text ?? '', draft.photoUrl) : draft.text;
+  const template = buildNoteTemplate({ text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, now: now() });
   if (!template) {
     notice(WRITE_TEXT.empty);
     return;
@@ -325,23 +324,16 @@ export function sendPost(draft, { confirmed = false } = {}) {
     current.pending.delete(tempId);
     if (result.ok) {
       current.notes.set(result.event.id, result.event);
-      // 下書きから送ったときは、その下書きを消す。初めての投稿なら、確認の印を付ける
+      // 下書きから送ったときは、その下書きを消す
       const drafts = draft.draftId ? current.local.drafts.filter((item) => item.id !== draft.draftId) : current.local.drafts;
-      const flags = current.local.flags.firstPostConfirmed ? current.local.flags : { ...current.local.flags, firstPostConfirmed: true };
-      update({ local: { ...current.local, drafts, flags } });
+      update({ local: { ...current.local, drafts } });
       saveSoon();
       touch();
       return;
     }
-    keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }, `${reasonText(result)}。下書きに残してあります。`);
+    keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, `${reasonText(result)}。下書きに残してあります。`);
     touch();
   });
-}
-
-// 最初の公開の確認を済ませたあと、送る
-export function confirmFirstPost(draft) {
-  update({ ui: { ...getState().ui, sheet: null } });
-  sendPost(draft, { confirmed: true });
 }
 
 // 返信の先（NIP-10 のタグを作るのに使う最小限の形）
