@@ -109,6 +109,12 @@ export async function leaveAccount() {
 
 // ---- 読み ---------------------------------------------------------------------
 
+// ブックマークした投稿の相手（端末にある投稿から）。読むたびに、その人の名前と写真を読み直す
+function bookmarkedAuthorsOf(state) {
+  const saved = new Set(tagValues(state.bookmarksEvent ?? { tags: [] }, 'e'));
+  return [...state.notes.values()].filter((event) => saved.has(event.id)).map((event) => event.pubkey);
+}
+
 // 同期：ご自身の情報、あなた宛て、フォローしている人の投稿を読む。二重には走らせない
 export function refresh() {
   const s = getState();
@@ -119,7 +125,7 @@ export function refresh() {
   syncing = (async () => {
     try {
       const knownIds = new Set(getState().notes.keys());
-      const patch = await syncAccount(pubkey, { knownIds, now });
+      const patch = await syncAccount(pubkey, { knownIds, bookmarkedAuthors: bookmarkedAuthorsOf(getState()), now });
       if (getState().me?.pubkey !== pubkey) return;
       if (patch.reached === 0) {
         update({ sync: { status: 'error', at: getState().sync.at } });

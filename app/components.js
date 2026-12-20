@@ -6,15 +6,30 @@ import { goBack } from './history.js';
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // 写真がないとき（または読み込みに失敗したとき）は、灰色の円と名前の頭文字（foundation.identity）
+// 読み込みに失敗したら、円のまま、少し後にもう一度読む。読めたら写真に替える（行を描き直すのを待たない）。回数には上限がある
 // transition は、読む画面への動き（view-transition-name）。同じ画面に同じ名前を二つ置かない
-export function avatar({ picture, name, size = 'row', transition = '' }) {
+const RETRY_DELAYS_MS = [5_000, 30_000, 120_000, 300_000];
+
+export function avatar({ picture, name, size = 'row', transition = '' }, attempt = 0) {
   const fallback = el('span', { class: `avatar avatar--${size} avatar--fallback`, 'aria-hidden': 'true', text: initialOf(name) });
   if (transition && !reduceMotion()) fallback.style.viewTransitionName = transition;
   const src = httpsUrl(picture);
   if (!src) return fallback;
   const img = el('img', { class: `avatar avatar--${size}`, src, alt: '', loading: 'lazy', decoding: 'async' });
   img.referrerPolicy = 'no-referrer';
-  img.addEventListener('error', () => img.replaceWith(fallback), { once: true });
+  img.addEventListener(
+    'error',
+    () => {
+      img.replaceWith(fallback);
+      const delay = RETRY_DELAYS_MS[attempt];
+      if (delay === undefined) return;
+      setTimeout(() => {
+        // 行がもう画面にないとき（描き直されたあと）は、読まない。描き直した行が、自分の写真を読む
+        if (fallback.isConnected) fallback.replaceWith(avatar({ picture, name, size, transition }, attempt + 1));
+      }, delay);
+    },
+    { once: true },
+  );
   if (transition && !reduceMotion()) img.style.viewTransitionName = transition;
   return img;
 }
