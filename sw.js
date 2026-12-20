@@ -34,6 +34,7 @@ const SHELL = [
   'app/signin.js',
   'app/store.js',
   'app/sync.js',
+  'app/upload.js',
   'app/write.js',
   'app/screens/box.js',
   'app/screens/compose.js',
