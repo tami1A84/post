@@ -473,7 +473,7 @@ function draftChoiceBody(draft) {
           type: 'button',
           text: '下書きを保存',
           onclick: () => {
-            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }, '下書きに保存しました');
+            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, '下書きに保存しました');
             closeCompose();
             dismissSheet();
           },

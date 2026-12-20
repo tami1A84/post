@@ -24,7 +24,7 @@ import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
 import { keysToRead, placedBoxes, reactionsTo, symbolOf, unreadCount } from './model.js';
-import { uploadImage } from './upload.js';
+import { uploadImage, withPhoto } from './upload.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
@@ -272,6 +272,7 @@ export function keepDraft(draft, message) {
     replyTo: draft.replyTo ?? null,
     quote: draft.quote ?? null,
     mentions: draft.mentions ?? [],
+    photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く）
     updated: now(),
   };
   const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);
@@ -284,9 +285,9 @@ export function discardDraft(id) {
   setLocal({ drafts: s.local.drafts.filter((draft) => draft.id !== id) });
 }
 
-// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき
-export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null } = {}) {
-  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, token: newId() } } });
+// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真
+export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null, photoUrl = null } = {}) {
+  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, photoUrl, token: newId() } } });
 }
 
 export function closeCompose() {
@@ -307,7 +308,9 @@ export function sendPost(draft, { confirmed = false } = {}) {
     keepDraft({ ...draft, id: draft.draftId }, 'オフラインのため、下書きに残しました。つながったら、下書きから送れます。');
     return;
   }
-  const template = buildNoteTemplate({ text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, now: now() });
+  // 送り終わった写真があれば、その URL を本文の末尾に一行で付ける（欄には URL の文字を出さないので、送るときに付ける）
+  const text = draft.photoUrl ? withPhoto(draft.text ?? '', draft.photoUrl) : draft.text;
+  const template = buildNoteTemplate({ text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, now: now() });
   if (!template) {
     notice(WRITE_TEXT.empty);
     return;
@@ -333,7 +336,7 @@ export function sendPost(draft, { confirmed = false } = {}) {
       touch();
       return;
     }
-    keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions }, `${reasonText(result)}。下書きに残してあります。`);
+    keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, `${reasonText(result)}。下書きに残してあります。`);
     touch();
   });
 }

@@ -254,7 +254,7 @@ export function draftRow(state, row, onOpen) {
       'span',
       { class: 'row__text' },
       el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: title }), el('time', { class: 'row__time', text: timeLabel(row.at) }), el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron'))),
-      el('span', { class: 'row__body', text: headOf(draft.text) || '（本文なし）' }),
+      el('span', { class: 'row__body', text: headOf(draft.text) || (draft.photoUrl ? '（写真のみ）' : '（本文なし）') }),
     ),
   );
 }
