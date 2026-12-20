@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { syncAccount } from '../../app/sync.js';
-import { ALICE, BOB, signed } from './helpers.mjs';
+import { queryRelays } from '../../app/relay.js';
+import { ALICE, BOB, replyingRelay, signed } from './helpers.mjs';
 
 const TIME = 1_700_000_000;
 
@@ -54,4 +55,19 @@ test('頼んでいない投稿は、リレーが返しても使わない', async
   const result = await syncAccount(ALICE.pubkey, { query, relays, relayLists, now: () => TIME + 200 });
   assert.ok(result.notes.some((event) => event.id === target.id), '頼んだ投稿は入る');
   assert.ok(!result.notes.some((event) => event.id === stray.id), '頼んでいない投稿は入らない');
+});
+
+test('投稿が上限いっぱいあっても、フォローしている人の名前と写真（kind:0）は読める', async () => {
+  const follow = signed(ALICE, { kind: 3, tags: [['p', BOB.pubkey]], created_at: TIME });
+  const profile = signed(BOB, { kind: 0, content: JSON.stringify({ name: 'ボブ', picture: 'https://pics.example/bob.png' }), created_at: TIME });
+  const notes = Array.from({ length: 500 }, (_, i) => signed(BOB, { content: `投稿${i}`, created_at: TIME + i }));
+  // ご自身の読みには、フォローの一覧だけを返す。フォローしている人の読みには、投稿（500件）を返してから kind:0 を返す（新しい投稿から順に返すリレーでは、古い kind:0 は後になる）
+  const query = (urls, filters) => {
+    const forBob = filters.some((filter) => filter.authors?.includes(BOB.pubkey));
+    return queryRelays(urls, filters, { WebSocketImpl: replyingRelay(forBob ? [...notes, profile] : [follow]) });
+  };
+  const lists = new Map([[BOB.pubkey, { read: [], write: ['wss://bob.example'] }]]);
+  const result = await syncAccount(ALICE.pubkey, { query, relays, relayLists: async () => lists, now: () => TIME + 1000 });
+  assert.ok(result.profiles.some((event) => event.id === profile.id), 'フォローの人の kind:0 は、投稿が多くても入る');
+  assert.equal(result.notes.filter((event) => event.pubkey === BOB.pubkey).length, 500, '投稿は上限の500件まで入る');
 });

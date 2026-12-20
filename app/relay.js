@@ -33,13 +33,10 @@ export function matchesFilter(filter, event) {
   return true;
 }
 
-// どれかの条件に合えば通す
-export function matchesAny(filters, event) {
-  return filters.some((filter) => matchesFilter(filter, event));
-}
-
 // 複数のリレーに同じ REQ を送り、EOSE・切断・時間切れまでに届いた、確かめ済みのイベントを集める。
 // 戻り値は { events, reached }。reached は EOSE を返したリレーの数（0 なら、どこにも届かなかった）。
+// maxEvents は条件（filter）ひとつごとの上限。条件で一つの上限を分け合うと、投稿で上限を使い切ったあとに届く
+// 同じ読みの kind:0（名前と写真）が捨てられ、いつまでも出なくなるため（条件が違えば、別に数える）。
 export function queryRelays(
   relays,
   filters,
@@ -52,6 +49,7 @@ export function queryRelays(
   return new Promise((resolve) => {
     const subId = `read-${Math.random().toString(36).slice(2, 10)}`;
     const events = new Map();
+    const counts = filters.map(() => 0); // 条件ごとに数えた件数（上限まで）
     const sockets = [];
     let reached = 0;
     let waiting = urls.length;
@@ -113,9 +111,16 @@ export function queryRelays(
         if (data[0] === 'EOSE') {
           reached += 1;
           doneHere();
-        } else if (data[0] === 'EVENT' && events.size < maxEvents) {
+        } else if (data[0] === 'EVENT' && counts.some((count) => count < maxEvents)) {
           const event = data[2];
-          if (isValidEvent(event) && matchesAny(filters, event)) events.set(event.id, event);
+          // 同じイベントは一度だけ数える
+          if (isValidEvent(event) && !events.has(event.id)) {
+            const index = filters.findIndex((filter, i) => counts[i] < maxEvents && matchesFilter(filter, event));
+            if (index >= 0) {
+              counts[index] += 1;
+              events.set(event.id, event);
+            }
+          }
         }
       };
       socket.onerror = doneHere;
