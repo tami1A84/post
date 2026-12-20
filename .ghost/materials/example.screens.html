@@ -13,7 +13,6 @@
   body { margin: 0; background: #d9d9de; display: flex; gap: 32px; padding: 32px; align-items: flex-start; flex-wrap: wrap; }
   .phone { position: relative; width: 393px; height: 852px; overflow: hidden; border-radius: 48px; box-shadow: 0 0 0 10px #111, 0 30px 60px rgba(0,0,0,.25); color: var(--label); }
   .screen--plain { background: var(--bg-plain); }
-  .screen--grouped { background: var(--bg-grouped); }
   .icon { width: var(--icon); height: var(--icon); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
   .nav { position: absolute; inset: 0 0 auto 0; padding: calc(54px + var(--gap-sm)) var(--inset-page) var(--gap-sm); display: flex; align-items: center; gap: var(--gap-sm); z-index: 2; }
@@ -27,7 +26,7 @@
   .status { font: var(--text-label); color: var(--label-secondary); margin: var(--gap-xs) 0 var(--gap-lg); }
 
   /* 受信ボックス */
-  .group { background: var(--surface); border-radius: var(--radius-surface); padding: 0 var(--gap-lg); margin-bottom: var(--gap-xl); }
+  .group { background: var(--surface); border-radius: var(--radius-surface); padding: 0 var(--gap-lg); margin-bottom: var(--gap-xl); box-shadow: inset 0 0 0 0.5px var(--separator); }
   .cell { display: flex; align-items: center; gap: 0; min-height: var(--row-mailbox); font: var(--text-body); }
   .cell > .icon { margin-right: var(--gap-md); }
   .cell__title { flex: 1; align-self: stretch; display: flex; align-items: center; }
@@ -121,7 +120,7 @@
 </svg>
 
 <!-- 1. 受信ボックス -->
-<section class="phone screen--grouped" aria-label="受信ボックス">
+<section class="phone screen--plain" aria-label="受信ボックス">
   <header class="nav"><span class="nav__spacer"></span><button class="glass glass--capsule">編集</button></header>
   <div class="page">
     <h1 class="large-title">受信ボックス</h1>

@@ -34,7 +34,7 @@ function logoutRow() {
 }
 
 export function keysView(state) {
-  const node = el('section', { class: 'screen screen--grouped', 'aria-label': '鍵とセキュリティ' });
+  const node = el('section', { class: 'screen screen--plain', 'aria-label': '鍵とセキュリティ' });
 
   const build = (s) => {
     const pubkey = s.me?.pubkey ?? '';
