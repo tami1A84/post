@@ -26,6 +26,7 @@ materials:
 - `prefers-reduced-transparency` と `prefers-contrast: more` が有効なときは、
   トークンの側で不透明な `--glass-fallback` に切り替わる。コンポーネントの側で上書きしない。
 - ガラスの上の文字とアイコンは `--label`。
+- シートとポップオーバー（`<dialog>`）は、開いたときに自分でフォーカスを受けても、枠の線（フォーカスの線）を出さない（`dialog.sheet:focus { outline: none }`。オーナーの指示、2026-12-20）。中の操作要素のフォーカスの線は残す。
 
 ## Never
 

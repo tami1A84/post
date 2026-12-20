@@ -65,6 +65,17 @@ function buildView(route, state) {
   }
 }
 
+// ステータスバーの帯（theme-color）は、いま開いている画面の地と同じ色にする。受信ボックスなど --bg-grouped の画面は、その色（platform.safari）。
+// ライトとダークが変わったときも、書き直す
+const schemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function syncThemeColor(node) {
+  const token = node?.classList.contains('screen--grouped') ? '--bg-grouped' : '--bg-plain';
+  const color = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  const scheme = schemeQuery.matches ? 'dark' : 'light';
+  document.querySelector(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`)?.setAttribute('content', color);
+}
+schemeQuery.addEventListener('change', () => syncThemeColor(mounted?.view.node));
+
 function mount(route, direction) {
   const key = keyOf(route);
   if (mounted) {
@@ -74,6 +85,7 @@ function mount(route, direction) {
   const view = buildView(route, getState());
   app.replaceChildren(view.node);
   mounted = { key, view };
+  syncThemeColor(view.node);
   const remembered = direction === 'back' ? scrollMemory.get(key) : undefined;
   window.scrollTo(0, remembered ?? 0);
 }
