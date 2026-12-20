@@ -18,7 +18,6 @@ const composeDialog = (page) => page.getByRole('dialog', { name: '新規ポス�
 const sendButton = (dialog) => dialog.getByRole('button', { name: '送信', exact: true });
 const bodyField = (dialog) => dialog.getByRole('textbox', { name: '本文', exact: true });
 const photoOf = (dialog) => dialog.getByRole('img', { name: '選んだ写真', exact: true });
-const confirmFirstPost = (page) => page.getByRole('dialog', { name: '投稿の前に' }).getByRole('button', { name: '投稿する', exact: true });
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // 受け付けの応答（202 で、処理が済む場所を返す）と、処理中・済んだ応答
@@ -167,9 +166,8 @@ test.describe('写真', () => {
     expect(event.tags.find((tag) => tag[0] === 'payload')[1]).toBe(sha256(bytes));
     expect(share.polls).toBe(2); // 処理が済むまで待ってから、URL を使った
 
-    // 公開：本文の末尾に写真の URL が一行で付く（初めての投稿の確認を通す）
+    // 公開：本文の末尾に写真の URL が一行で付く
     await sendButton(dialog).click();
-    await confirmFirstPost(page).click();
     await expect.poll(() => published(relay, 1).length).toBe(1);
     expect(published(relay, 1)[0].content).toBe(`今日の写真\n${FINAL}`);
     expect(errors).toEqual([]);
@@ -242,7 +240,6 @@ test.describe('写真', () => {
     await expect(photoOf(dialog)).toHaveAttribute('src', FINAL, { timeout: 15_000 });
     await expect(bodyField(dialog)).toHaveValue('送る途中');
     await sendButton(dialog).click();
-    await confirmFirstPost(page).click();
     await expect.poll(() => published(relay, 1).length).toBe(1);
     expect(published(relay, 1)[0].content).toBe(`送る途中\n${FINAL}`);
   });
@@ -261,7 +258,6 @@ test.describe('写真', () => {
     await expect(sendButton(dialog)).toBeEnabled();
 
     await sendButton(dialog).click();
-    await confirmFirstPost(page).click();
     await expect.poll(() => published(relay, 1).length).toBe(1);
     expect(published(relay, 1)[0].content).toBe(FINAL);
   });
@@ -293,7 +289,6 @@ test.describe('写真', () => {
     await expect(bodyField(reopened)).toHaveValue('下書きの写真');
 
     await sendButton(reopened).click();
-    await confirmFirstPost(page).click();
     await expect.poll(() => published(relay, 1).length).toBe(1);
     expect(published(relay, 1)[0].content).toBe(`下書きの写真\n${FINAL}`);
   });

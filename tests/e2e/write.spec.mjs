@@ -1,4 +1,4 @@
-// 書き込み：リアクションと取り消し、返信、新規ポスト（初めての確認）、ミュート、ブックマーク（最後の一件の確認）、オフラインの下書き。
+// 書き込み：リアクションと取り消し、返信、新規ポスト、ミュート、ブックマーク（最後の一件の確認）、オフラインの下書き。
 // 送られた EVENT は、リレーの published で見る（署名は relay-mock が確かめる。受け付けられたものだけ OK になる）。
 import { expect, test } from '@playwright/test';
 import { BOB, ME, enterInbox } from '../support/app-helpers.mjs';
@@ -9,7 +9,6 @@ const followsNote = (page) => page.getByRole('link', { name: /フォローの投
 const composeDialog = (page, name = '新規ポスト') => page.getByRole('dialog', { name, exact: true });
 const sendButton = (dialog) => dialog.getByRole('button', { name: '送信', exact: true });
 const bodyField = (dialog) => dialog.getByRole('textbox', { name: '本文', exact: true });
-const confirmFirstPost = (page) => page.getByRole('dialog', { name: '投稿の前に' }).getByRole('button', { name: '投稿する', exact: true });
 
 test.describe('書き込み', () => {
   test('ハートで署名つきのリアクション（kind 7）が送られ、もう一度押すと取り消し（kind 5）が送られる', async ({ page, context }) => {
@@ -41,8 +40,6 @@ test.describe('書き込み', () => {
     await expect(reply.getByText('返信先：ボブ')).toBeVisible();
     await bodyField(reply).fill('ありがとう');
     await sendButton(reply).click();
-    // 初めての投稿は、公開の確認を挟む
-    await confirmFirstPost(page).click();
 
     await expect.poll(() => published(relay, 1).length).toBe(1);
     const [note] = published(relay, 1);
@@ -52,13 +49,11 @@ test.describe('書き込み', () => {
     await expect(page.getByRole('dialog', { name: '返信', exact: true })).toHaveCount(0);
   });
 
-  test('新規ポストは、初めての一度だけ公開の確認を出す。二つ目からは確認なしで送られる', async ({ page, context }) => {
+  test('新規ポストは、初めての投稿も公開の確認なしで送られる。二つ目も同じ', async ({ page, context }) => {
     const { relay } = await enterInbox(page, context);
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     await bodyField(composeDialog(page)).fill('はじめての投稿');
     await sendButton(composeDialog(page)).click();
-    await expect(page.getByRole('dialog', { name: '投稿の前に' })).toBeVisible();
-    await confirmFirstPost(page).click();
     await expect.poll(() => published(relay, 1).length).toBe(1);
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
@@ -105,11 +100,9 @@ test.describe('書き込み', () => {
 
   test('オフラインでは送らず下書きに残す。つながったら、下書きから送れる', async ({ page, context }) => {
     const { relay } = await enterInbox(page, context);
-    // 初めての投稿の確認は、先に済ませておく
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     await bodyField(composeDialog(page)).fill('最初の投稿');
     await sendButton(composeDialog(page)).click();
-    await confirmFirstPost(page).click();
     await expect.poll(() => published(relay, 1).length).toBe(1);
 
     await context.setOffline(true);

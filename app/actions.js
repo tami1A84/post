@@ -294,15 +294,11 @@ export function closeCompose() {
   update({ ui: { ...getState().ui, compose: null } });
 }
 
-// 送る。初めての投稿だけ、公開の確認を挟む。オフラインのときは下書きに残し、勝手に送らない
-export function sendPost(draft, { confirmed = false } = {}) {
+// 送る。公開の確認は出さない（オーナーの決定、2026-12-20）。オフラインのときは下書きに残し、勝手に送らない
+export function sendPost(draft) {
   const s = getState();
   const me = s.me?.pubkey;
   if (!me) return;
-  if (!confirmed && !s.local.flags.firstPostConfirmed) {
-    update({ ui: { ...s.ui, sheet: { kind: 'confirm-first-post', draft } } });
-    return;
-  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     closeCompose();
     keepDraft({ ...draft, id: draft.draftId }, 'オフラインのため、下書きに残しました。つながったら、下書きから送れます。');
@@ -328,10 +324,9 @@ export function sendPost(draft, { confirmed = false } = {}) {
     current.pending.delete(tempId);
     if (result.ok) {
       current.notes.set(result.event.id, result.event);
-      // 下書きから送ったときは、その下書きを消す。初めての投稿なら、確認の印を付ける
+      // 下書きから送ったときは、その下書きを消す
       const drafts = draft.draftId ? current.local.drafts.filter((item) => item.id !== draft.draftId) : current.local.drafts;
-      const flags = current.local.flags.firstPostConfirmed ? current.local.flags : { ...current.local.flags, firstPostConfirmed: true };
-      update({ local: { ...current.local, drafts, flags } });
+      update({ local: { ...current.local, drafts } });
       saveSoon();
       touch();
       return;
@@ -339,12 +334,6 @@ export function sendPost(draft, { confirmed = false } = {}) {
     keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, `${reasonText(result)}。下書きに残してあります。`);
     touch();
   });
-}
-
-// 最初の公開の確認を済ませたあと、送る
-export function confirmFirstPost(draft) {
-  update({ ui: { ...getState().ui, sheet: null } });
-  sendPost(draft, { confirmed: true });
 }
 
 // 返信の先（NIP-10 のタグを作るのに使う最小限の形）
