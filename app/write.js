@@ -45,8 +45,28 @@ function resolveMentions(text, mentions) {
   return { content, pubkeys };
 }
 
+// 本文の :名前: のうち、一覧（emojis。ご自身のカスタム絵文字）にあって https の画像があるものを、emoji タグ（NIP-30）にする。同じ名前は一つ。
+// 一覧にない :名前: は、文字のまま（タグを付けない）
+const SHORTCODE_IN_TEXT = /:([A-Za-z0-9_]{1,64}):/g;
+function emojiTagsOf(content, emojis) {
+  const known = new Map();
+  for (const emoji of emojis ?? []) {
+    const url = httpsUrl(emoji?.url);
+    if (SHORTCODE_NAME.test(String(emoji?.shortcode ?? '')) && url) known.set(emoji.shortcode, url);
+  }
+  const tags = [];
+  const seen = new Set();
+  for (const match of String(content).matchAll(SHORTCODE_IN_TEXT)) {
+    const name = match[1];
+    if (seen.has(name) || !known.has(name)) continue;
+    seen.add(name);
+    tags.push(['emoji', name, known.get(name)]);
+  }
+  return tags;
+}
+
 // 投稿（kind:1）の下書き。返信なら NIP-10 のタグ、引用なら q タグ。本文が空なら null
-export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions = [], now }) {
+export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions = [], emojis = [], now }) {
   const raw = String(text ?? '');
   if (raw.trim() === '') return null;
   const { content, pubkeys } = resolveMentions(raw, mentions);
@@ -54,6 +74,7 @@ export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions
   if (replyTo) tags.push(...replyTagsFor(replyTo));
   if (quote && isHex64(quote.id)) tags.push(['q', quote.id]);
   for (const pubkey of pubkeys) tags.push(['p', pubkey]);
+  tags.push(...emojiTagsOf(content, emojis));
   return { kind: KIND.note, created_at: now, tags: dedupe(tags), content };
 }
 
