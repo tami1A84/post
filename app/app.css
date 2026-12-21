@@ -1329,6 +1329,13 @@ dialog.sheet.compose {
   overscroll-behavior: contain;
 }
 
+/* 本文の下に空きを置く。打っている行を下へ出すとき、見出しや「返信先」の行を、切れて残さず全部隠せるように（compose.js の revealInput） */
+.compose .page::after {
+  content: '';
+  display: block;
+  height: 16rem;
+}
+
 .compose .large-title {
   margin-top: var(--gap-sm);
 }
@@ -1363,6 +1370,16 @@ dialog.sheet.compose {
   resize: none;
   outline: none;
   overflow: hidden;
+}
+
+/* 中身の高さを測る写し（compose.js の contentHeight）。欄と同じ幅と字で、高さは 0。見えず、触れない */
+.compose__body.compose__mirror {
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .compose__dock {

@@ -60,6 +60,22 @@ async function expectTypingAreaShown(page, field, { offsetTop, height }, { atEnd
   expect(hit).toContain('compose__body');
 }
 
+// 本文より上の見出し・「返信先」・引用は、見えている場所の中で切れて残らない（全部見えるか、全部隠れている）
+async function expectHeadersNotCut(field) {
+  const cut = await field.evaluate((area) => {
+    const page = area.closest('.compose__page');
+    const pane = page.getBoundingClientRect();
+    return [...page.children]
+      .filter((child) => child.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .map((child) => {
+        const box = child.getBoundingClientRect();
+        return { text: child.textContent.slice(0, 8), shown: Math.round(Math.min(box.bottom, pane.bottom) - Math.max(box.top, pane.top)), height: Math.round(box.height) };
+      })
+      .filter(({ shown, height }) => shown > 1 && shown < height - 1);
+  });
+  expect(cut).toEqual([]);
+}
+
 test.describe('書き込み', () => {
   test('ハートで署名つきのリアクション（kind 7）が送られ、もう一度押すと取り消し（kind 5）が送られる', async ({ page, context }) => {
     const errors = trackErrors(page);
@@ -291,5 +307,50 @@ test.describe('書き込み', () => {
     await expect.poll(() => published(relay, 1).length).toBe(2);
     expect(published(relay, 1)[1].content).toBe('電波のない所から、送りました');
     await expect(page.locator('button.row--draft')).toHaveCount(0);
+  });
+
+  test('返信：キーボードが出ると、「返信」の見出しと「返信先」の行は切れて残らず、打つ欄は 3 行ぶん見える', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await followsNote(page).click();
+    await expect(page.locator('.reader__body')).toBeVisible();
+    for (const height of [340, 360, 430]) {
+      const area = { offsetTop: 0, height };
+      await showVisibleArea(page, area);
+      await page.getByRole('button', { name: '返信', exact: true }).click();
+      const reply = page.getByRole('dialog', { name: '返信', exact: true });
+      await expect.poll(() => reply.evaluate((el) => el.getAnimations().length)).toBe(0);
+      await expectTypingAreaShown(page, bodyField(reply), area);
+      await expectHeadersNotCut(bodyField(reply));
+
+      await bodyField(reply).fill(Array.from({ length: 8 }, (_, index) => `行 ${index + 1}`).join('\n'));
+      await expectTypingAreaShown(page, bodyField(reply), area, { atEnd: true });
+      await expectHeadersNotCut(bodyField(reply));
+
+      await bodyField(reply).fill('');
+      await reply.getByRole('button', { name: '閉じる', exact: true }).click();
+      await expect(reply).toHaveCount(0);
+    }
+  });
+
+  test('新規ポスト：キーボードが出ると、見出しは切れて残らない（見えるか、全部隠れる）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    for (const height of [300, 430]) {
+      const area = { offsetTop: 0, height };
+      await showVisibleArea(page, area);
+      await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+      const compose = composeDialog(page);
+      await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+      await expectHeadersNotCut(bodyField(compose));
+
+      await bodyField(compose).fill(Array.from({ length: 8 }, (_, index) => `行 ${index + 1}`).join('\n'));
+      await expectTypingAreaShown(page, bodyField(compose), area, { atEnd: true });
+      await expectHeadersNotCut(bodyField(compose));
+
+      await bodyField(compose).fill('');
+      await compose.getByRole('button', { name: '閉じる', exact: true }).click();
+      await expect(compose).toHaveCount(0);
+    }
   });
 });

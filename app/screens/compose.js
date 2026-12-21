@@ -54,34 +54,46 @@ function refreshSend() {
   view.send.disabled = view.photo ? !view.photo.url : view.textarea.value.trim() === '';
 }
 
+// 欄の高さを、中身に合わせる。欄そのものは縮めない（フォーカスのある欄を縮めると、ブラウザが打っている所へ画面をずらすため）
 function grow() {
-  const area = view.textarea;
-  area.style.height = 'auto';
-  area.style.height = `${area.scrollHeight}px`;
+  view.textarea.style.height = `${contentHeight(view.textarea, view.mirror)}px`;
+}
+
+// 中身の高さ。欄と同じ幅と字の写し（見えず、触れない、高さ 0）で測る
+function contentHeight(area, mirror) {
+  mirror.value = area.value;
+  return mirror.scrollHeight;
 }
 
 // 打っている行の下端（画面の上の座標）。中身が rows（3 行）より長ければ中身の下端、短ければ 3 行分の下端。
-// 入力欄の最低の高さ（min-height）は外して、中身の高さを測る
-function typingLineBottom(area) {
-  const { height, minHeight } = area.style;
-  area.style.minHeight = '0px';
-  area.style.height = '0px';
-  const content = area.scrollHeight;
-  area.style.height = height;
-  area.style.minHeight = minHeight;
+// 中身の高さは写し（contentHeight）で測る。フォーカスのある欄の高さは触らない
+function typingLineBottom(area, mirror) {
   const style = getComputedStyle(area);
   const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
-  return area.getBoundingClientRect().top + Math.max(content, line * (Number(area.rows) || 3));
+  return area.getBoundingClientRect().top + Math.max(contentHeight(area, mirror), line * (Number(area.rows) || 3));
 }
 
 // 本文の領域（見出しと「返信先」の行を含む、スクロールする部分）の中に、打っている行が来るようにずらす。
 // キーボードが出ると見えている場所は縮む。返信では「返信先」の行が入力欄の上に入るため、入力欄が下に隠れていた（issue #28）。
-// 下に隠れた分だけ下へずらし、余っている分は上へ戻す。見出しは、3 行の入力欄が見えるのに必要な分しか隠さない
-function revealInput(page, textarea) {
+// 下に隠れた分だけ下へずらし、余っている分は上へ戻す。見出しは、3 行の入力欄が見えるのに必要な分だけ隠す。
+// そのとき、見出しや「返信先」の行が半分だけ残って切れないように、切れる項目は下端まで隠す（「返信」が見切れていた）
+function revealInput(page, textarea, mirror) {
   const pane = page.getBoundingClientRect();
-  const bottom = typingLineBottom(textarea);
-  if (bottom > pane.bottom) page.scrollTop += bottom - pane.bottom;
-  else if (page.scrollTop > 0) page.scrollTop = Math.max(0, page.scrollTop - (pane.bottom - bottom));
+  const now = page.scrollTop;
+  // 打っている行の下端が、見えている場所の下端に来る位置（余っているときは上へ戻す。0 より上へは戻さない）
+  let target = Math.max(0, now + typingLineBottom(textarea, mirror) - pane.bottom);
+  for (const item of itemsAbove(page, textarea)) {
+    const box = item.getBoundingClientRect();
+    const top = box.top - pane.top + now;
+    const bottom = box.bottom - pane.top + now;
+    if (target > top && target < bottom) target = bottom;
+  }
+  page.scrollTop = target;
+}
+
+// 本文より上の項目（見出し・「返信先」・引用）。上から順に並んだまま返す
+function itemsAbove(page, textarea) {
+  return [...page.children].filter((child) => child.compareDocumentPosition(textarea) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
 // 「@」の途中かどうかを見る。途中なら、候補を出す
@@ -277,6 +289,8 @@ function openView(compose, state) {
   const picker = el('input', { type: 'file', accept: ACCEPT, hidden: true, onchange: onPicked });
   const addPhoto = el('button', { class: 'glass glass--circle compose__photo', type: 'button', 'aria-label': '写真を添える', onclick: () => picker.click() }, icon('image'));
   const dock = el('footer', { class: 'compose__dock' }, addPhoto, picker);
+  // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
+  const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
   // 写真の欄。選んだ見本と、送る・取り消す。送り終わったら、画像を出す
   const thumb = el('img', { class: 'compose__thumb', alt: '選んだ写真', referrerpolicy: 'no-referrer' });
   const attachText = el('p', { class: 'compose__attach-text', role: 'status' });
@@ -312,6 +326,7 @@ function openView(compose, state) {
         replyName ? el('p', { class: 'field' }, '返信先：', el('b', { text: replyName })) : null,
         quoteText ? el('p', { class: 'quote quote--compose', text: quoteText }) : null,
         textarea,
+        mirror,
         attach,
         notice,
       ),
@@ -335,7 +350,7 @@ function openView(compose, state) {
   );
   document.body.append(dialog);
   const page = dialog.querySelector('.compose__page');
-  const reveal = () => revealInput(page, textarea);
+  const reveal = () => revealInput(page, textarea, mirror);
 
   // 見えている場所（visualViewport）に、シートを合わせる。キーボードが出ると、見えている場所はずれたり縮んだりする。
   // 上端は、見えている場所の上端から 2.75rem 下。高さは、見えている場所の高さから同じだけ引く（CSS の dialog.sheet.compose）。
@@ -373,6 +388,7 @@ function openView(compose, state) {
     token,
     dialog,
     textarea,
+    mirror,
     send,
     suggest,
     notice,
