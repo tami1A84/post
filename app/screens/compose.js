@@ -337,8 +337,13 @@ function openView(compose, state) {
     place();
     reveal();
   };
+  // 幅が変わったとき（回転など）は、折り返しが変わるので、高さを中身に合わせ直す。合わせないと、下の行が欄の中で隠れる（issue #22）
+  const onViewportResize = () => {
+    grow();
+    onViewportChange();
+  };
   place();
-  viewport?.addEventListener('resize', onViewportChange);
+  viewport?.addEventListener('resize', onViewportResize);
   viewport?.addEventListener('scroll', onViewportChange);
 
   textarea.addEventListener('input', () => {
@@ -364,7 +369,7 @@ function openView(compose, state) {
     attach: { row: attach, thumb, text: attachText, send: attachSend, cancel: attachCancel },
     reveal,
     dispose: () => {
-      viewport?.removeEventListener('resize', onViewportChange);
+      viewport?.removeEventListener('resize', onViewportResize);
       viewport?.removeEventListener('scroll', onViewportChange);
     },
   };
