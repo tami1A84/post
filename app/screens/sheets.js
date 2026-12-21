@@ -304,7 +304,7 @@ function signinBody(s, choice) {
 // ZAP のシート（flow.zap）。金額は空から入れる（プリセットは置かない）。金額の欄の下に説明文は置かない。
 // 範囲の外のときだけ、その一文を出す。送るのは「送る」の一つだけ（送るときは Face ID で確かめる）。
 // 金額の欄は、入力のたびに組み直さない（フォーカスが外れるため）。範囲の一文と「送る」の状態だけを、その場で直す。
-// ウォレットの接続は、鍵とセキュリティの「ZAP のウォレット」で行う（このシートには出さない）。
+// ウォレットの接続は、鍵とセキュリティの「ウォレット」で行う（このシートには出さない）。
 const OUT_OF_RANGE_TEXT = '受け取れる金額の外です。';
 
 // 請求書は長いので、前と後ろだけを出す（コピーは全部をコピーする）
@@ -352,16 +352,15 @@ function zapBody(s, sheet) {
   };
 }
 
-// ZAP のウォレット（鍵とセキュリティの「ZAP のウォレット」から開く）。接続文字列は、貼ってからウォレットに確かめて保存する。
-// つながっていれば、ホストの名前と、この端末から外すだけを出す（秘密は出さない）
+// ウォレット（鍵とセキュリティの「ウォレット」から開く）。接続文字列は、貼ってからウォレットに確かめて保存する。
+// つながっていれば、この端末から外すだけを出す（ホストの名前は、鍵とセキュリティの行に出す。秘密は出さない）
 function walletBody(s) {
   const view = walletViewOf(s);
-  const title = 'ZAP のウォレット';
+  const title = 'ウォレット';
   if (view.connected) {
     return {
       title,
       nodes: [
-        text(`つながっています（${view.host}）`),
         notice(view.notice),
         actionsOf(el('button', { class: 'button button--quiet', type: 'button', text: 'この端末から接続を外す', onclick: () => disconnectWallet() }), cancel()),
       ],

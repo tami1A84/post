@@ -105,7 +105,7 @@ export async function leaveAccount() {
   clearTimeout(persistTimer);
   resetAccount();
   if (pubkey) await forgetCache(pubkey, defaultStore());
-  // ZAP のウォレットの接続情報も、この端末から消す（ログアウトと削除のどちらでも。flow.signin）
+  // ウォレットの接続情報も、この端末から消す（ログアウトと削除のどちらでも。flow.signin）
   if (pubkey) forgetNwcUri(pubkey);
   clearBadge();
 }
@@ -256,7 +256,7 @@ export function noteEmojiUse(shortcode) {
   setLocal({ emojiUse: sanitizeEmojiUse({ ...use, [shortcode]: count + 1 }) });
 }
 
-// ZAP の払いが済んだことを、端末に残す（投稿ごとの、送った sats の合計）。読む画面のリアクションの行に「送った」と出す。
+// ZAP の払いが済んだことを、端末に残す（投稿ごとの、送った sats の合計）。読む画面のリアクションの行に ₿ の数で出す。
 // 払いが済まなかったもの（請求書をコピーしただけ）は残さない。残したものは、ログアウトと削除で消える（forgetCache）
 export function recordZap(noteId, sats) {
   const zaps = getState().local.zaps ?? {};
