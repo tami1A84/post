@@ -1,7 +1,7 @@
 // 画面の骨組み（HTML、CSS、JS、アイコン）だけをキャッシュする。オフラインでも起動できるように（platform.safari）。
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v1';
+const VERSION = 'post-shell-v2';
 
 const SHELL = [
   'index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   'app/main.js',
   'app/actions.js',
   'app/backup.js',
+  'app/base64.js',
   'app/bech32.js',
   'app/cache.js',
   'app/components.js',
@@ -20,9 +21,15 @@ const SHELL = [
   'app/format.js',
   'app/history.js',
   'app/keys.js',
+  'app/local-sign.js',
+  'app/lnurl.js',
   'app/model.js',
+  'app/nip04.js',
   'app/nip05.js',
   'app/nip10.js',
+  'app/nip44.js',
+  'app/nwc.js',
+  'app/nwc-store.js',
   'app/origin.js',
   'app/passkey.js',
   'app/publish.js',
@@ -36,6 +43,8 @@ const SHELL = [
   'app/sync.js',
   'app/upload.js',
   'app/write.js',
+  'app/zap.js',
+  'app/zap-flow.js',
   'app/screens/box.js',
   'app/screens/compose.js',
   'app/screens/keys.js',
