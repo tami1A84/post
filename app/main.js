@@ -3,7 +3,7 @@
 import { getState, subscribe } from './store.js';
 import { parseRoute } from './router.js';
 import { replaceHash, settle, startHistory } from './history.js';
-import { clearNotice, refresh, saveNow, startSession } from './actions.js';
+import { clearNotice, openMention, refresh, saveNow, startSession } from './actions.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeView } from './screens/welcome.js';
 import { mailboxesView } from './screens/mailboxes.js';
@@ -103,6 +103,14 @@ function paint({ animate = false, direction = 'none' } = {}) {
   const to = guard(route);
   if (to) {
     replaceHash(to, 'none');
+    return;
+  }
+  // 連絡先から（#/person/<公開鍵>/compose）：その人の投稿の一覧に置き換え、その人へのメンションを入れた新規ポストを開く。
+  // 置き換えるので、戻ったり読み直したりしても、新規ポストは開き直さない。
+  // 起動の直後（端末の保存を読む前）は名前が分からないので、保存を読み終えるまで待つ（その間は一覧だけを出す）
+  if (route.name === 'person' && route.compose && getState().sync.status !== 'idle') {
+    replaceHash(`#/person/${route.pubkey}`, 'none');
+    openMention(route.pubkey);
     return;
   }
   renderSheets(getState());

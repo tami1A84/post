@@ -4,7 +4,7 @@ import { el, icon } from '../dom.js';
 import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
-import { isBookmarked, markRead, markUnread, openCompose, setFilter, setMuted, toggleBookmark } from '../actions.js';
+import { isBookmarked, markRead, markUnread, openCompose, openMention, setFilter, setMuted, toggleBookmark } from '../actions.js';
 import { draftRow, muteRow, noteRow, reactionRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
@@ -190,7 +190,8 @@ export function personView(state, pubkey) {
       end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'person-menu', pubkey }) }),
     }),
     el('main', { class: 'page' }, heading, subline, empty, list),
-    el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() })),
+    // この人の一覧から書く新規ポストは、この人へのメンションを入れて開く（「メール」で人から新規メールを書くのと同じ）
+    el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openMention(pubkey) })),
   );
   const paint = (s) => {
     heading.textContent = nameOf(s, pubkey);
