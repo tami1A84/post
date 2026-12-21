@@ -4,7 +4,7 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, profileOf, reactionKeyOf, reactionsTo, symbolOf } from '../model.js';
+import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, symbolOf } from '../model.js';
 import { glyphNode } from './rows.js';
 import { shortNpub } from '../format.js';
 import { KIND } from '../write.js';
@@ -25,6 +25,7 @@ import {
   nostrRefOf,
   openCompose,
   react,
+  refresh,
   setBoxVisible,
   setMuted,
   setNarrow,
@@ -106,9 +107,12 @@ export function renderSheets(s) {
     dialog.showModal();
   }
   open.dismiss = active.dismiss;
-  const { title, nodes } = active.build();
+  const { title, nodes, aside = null } = active.build();
   open.dialog.setAttribute('aria-label', title);
-  open.dialog.replaceChildren(el('div', { class: 'sheet__inner' }, el('span', { class: 'grabber', 'aria-hidden': 'true' }), el('h2', { class: 'sheet__title', text: title }), ...nodes));
+  // 見出しの右に、いつも見えている操作（リアクションを選ぶシートの「やめる」）。見出しと一緒に上に留まる（.sheet__head）
+  const heading = el('h2', { class: 'sheet__title', text: title });
+  const head = aside ? el('div', { class: 'sheet__head' }, heading, aside) : heading;
+  open.dialog.replaceChildren(el('div', { class: 'sheet__inner' }, el('span', { class: 'grabber', 'aria-hidden': 'true' }), head, ...nodes));
 }
 
 // ---- 部品 ----------------------------------------------------------------------
@@ -386,16 +390,31 @@ function noteMenuBody(s, id) {
   return { title: '投稿', nodes: [...items, actionsOf(cancel())] };
 }
 
-// リアクションを選ぶ。ご自身のカスタム絵文字の一覧があれば、ハートと、その絵文字を並べる。なければ、標準の8つ
+// リアクションを選ぶ。ご自身のカスタム絵文字の一覧があれば、ハートと、その絵文字を「よく使う順」に並べる。なければ、標準の8つ。
+// 一覧を読めなかったときは、その旨と「読み直す」を出す（保存した内容は、そのまま出す）。「やめる」は見出しの右に留まる（一覧が長くても、下までスクロールしなくてよい）
 function reactBody(s, id) {
-  const custom = customEmojisOf(s);
+  const custom = rankCustomEmojis(customEmojisOf(s), s.local.emojiUse);
+  const loading = s.sync.status === 'loading';
+  const failed = !loading && s.sync.emoji === 'failed';
   const choices = custom.length
     ? [{ content: HEART, emoji: null }, ...custom.map((emoji) => ({ content: `:${emoji.shortcode}:`, emoji }))]
     : EMOJI.map((symbol) => ({ content: symbol, emoji: null }));
   return {
     title: 'リアクション',
-    nodes: [el('div', { class: 'emoji-grid' }, choices.map((choice) => reactButton(id, choice))), actionsOf(cancel())],
+    aside: cancel(),
+    nodes: [
+      notice(pickerNotice({ loading, failed, custom: custom.length > 0 })),
+      failed ? actionsOf(el('button', { class: 'button button--quiet', type: 'button', onclick: () => void refresh(), text: '読み直す' })) : null,
+      el('div', { class: 'emoji-grid' }, choices.map((choice) => reactButton(id, choice))),
+    ],
   };
+}
+
+// 一覧の状態の一行（読んでいるとき・読めなかったとき）。読めたときは何も出さない
+function pickerNotice({ loading, failed, custom }) {
+  if (loading) return 'カスタムリアクションを読んでいます…';
+  if (!failed) return '';
+  return custom ? 'カスタムリアクションを読めませんでした。保存した内容を出しています。' : 'カスタムリアクションを読めませんでした。標準の絵文字を出しています。';
 }
 
 // 選ぶ一つ。カスタム絵文字は画像で出し、名前（:名前:）を aria-label にする

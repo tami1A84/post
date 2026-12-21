@@ -1,7 +1,7 @@
 // 画面が読む状態。リレーから読んだ内容は sync の結果を absorb で入れる（新しい方を残す）。
 // 端末に保存する形は toRecord / fromRecord で行き来する。端末だけの記録（既読・下書き・VIP・箱の並び）も、同じ記録に入れる。
 // 書き込みの途中の投稿は、一時的な id（pending:…）で notes に入る。保存には入れない。
-import { addressOf, isHex64, isNewer, isWellFormed, tagValues } from './events.js';
+import { SHORTCODE_NAME, addressOf, isHex64, isNewer, isWellFormed, tagValues } from './events.js';
 import { parseRelayTags } from './relay-list.js';
 
 export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'bookmarks', 'mutes']);
@@ -12,6 +12,7 @@ const MAX_RELAY_LISTS = 1500;
 const MAX_READ = 4000;
 const MAX_EMOJI_SETS = 200;
 const MAX_DRAFTS = 50;
+const MAX_EMOJI_USE = 200; // カスタム絵文字の選んだ回数（端末の記録）。多いものから残す
 
 export function defaultLocal() {
   return {
@@ -23,6 +24,7 @@ export function defaultLocal() {
     filter: 'all',
     view: { categories: true, avatars: true },
     drafts: [],
+    emojiUse: {}, // カスタム絵文字の名前 → 選んだ回数（よく使う順に並べる）
   };
 }
 
@@ -166,6 +168,7 @@ export function toRecord(s) {
       filter: s.local.filter,
       view: s.local.view,
       drafts: s.local.drafts,
+      emojiUse: s.local.emojiUse,
     },
   };
 }
@@ -222,7 +225,15 @@ export function sanitizeLocal(raw) {
     filter: ['all', 'follow', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
     view: { categories: raw.view?.categories !== false, avatars: raw.view?.avatars !== false },
     drafts,
+    emojiUse: sanitizeEmojiUse(raw.emojiUse),
   };
+}
+
+// 選んだ回数（カスタム絵文字の名前 → 回数）。名前の形と、正の整数だけを残す。多すぎれば、回数の多い順に上限まで
+export function sanitizeEmojiUse(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const kept = Object.entries(raw).filter(([name, count]) => SHORTCODE_NAME.test(name) && Number.isSafeInteger(count) && count > 0);
+  return Object.fromEntries(kept.sort((a, b) => b[1] - a[1]).slice(0, MAX_EMOJI_USE));
 }
 
 export { MAX_DRAFTS };

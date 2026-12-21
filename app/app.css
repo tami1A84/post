@@ -1053,6 +1053,18 @@ dialog.sheet[open] {
   font: var(--text-headline);
 }
 
+/* 見出しの右に「やめる」を置くシート（リアクションを選ぶ）。一覧が長くても、見出しと「やめる」は上に留まる（下までスクロールしなくても閉じられる） */
+.sheet__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-md);
+  background: var(--bg-plain);
+}
+
 .sheet__text {
   margin: 0;
   font: var(--text-body);
@@ -1418,7 +1430,7 @@ dialog.sheet.compose--short .compose__dock {
   height: var(--dock-button);
 }
 
-/* カスタム絵文字（ご自身の一覧があるときだけ）。ボタンは写真のボタンと同じ大きさ。押すと、一覧を写真のボタンの上に一段で出し、横へ送る。
+/* カスタム絵文字（ご自身の一覧があるときだけ）。ボタンは写真のボタンと同じ大きさ。押すと、一覧を写真のボタンの上に出す。並びと形は、リアクションを選ぶシートと同じ（.emoji-grid）。
    選ぶと、本文のカーソルの位置に :名前: が入る（一覧は、もう一度押すまで開いたまま） */
 .compose__emoji-toggle {
   width: var(--dock-button);
@@ -1430,18 +1442,10 @@ dialog.sheet.compose--short .compose__dock {
 }
 
 .compose__emoji {
-  display: flex;
-  gap: var(--gap-sm);
-  overflow-x: auto;
+  max-height: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--gap-xs) 0;
-}
-
-.compose__emoji-button {
-  flex: none;
-  display: grid;
-  place-items: center;
-  min-width: var(--hit-min);
-  padding: 0 var(--gap-sm);
 }
 
 /* ── 選んだ写真の欄（本文の下）。送るまでは見本・送る・取り消し。送り終わったら画像と取り消し（URL の文字は出さない） ── */

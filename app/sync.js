@@ -62,6 +62,8 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
     : { events: [], reached: 0 };
   const wantedSets = new Set(setRefs.map((ref) => `30030:${ref.pubkey}:${ref.d}`));
   const emojiSets = setResult.events.filter((event) => event.kind === 30030 && wantedSets.has(addressOf(event)));
+  // カスタム絵文字を読めたか：ご自身の読み先（一覧）と、一覧が指すセットに、返事があったか。読めなければ、画面から読み直せる
+  const emojiOk = mine.reached > 0 && (setRefs.length === 0 || setResult.reached > 0);
 
   const lists = await relayLists(follows);
   const jobs = [];
@@ -132,6 +134,7 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
     ],
     reactions: addressed.events.filter((event) => event.kind === 7),
     emojiSets,
+    emojiOk,
     profiles: [...followEvents, ...names.events, ...saved.events].filter((event) => event.kind === 0),
     relayLists: [...lists.values()].map((list) => list.event).filter(Boolean),
   };

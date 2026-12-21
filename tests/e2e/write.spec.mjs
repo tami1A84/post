@@ -186,6 +186,110 @@ test.describe('書き込み', () => {
     await expect(dialog.getByRole('button', { name: 'カスタム絵文字', exact: true })).toHaveCount(0);
   });
 
+  test('リアクションを選ぶシート：一覧が長くても「やめる」は見出しの右に見えたまま。下までスクロールしても閉じられる', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await page.route('https://img.example/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const { events } = eventsForInbox();
+    const names = Array.from({ length: 60 }, (_, i) => `emoji${i}`);
+    const list = signed(ME.sk, { kind: 10030, tags: names.map((name) => ['emoji', name, `https://img.example/${name}.png`]), created_at: Math.floor(Date.now() / 1000) - 9000 });
+    await connectRelay(page, [...events, list]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+
+    await followsNote(page).click();
+    await page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '投稿', exact: true }).getByRole('button', { name: 'リアクションを選ぶ', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'リアクション', exact: true });
+    await expect(picker.getByRole('button', { name: ':emoji59:', exact: true })).toBeAttached();
+    // 開いたところで、「やめる」は見えている（下までスクロールしなくてよい）
+    await expect(picker.getByRole('button', { name: 'やめる', exact: true })).toBeInViewport();
+    await picker.evaluate((dialog) => {
+      dialog.scrollTop = dialog.scrollHeight;
+    });
+    // 一番下までスクロールしても、「やめる」は見えたまま
+    await expect(picker.getByRole('button', { name: 'やめる', exact: true })).toBeInViewport();
+    await picker.getByRole('button', { name: 'やめる', exact: true }).click();
+    await expect(picker).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test('リアクションを選ぶシート：選んだカスタム絵文字は、次に開いたとき、よく使う順で上に並ぶ', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await page.route('https://img.example/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const { events, ids } = eventsForInbox();
+    const list = signed(ME.sk, { kind: 10030, tags: [['emoji', 'party', 'https://img.example/party.png'], ['emoji', 'cat', 'https://img.example/cat.png']], created_at: Math.floor(Date.now() / 1000) - 9000 });
+    const relay = await connectRelay(page, [...events, list]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+
+    await followsNote(page).click();
+    await page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '投稿', exact: true }).getByRole('button', { name: 'リアクションを選ぶ', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'リアクション', exact: true });
+    await expect(picker.getByRole('button', { name: ':party:', exact: true })).toBeVisible();
+    await expect(picker.locator('.emoji-button').nth(1)).toHaveAttribute('aria-label', ':party:');
+    await picker.getByRole('button', { name: ':cat:', exact: true }).click();
+    await expect.poll(() => published(relay, 7).length).toBe(1);
+    expect(published(relay, 7)[0].tags).toEqual(expect.arrayContaining([['e', ids.bobNote], ['emoji', 'cat', 'https://img.example/cat.png']]));
+
+    await page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '投稿', exact: true }).getByRole('button', { name: 'リアクションを選ぶ', exact: true }).click();
+    await expect(picker.locator('.emoji-button').nth(1)).toHaveAttribute('aria-label', ':cat:');
+    await expect(picker.locator('.emoji-button').nth(2)).toHaveAttribute('aria-label', ':party:');
+    expect(errors).toEqual([]);
+  });
+
+  test('リアクションを選ぶシート：カスタム絵文字の一覧を読めなかったら、その旨と「読み直す」を出し、読み直すと一覧が出る', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await page.route('https://img.example/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const { events } = eventsForInbox();
+    const created = Math.floor(Date.now() / 1000) - 9000;
+    const pets = signed(ME.sk, { kind: 30030, tags: [['d', 'pets'], ['emoji', 'cat', 'https://img.example/cat.png']], created_at: created });
+    const list = signed(ME.sk, { kind: 10030, tags: [['a', `30030:${ME.pubkey}:pets`]], created_at: created });
+    const relay = await connectRelay(page, [...events, pets, list]);
+    relay.silentKinds.add(30030);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+
+    await followsNote(page).click();
+    await page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '投稿', exact: true }).getByRole('button', { name: 'リアクションを選ぶ', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'リアクション', exact: true });
+    await expect(picker.getByText('カスタムリアクションを読めませんでした。標準の絵文字を出しています。')).toBeVisible({ timeout: 20_000 });
+    await expect(picker.getByRole('button', { name: '👍', exact: true })).toBeVisible();
+
+    relay.silentKinds.delete(30030);
+    await picker.getByRole('button', { name: '読み直す', exact: true }).click();
+    await expect(picker.getByRole('button', { name: ':cat:', exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(picker.getByText('カスタムリアクションを読めませんでした')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('新規ポスト：カスタム絵文字の一覧は、リアクションのシートと同じ格子で、よく使う順に出る', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await page.route('https://img.example/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const { events } = eventsForInbox();
+    const list = signed(ME.sk, { kind: 10030, tags: [['emoji', 'party', 'https://img.example/party.png'], ['emoji', 'cat', 'https://img.example/cat.png']], created_at: Math.floor(Date.now() / 1000) - 9000 });
+    const relay = await connectRelay(page, [...events, list]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+
+    await followsNote(page).click();
+    await page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '投稿', exact: true }).getByRole('button', { name: 'リアクションを選ぶ', exact: true }).click();
+    await page.getByRole('dialog', { name: 'リアクション', exact: true }).getByRole('button', { name: ':cat:', exact: true }).click();
+    await expect.poll(() => published(relay, 7).length).toBe(1);
+
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const dialog = composeDialog(page);
+    await dialog.getByRole('button', { name: 'カスタム絵文字', exact: true }).click();
+    const panel = dialog.getByRole('group', { name: 'カスタム絵文字', exact: true });
+    await expect(panel).toHaveCSS('display', 'grid');
+    await expect(panel.locator('.emoji-button').nth(0)).toHaveAttribute('aria-label', ':cat:');
+    await expect(panel.locator('.emoji-button').nth(1)).toHaveAttribute('aria-label', ':party:');
+    expect(errors).toEqual([]);
+  });
+
   test('返信は、元の投稿を指す root のタグと、相手への p タグをつけて送られる', async ({ page, context }) => {
     const { relay, ids } = await enterInbox(page, context);
     await followsNote(page).click();

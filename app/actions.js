@@ -1,7 +1,7 @@
 // 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ミュート）、
 // 端末だけの記録（既読・下書き・VIP・箱の並び・フィルター）。
 // 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
-import { absorb, fromRecord, getState, resetAccount, toRecord, touch, update, MAX_DRAFTS } from './store.js';
+import { absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, toRecord, touch, update, MAX_DRAFTS } from './store.js';
 import * as passkey from './passkey.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
 import { fetchNotesByIds, fetchThread, syncAccount, threadUrls } from './sync.js';
@@ -121,14 +121,14 @@ export function refresh() {
   if (!s.me) return Promise.resolve();
   if (syncing) return syncing;
   const pubkey = s.me.pubkey;
-  update({ sync: { status: 'loading', at: s.sync.at } });
+  update({ sync: { ...s.sync, status: 'loading' } });
   syncing = (async () => {
     try {
       const knownIds = new Set(getState().notes.keys());
       const patch = await syncAccount(pubkey, { knownIds, bookmarkedAuthors: bookmarkedAuthorsOf(getState()), now });
       if (getState().me?.pubkey !== pubkey) return;
       if (patch.reached === 0) {
-        update({ sync: { status: 'error', at: getState().sync.at } });
+        update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
         return;
       }
       const current = getState();
@@ -137,11 +137,11 @@ export function refresh() {
         requestPersistentStorage();
       }
       absorb(patch);
-      update({ sync: { status: 'done', at: now() } });
+      update({ sync: { status: 'done', at: now(), emoji: patch.emojiOk ? 'ok' : 'failed' } });
       setBadge();
       saveSoon();
     } catch {
-      update({ sync: { status: 'error', at: getState().sync.at } });
+      update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
     } finally {
       syncing = null;
     }
@@ -244,6 +244,13 @@ export function setNarrow(key, on) {
 // 表示オプション（端末に残す）：カテゴリを出すか（categories）、連絡先の写真を出すか（avatars）
 export function setView(key, on) {
   setLocal({ view: { ...getState().local.view, [key]: on } });
+}
+
+// カスタム絵文字を選んだ回数（端末に残す）。よく使う順に並べるため。多いものから上限まで残す
+export function noteEmojiUse(shortcode) {
+  const use = getState().local.emojiUse;
+  const count = Object.prototype.hasOwnProperty.call(use, shortcode) ? use[shortcode] : 0;
+  setLocal({ emojiUse: sanitizeEmojiUse({ ...use, [shortcode]: count + 1 }) });
 }
 
 export function setBoxVisible(id, visible) {
@@ -371,6 +378,7 @@ export function react(targetId, content = HEART, emoji = null) {
   const mine = reactionsTo(s, targetId).find((event) => event.pubkey === me) ?? null;
   const key = emoji ? `:${emoji.shortcode}:` : symbolOf(content);
   const removing = mine !== null && reactionKeyOf(mine) === key;
+  if (emoji && !removing) noteEmojiUse(emoji.shortcode);
   setReactionPending(targetId, removing ? null : content);
   unlockNow();
   return (async () => {
