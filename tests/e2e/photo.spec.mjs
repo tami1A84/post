@@ -1,66 +1,52 @@
-// 写真：選ぶ → 「写真を送る」→ 描き直して（位置情報を消して）share.yabu.me へ → 送れたら、欄に画像を出す。
+// 写真：選ぶ → 「写真を送る」→ 描き直して（位置情報を消して）、ご自身の Blossom サーバーへ → 送れたら、欄に画像を出す。
 // 送信で、写真の URL を本文の末尾に一行で付けて公開する（欄には URL の文字を出さない）。
-// share.yabu.me は、page.route で代える（送られた認証と写真は、ここで確かめる）。
+// 送り先は、ご自身の kind:10063（BUD-03）。Blossom は、page.route で代える（送られた認証と写真は、ここで確かめる）。
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { ME, enterInbox } from '../support/app-helpers.mjs';
 import { trackErrors } from '../support/passkey-helpers.mjs';
-import { verifyEvent } from '../support/signing.mjs';
+import { signed, verifyEvent } from '../support/signing.mjs';
 
-const UPLOAD_URL = 'https://share.yabu.me/api/v2/media';
-const PROCESSING = 'https://share.yabu.me/media/9d2c1e';
-const FINAL = 'https://share.yabu.me/f/9d2c1e.jpg';
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, Content-Type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+const SERVER = 'https://blossom.example.test';
+const UPLOAD_URL = `${SERVER}/upload`;
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, Content-Type', 'access-control-allow-methods': 'GET, PUT, OPTIONS' };
 const WARNING = '一覧にも出ます'; // 写真の注意の文。出さない（オーナーの指示、2026-12-20）
 
+// ご自身の送り先の一覧（BUD-03）。テストのリレーに置く
+const serverList = () => signed(ME.sk, { kind: 10063, tags: [['server', SERVER]] });
+const DEFAULT_SERVER = 'https://blossoml3001.site'; // 一覧がないときの規定のサーバー
+const FINAL = `${SERVER}/9d2c1e.jpg`; // 受け付けた写真の場所（固定。返事の sha256 は、送られた写真のもの）
+
 const published = (relay, kind) => relay.published.filter((event) => event.kind === kind);
-// 処理の確認の認証：NIP-98 の GET（u は処理の場所、method は GET、payload なし）。本物の署名で、送った人の鍵のものだけ通す
-function isSignedGet(header) {
-  try {
-    if (!header?.startsWith('Nostr ')) return false;
-    const event = JSON.parse(Buffer.from(header.slice('Nostr '.length), 'base64').toString('utf8'));
-    const tag = (name) => event.tags.find((item) => item[0] === name)?.[1];
-    return verifyEvent(event) && event.kind === 27235 && event.pubkey === ME.pubkey && tag('u') === PROCESSING && tag('method') === 'GET' && tag('payload') === undefined;
-  } catch {
-    return false;
-  }
-}
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const authEventOf = (header) => JSON.parse(Buffer.from(header.slice('Nostr '.length), 'base64').toString('utf8'));
 const composeDialog = (page) => page.getByRole('dialog', { name: '新規ポスト', exact: true });
 const sendButton = (dialog) => dialog.getByRole('button', { name: '送信', exact: true });
 const bodyField = (dialog) => dialog.getByRole('textbox', { name: '本文', exact: true });
 const photoOf = (dialog) => dialog.getByRole('img', { name: '選んだ写真', exact: true });
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-// 受け付けの応答（202 で、処理が済む場所を返す）と、処理中・済んだ応答
-const accepted = () => ({ status: 202, body: { status: 'processing', message: '受け付けました', processing_url: PROCESSING, payment_request: null, nip94_event: null } });
-const processing = () => ({ status: 202, body: { status: 'processing', percentage: 50 } });
-const done = () => ({ status: 200, body: { status: 'success', nip94_event: { tags: [['url', FINAL], ['m', 'image/jpeg']] } } });
 
-// share.yabu.me の代わり。送られた要求を記録し、応答は関数で決める（処理の場所への要求は pollReplies）。
-// 送り終わった写真の場所（FINAL）は、image の中身を返す（欄の画像が、本当に読めることを確かめるため）
-async function serveShare(page, { uploadReply, pollReplies, image }) {
-  const share = { uploads: [], polls: 0 };
-  await page.route('https://share.yabu.me/**', async (route) => {
+// Blossom サーバーの代わり。送られた要求を記録し、PUT /upload の応答は uploadReply で決める（省くと受け付ける）。
+// 受け付けた写真の場所（/<sha256>.jpg）は、image の中身を返す（欄の画像が、本当に読めることを確かめるため）
+async function serveBlossom(page, { uploadReply, image, server = SERVER }) {
+  const blossom = { uploads: [] };
+  const location = `${server}/9d2c1e.jpg`;
+  await page.route(`${server}/**`, async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
-    if (request.url() === UPLOAD_URL && request.method() === 'POST') {
-      share.uploads.push(request);
-      const { status, body } = uploadReply();
-      return route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (request.url() === `${server}/upload` && request.method() === 'PUT') {
+      blossom.uploads.push(request);
+      const bytes = request.postDataBuffer();
+      const hash = sha256(bytes);
+      const reply = uploadReply ? await uploadReply(hash) : { status: 200, body: { url: location, sha256: hash, size: bytes.length, type: 'image/jpeg', uploaded: 1_800_000_000 } };
+      return route.fulfill({ status: reply.status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply.body) });
     }
-    if (request.url() === PROCESSING) {
-      // 処理の確認は、送った人の署名（NIP-98 の GET）が要る。署名がなければ 401（share.yabu.me と同じ）
-      if (!isSignedGet(request.headers().authorization)) {
-        return route.fulfill({ status: 401, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ status: 'error', message: 'Authorization header not found' }) });
-      }
-      share.polls += 1;
-      const { status, body } = await pollReplies(share.polls);
-      return route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (request.method() === 'GET' && request.url() === location && image) {
+      return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/jpeg' }, body: image });
     }
-    if (request.url() === FINAL && image) return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/jpeg' }, body: image });
     return route.fulfill({ status: 404, headers: CORS });
   });
-  return share;
+  return blossom;
 }
 
 // 写真（JPEG）を、ブラウザの canvas で作り、位置情報の入った Exif（APP1）を差し込む
@@ -80,15 +66,6 @@ async function photoWithLocation(page) {
   length.writeUInt16BE(exif.length + 2);
   // SOI（FF D8）のあとに APP1 を入れる
   return Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xe1]), length, exif, jpeg.subarray(2)]);
-}
-
-// multipart の file の部分（ヘッダーと、中身のバイト列）
-function filePart(body, contentType) {
-  const boundary = contentType.split('boundary=')[1];
-  const start = body.indexOf(`--${boundary}\r\n`);
-  const headerEnd = body.indexOf('\r\n\r\n', start);
-  const end = body.indexOf(`\r\n--${boundary}`, headerEnd + 4);
-  return { headers: body.subarray(start, headerEnd).toString('utf8'), bytes: body.subarray(headerEnd + 4, end) };
 }
 
 // 写真のボタンを押し、開いた選択の画面に、写真を渡す
@@ -129,12 +106,12 @@ async function expectSheetInArea(dialog, { offsetTop, height }) {
 }
 
 test.describe('写真', () => {
-  test('写真は、位置情報を消して描き直され、署名して share.yabu.me に送られる。送れたら欄に画像が出て、送信で本文の末尾に URL が付いて公開される', async ({ page, context }) => {
+  test('写真は、位置情報を消して描き直され、ご自身のサーバー一覧の先頭へ、署名して送られる。送れたら欄に画像が出て、送信で本文の末尾に URL が付いて公開される', async ({ page, context }) => {
     const errors = trackErrors(page);
-    const { relay } = await enterInbox(page, context);
+    const { relay } = await enterInbox(page, context, { extra: [serverList()] });
     const photo = await photoWithLocation(page);
     expect(photo.includes('TESTGPSMARKER')).toBe(true); // 差し込んだ位置情報は、送る前には確かに入っている
-    const share = await serveShare(page, { uploadReply: accepted, pollReplies: (n) => (n < 2 ? processing() : done()), image: photo });
+    const blossom = await serveBlossom(page, { image: photo });
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     const dialog = composeDialog(page);
@@ -158,29 +135,25 @@ test.describe('写真', () => {
     expect(cancel.y + cancel.height).toBeLessThanOrEqual(addPhotoButton.y);
 
     // 認証：NIP-98（送り先・POST・写真のハッシュ）。署名は本物
-    expect(share.uploads).toHaveLength(1);
-    const request = share.uploads[0];
+    // 認証：BUD-02（kind 24242。t は upload、x は写真のハッシュ、expiration あり）。署名は本物
+    expect(blossom.uploads).toHaveLength(1);
+    const request = blossom.uploads[0];
+    expect(request.method()).toBe('PUT');
     const auth = request.headers().authorization;
     expect(auth).toMatch(/^Nostr /);
-    const event = JSON.parse(Buffer.from(auth.slice('Nostr '.length), 'base64').toString('utf8'));
-    expect(event).toEqual(expect.objectContaining({ kind: 27235, pubkey: ME.pubkey, content: '' }));
-    expect(event.tags).toEqual([
-      ['u', UPLOAD_URL],
-      ['method', 'POST'],
-      ['payload', expect.any(String)],
-    ]);
+    const event = authEventOf(auth);
+    expect(event).toEqual(expect.objectContaining({ kind: 24242, pubkey: ME.pubkey, content: expect.any(String) }));
+    expect(event.tags.find((tag) => tag[0] === 't')).toEqual(['t', 'upload']);
+    expect(event.tags.find((tag) => tag[0] === 'expiration')).toBeDefined();
     expect(verifyEvent(event)).toBe(true);
 
-    // 写真：描き直されている（位置情報なし、JPEG、元の名前は送らない）。ハッシュは認証の payload と合う
-    const { headers, bytes } = filePart(request.postDataBuffer(), request.headers()['content-type']);
-    expect(headers).toContain('name="file"');
-    expect(headers).toContain('filename="photo.jpg"');
-    expect(headers).not.toContain('IMG_0001');
+    // 写真：描き直されている（位置情報なし、JPEG）。本体のハッシュは認証の x と合う
+    const bytes = request.postDataBuffer();
+    expect(request.headers()['content-type']).toBe('image/jpeg');
     expect(bytes.subarray(0, 3).toString('hex')).toBe('ffd8ff');
     expect(bytes.includes('Exif')).toBe(false);
     expect(bytes.includes('TESTGPSMARKER')).toBe(false);
-    expect(event.tags.find((tag) => tag[0] === 'payload')[1]).toBe(sha256(bytes));
-    expect(share.polls).toBe(2); // 処理が済むまで待ってから、URL を使った
+    expect(event.tags.find((tag) => tag[0] === 'x')[1]).toBe(sha256(bytes));
 
     // 公開：本文の末尾に写真の URL が一行で付く
     await sendButton(dialog).click();
@@ -189,10 +162,26 @@ test.describe('写真', () => {
     expect(errors).toEqual([]);
   });
 
-  test('写真を送れなかったときは、理由を欄に出し、本文はそのまま。送信は押せず、取り消すと送れる', async ({ page, context }) => {
-    const { relay } = await enterInbox(page, context);
+  test('送り先の一覧（kind:10063）がなければ、規定のサーバーに送り、送れたら欄に画像が出る', async ({ page, context }) => {
+    await enterInbox(page, context); // 一覧は置かない
     const photo = await photoWithLocation(page);
-    const share = await serveShare(page, { uploadReply: () => ({ status: 402, body: { message: 'payment required' } }), pollReplies: () => done(), image: photo });
+    const blossom = await serveBlossom(page, { image: photo, server: DEFAULT_SERVER });
+
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const dialog = composeDialog(page);
+    await bodyField(dialog).fill('規定のサーバー');
+    await attachPhoto(page, dialog, { name: 'IMG_0006.JPG', mimeType: 'image/jpeg', buffer: photo });
+    await dialog.getByRole('button', { name: '写真を送る', exact: true }).click();
+
+    await expect(photoOf(dialog)).toHaveAttribute('src', `${DEFAULT_SERVER}/9d2c1e.jpg`, { timeout: 15_000 });
+    expect(blossom.uploads).toHaveLength(1);
+    expect(blossom.uploads[0].url()).toBe(`${DEFAULT_SERVER}/upload`);
+  });
+
+  test('写真を送れなかったときは、理由を欄に出し、本文はそのまま。送信は押せず、取り消すと送れる', async ({ page, context }) => {
+    const { relay } = await enterInbox(page, context, { extra: [serverList()] });
+    const photo = await photoWithLocation(page);
+    const blossom = await serveBlossom(page, { uploadReply: () => ({ status: 402, body: { message: 'payment required' } }), image: photo });
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     const dialog = composeDialog(page);
@@ -203,7 +192,7 @@ test.describe('写真', () => {
     await expect(dialog.getByText('このサーバーでは、写真を送るのに支払いが必要です。写真は添えられません。')).toBeVisible();
     await expect(bodyField(dialog)).toHaveValue('そのまま');
     await expect(sendButton(dialog)).toBeDisabled();
-    expect(share.uploads).toHaveLength(1);
+    expect(blossom.uploads).toHaveLength(1);
 
     await dialog.getByRole('button', { name: '取り消す', exact: true }).click();
     await expect(photoOf(dialog)).toBeHidden();
@@ -212,8 +201,8 @@ test.describe('写真', () => {
   });
 
   test('写真でないファイルは、読めないと伝え、送らない', async ({ page, context }) => {
-    await enterInbox(page, context);
-    const share = await serveShare(page, { uploadReply: accepted, pollReplies: () => done() });
+    await enterInbox(page, context, { extra: [serverList()] });
+    const blossom = await serveBlossom(page, {});
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     const dialog = composeDialog(page);
@@ -221,21 +210,20 @@ test.describe('写真', () => {
     await dialog.getByRole('button', { name: '写真を送る', exact: true }).click();
 
     await expect(dialog.getByText('この写真は読めませんでした。ほかの写真を選んでください。')).toBeVisible();
-    expect(share.uploads).toHaveLength(0);
+    expect(blossom.uploads).toHaveLength(0);
   });
 
   test('写真を送っているあいだは閉じられず、送り終わると欄に画像が出て、送信で本文の末尾に URL が付く', async ({ page, context }) => {
-    const { relay } = await enterInbox(page, context);
+    const { relay } = await enterInbox(page, context, { extra: [serverList()] });
     const photo = await photoWithLocation(page);
     let release = () => {};
     const gate = new Promise((resolve) => {
       release = resolve;
     });
-    await serveShare(page, {
-      uploadReply: accepted,
-      pollReplies: async () => {
-        await gate; // 処理が済むまで、待たせる
-        return done();
+    await serveBlossom(page, {
+      uploadReply: async (hash) => {
+        await gate; // 受け付けられるまで、待たせる
+        return { status: 200, body: { url: FINAL, sha256: hash, type: 'image/jpeg', uploaded: 1_800_000_000 } };
       },
       image: photo,
     });
@@ -261,9 +249,9 @@ test.describe('写真', () => {
   });
 
   test('本文がなくても、写真だけで送れる', async ({ page, context }) => {
-    const { relay } = await enterInbox(page, context);
+    const { relay } = await enterInbox(page, context, { extra: [serverList()] });
     const photo = await photoWithLocation(page);
-    await serveShare(page, { uploadReply: accepted, pollReplies: () => done(), image: photo });
+    await serveBlossom(page, { image: photo });
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     const dialog = composeDialog(page);
@@ -279,9 +267,9 @@ test.describe('写真', () => {
   });
 
   test('写真を添えた下書きは、続きを開くと写真が欄に出て、送ると本文の末尾に URL が付く', async ({ page, context }) => {
-    const { relay } = await enterInbox(page, context);
+    const { relay } = await enterInbox(page, context, { extra: [serverList()] });
     const photo = await photoWithLocation(page);
-    await serveShare(page, { uploadReply: accepted, pollReplies: () => done(), image: photo });
+    await serveBlossom(page, { image: photo });
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     const dialog = composeDialog(page);
