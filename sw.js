@@ -1,7 +1,8 @@
 // 画面の骨組み（HTML、CSS、JS、アイコン）だけをキャッシュする。オフラインでも起動できるように（platform.safari）。
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v6';
+const VERSION = 'post-shell-v7';
+const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
   'index.html',
@@ -96,14 +97,18 @@ async function respond(request) {
       return (await cache.match('index.html')) ?? Response.error();
     }
   }
-  // 骨組みは、保存したものをすぐ出し、裏で新しいものに取り替える（次に開くとき新しくなる）
+  // 骨組みも、つながるときは新しいものを使う。保存したものを先に出すと、更新の直後に古い JS が動き、
+  // 新しい経路（連絡先からのメンション #/person/<公開鍵>/compose など）が読めずに受信へ移ってしまうため（issue #20）。
+  // 新しいものが届かない・遅いとき（SLOW_MS）は、保存したものを出す（オフラインでも起動できる）
   const hit = await cache.match(request);
-  const refresh = fetch(request)
+  const fresh = fetch(request)
     .then((response) => {
       if (response.ok) cache.put(request, response.clone());
       return response;
     })
     .catch(() => null);
-  if (hit) return hit;
-  return (await refresh) ?? Response.error();
+  if (!hit) return (await fresh) ?? Response.error();
+  const slow = new Promise((resolve) => setTimeout(() => resolve(null), SLOW_MS));
+  const first = await Promise.race([fresh, slow]);
+  return first && first.ok ? first : hit;
 }
