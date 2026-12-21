@@ -8,8 +8,8 @@ import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
 import { closeCompose, keepDraft, sendPhoto, sendPost } from '../actions.js';
 import { ACCEPT, uploadErrorText } from '../upload.js';
-import { nameOf, profileOf } from '../model.js';
-import { headOf } from './rows.js';
+import { customEmojisOf, insertShortcode, nameOf, profileOf } from '../model.js';
+import { glyphNode, headOf } from './rows.js';
 import { openSheet } from './sheets.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
 
@@ -19,7 +19,7 @@ const SHORT_VIEW = 480;
 const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
 
-let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, query, photo, addPhoto, attach, reveal, dispose }
+let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, query, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
 
 // 状態の ui.compose が変わったときに呼ぶ（開く・閉じる）。入力の中身は、同じ token のあいだは触らない
 export function renderCompose(state) {
@@ -33,6 +33,7 @@ export function renderCompose(state) {
     openView(compose, state);
   }
   view.notice.textContent = state.ui.notice ?? '';
+  syncEmoji(state);
   if (view.query !== null) showSuggest(getState());
 }
 
@@ -156,6 +157,55 @@ function insertMention(pubkey, name) {
   view.mentions.push({ name, pubkey });
   view.query = null;
   hideSuggest();
+  refreshSend();
+  grow();
+  view.reveal();
+  area.focus();
+}
+
+// ご自身のカスタム絵文字の一覧。一覧があるときだけ、ボタンと一覧を出す。一覧が変わったら（開いたままでも）並べ直す
+function syncEmoji(state) {
+  const list = customEmojisOf(state);
+  const key = list.map((emoji) => `${emoji.shortcode} ${emoji.url}`).join('\n');
+  if (key === view.emojiKey) return;
+  view.emojiKey = key;
+  view.emojiToggle.hidden = list.length === 0;
+  view.emojiPanel.replaceChildren(
+    ...list.map((emoji) =>
+      el(
+        'button',
+        {
+          class: 'emoji-button compose__emoji-button',
+          type: 'button',
+          'aria-label': `:${emoji.shortcode}:`,
+          // 押したとき、キーボードを閉じないように（textarea のフォーカスを保つ）
+          onpointerdown: (event) => event.preventDefault(),
+          onclick: () => insertEmoji(emoji.shortcode),
+        },
+        glyphNode(`:${emoji.shortcode}:`, emoji),
+      ),
+    ),
+  );
+  if (list.length === 0) setEmojiOpen(false);
+}
+
+// 一覧を開く・閉じる。開いたとき（閉じたとき）も、打っている行が見えるように寄せる
+function toggleEmoji() {
+  setEmojiOpen(view.emojiPanel.hidden);
+  view.reveal();
+}
+
+function setEmojiOpen(open) {
+  view.emojiPanel.hidden = !open;
+  view.emojiToggle.setAttribute('aria-pressed', String(open));
+}
+
+// 選んだ絵文字を、本文のカーソルの位置に :名前: として入れる。欄のフォーカスは保つ（キーボードを閉じない）
+function insertEmoji(shortcode) {
+  const area = view.textarea;
+  const next = insertShortcode(area.value, area.selectionStart, area.selectionEnd, shortcode);
+  area.value = next.text;
+  area.setSelectionRange(next.caret, next.caret);
   refreshSend();
   grow();
   view.reveal();
@@ -288,7 +338,22 @@ function openView(compose, state) {
   // 写真は、見えない入力（ファイルの選択）を、写真のボタンから開く
   const picker = el('input', { type: 'file', accept: ACCEPT, hidden: true, onchange: onPicked });
   const addPhoto = el('button', { class: 'glass glass--circle compose__photo', type: 'button', 'aria-label': '写真を添える', onclick: () => picker.click() }, icon('image'));
-  const dock = el('footer', { class: 'compose__dock' }, addPhoto, picker);
+  // カスタム絵文字：ご自身の一覧があるときだけボタンを出す。押すと、一覧を写真のボタンの上に一段で出す（もう一度押すと閉じる）
+  const emojiToggle = el(
+    'button',
+    {
+      class: 'glass glass--circle compose__emoji-toggle',
+      type: 'button',
+      'aria-label': 'カスタム絵文字',
+      'aria-pressed': 'false',
+      hidden: true,
+      onpointerdown: (event) => event.preventDefault(),
+      onclick: () => toggleEmoji(),
+    },
+    icon('smile'),
+  );
+  const emojiPanel = el('div', { class: 'compose__emoji', role: 'group', 'aria-label': 'カスタム絵文字', hidden: true });
+  const dock = el('footer', { class: 'compose__dock' }, addPhoto, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
   // 写真の欄。選んだ見本と、送る・取り消す。送り終わったら、画像を出す
@@ -331,6 +396,7 @@ function openView(compose, state) {
         notice,
       ),
       suggest,
+      emojiPanel,
       dock,
     ),
   );
@@ -343,8 +409,10 @@ function openView(compose, state) {
   dialog.addEventListener(
     'touchmove',
     (event) => {
-      const area = event.target instanceof Element ? event.target.closest('.compose__page, .suggest') : null;
-      if (!area || area.scrollHeight <= area.clientHeight) event.preventDefault();
+      const area = event.target instanceof Element ? event.target.closest('.compose__page, .suggest, .compose__emoji') : null;
+      // カスタム絵文字の一覧は、横にはみ出しているときだけ横へ動く（それ以外は、シートが持つ）
+      const scrolls = area && (area.scrollHeight > area.clientHeight || (area.classList.contains('compose__emoji') && area.scrollWidth > area.clientWidth));
+      if (!scrolls) event.preventDefault();
     },
     { passive: false },
   );
@@ -393,6 +461,9 @@ function openView(compose, state) {
     suggest,
     notice,
     mentions: [...(compose.mentions ?? [])],
+    emojiToggle,
+    emojiPanel,
+    emojiKey: null, // 一覧の中身（前と同じなら、並べ直さない）
     query: null,
     photo: restoredPhoto(compose.photoUrl), // 選んだ写真 { file, preview, url, busy, error }（url があれば、送り終わった写真）
     addPhoto,

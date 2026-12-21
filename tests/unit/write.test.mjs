@@ -63,6 +63,22 @@ test('カスタム絵文字のリアクション（NIP-30）：content は :名�
   assert.equal(buildReactionTemplate({ target, content: ':a b:', emoji: { shortcode: 'a b', url: emoji.url }, now: NOW }), null, '名前は英数字と _ だけ');
 });
 
+test('投稿のカスタム絵文字（NIP-30）：本文の :名前: のうち、一覧にあって https の画像があるものだけ emoji タグを付ける。同じ名前は一つ', () => {
+  const emojis = [
+    { shortcode: 'party', url: 'https://img.example/party.png' },
+    { shortcode: 'plain', url: 'http://img.example/plain.png' },
+  ];
+  const template = buildNoteTemplate({ text: ':party: と :party: と :plain: と :missing: です', emojis, now: NOW });
+  assert.equal(template.content, ':party: と :party: と :plain: と :missing: です', '本文は変えない');
+  assert.deepEqual(template.tags, [['emoji', 'party', 'https://img.example/party.png']]);
+});
+
+test('投稿のカスタム絵文字：一覧が無ければ、:名前: は文字のまま（タグを付けない）', () => {
+  const template = buildNoteTemplate({ text: 'こんにちは :party:', now: NOW });
+  assert.equal(template.content, 'こんにちは :party:');
+  assert.deepEqual(template.tags, []);
+});
+
 test('削除：ご自身の id を e タグに、種類を k タグに', () => {
   const template = buildDeletionTemplate({ ids: [ID_A, 'x'], kinds: [1, 1], now: NOW });
   assert.equal(template.kind, KIND.deletion);

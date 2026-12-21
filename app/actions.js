@@ -23,7 +23,7 @@ import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
-import { keysToRead, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { customEmojisOf, keysToRead, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -312,7 +312,8 @@ export function sendPost(draft) {
   }
   // 送り終わった写真があれば、その URL を本文の末尾に一行で付ける（欄には URL の文字を出さないので、送るときに付ける）
   const text = draft.photoUrl ? withPhoto(draft.text ?? '', draft.photoUrl) : draft.text;
-  const template = buildNoteTemplate({ text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, now: now() });
+  // カスタム絵文字は、送るときの一覧で :名前: に emoji タグを付ける（一覧にない名前は文字のまま）
+  const template = buildNoteTemplate({ text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, emojis: customEmojisOf(s), now: now() });
   if (!template) {
     notice(WRITE_TEXT.empty);
     return;

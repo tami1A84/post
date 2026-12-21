@@ -152,6 +152,40 @@ test.describe('書き込み', () => {
     expect(errors).toEqual([]);
   });
 
+  test('新規ポスト：カスタム絵文字の一覧があると、ボタンから一覧を開き、選んだ :名前: を本文に入れて送ると、emoji タグがつく', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await page.route('https://img.example/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const { events } = eventsForInbox();
+    const list = signed(ME.sk, { kind: 10030, tags: [['emoji', 'party', 'https://img.example/party.png']], created_at: Math.floor(Date.now() / 1000) - 9000 });
+    const relay = await connectRelay(page, [...events, list]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const dialog = composeDialog(page);
+    await dialog.getByRole('button', { name: 'カスタム絵文字', exact: true }).click();
+    await dialog.getByRole('button', { name: ':party:', exact: true }).click();
+    await expect(bodyField(dialog)).toHaveValue(':party:');
+    await bodyField(dialog).pressSequentially(' こんにちは');
+    await expect(bodyField(dialog)).toHaveValue(':party: こんにちは');
+    await sendButton(dialog).click();
+
+    await expect.poll(() => published(relay, 1).length).toBe(1);
+    const [note] = published(relay, 1);
+    expect(note.pubkey).toBe(ME.pubkey);
+    expect(note.content).toBe(':party: こんにちは');
+    expect(note.tags).toEqual([['emoji', 'party', 'https://img.example/party.png']]);
+    expect(errors).toEqual([]);
+  });
+
+  test('新規ポスト：カスタム絵文字の一覧がないと、絵文字のボタンも一覧も出ない', async ({ page, context }) => {
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const dialog = composeDialog(page);
+    await expect(bodyField(dialog)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'カスタム絵文字', exact: true })).toHaveCount(0);
+  });
+
   test('返信は、元の投稿を指す root のタグと、相手への p タグをつけて送られる', async ({ page, context }) => {
     const { relay, ids } = await enterInbox(page, context);
     await followsNote(page).click();

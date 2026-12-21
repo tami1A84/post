@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -275,6 +275,12 @@ test('フィルターの条件は投稿の行だけを絞る。条件を選ぶ�
   assert.equal(filterRows(state, rows, {}).length, 2);
   assert.equal(filterRows(state, rows, { narrow: { saved: true } }).length, 0);
   assert.equal(filterRows(state, rows, { unreadOnly: true }).length, 1);
+});
+
+test('絵文字を入れる：選んだ場所（選択の始まりと終わり）に :名前: を入れ、カーソルは入れたものの後ろへ', () => {
+  assert.deepEqual(insertShortcode('こんにちは', 5, 5, 'party'), { text: 'こんにちは:party:', caret: 5 + ':party:'.length });
+  assert.deepEqual(insertShortcode('ab cd', 2, 3, 'x'), { text: 'ab:x:cd', caret: 2 + ':x:'.length }, '選んだ字は、絵文字に替わる');
+  assert.deepEqual(insertShortcode('', null, null, 'party'), { text: ':party:', caret: ':party:'.length }, 'フォーカスが無いときは、後ろへ入れる');
 });
 
 test('本文のカスタム絵文字：emoji タグに同じ名前と https の画像があるものだけ、画像の区間にする', () => {

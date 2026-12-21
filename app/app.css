@@ -1418,6 +1418,32 @@ dialog.sheet.compose--short .compose__dock {
   height: var(--dock-button);
 }
 
+/* カスタム絵文字（ご自身の一覧があるときだけ）。ボタンは写真のボタンと同じ大きさ。押すと、一覧を写真のボタンの上に一段で出し、横へ送る。
+   選ぶと、本文のカーソルの位置に :名前: が入る（一覧は、もう一度押すまで開いたまま） */
+.compose__emoji-toggle {
+  width: var(--dock-button);
+  height: var(--dock-button);
+}
+
+.compose__emoji-toggle[aria-pressed='true'] {
+  background: var(--surface-quote);
+}
+
+.compose__emoji {
+  display: flex;
+  gap: var(--gap-sm);
+  overflow-x: auto;
+  padding: var(--gap-xs) 0;
+}
+
+.compose__emoji-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: var(--hit-min);
+  padding: 0 var(--gap-sm);
+}
+
 /* ── 選んだ写真の欄（本文の下）。送るまでは見本・送る・取り消し。送り終わったら画像と取り消し（URL の文字は出さない） ── */
 
 .compose__attach {

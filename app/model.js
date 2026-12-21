@@ -101,6 +101,15 @@ export function customEmojisOf(state) {
   return [...found.values()];
 }
 
+// 本文の選んだ場所（選択の始まりと終わり）に :名前: を入れる。入れたあとの本文と、カーソルの位置を返す（compose.js）
+export function insertShortcode(text, start, end, shortcode) {
+  const source = String(text ?? '');
+  const from = Math.max(0, Math.min(start ?? source.length, source.length));
+  const to = Math.max(from, Math.min(end ?? from, source.length));
+  const token = `:${shortcode}:`;
+  return { text: source.slice(0, from) + token + source.slice(to), caret: from + token.length };
+}
+
 const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', nip05: '' });
 const profileMemo = new WeakMap();
 
