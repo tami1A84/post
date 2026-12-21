@@ -1,14 +1,16 @@
 // Nosskey（パスキー）の操作をまとめる。画面は、ここの関数の結果だけを使う（flow.signin）。
 // 直接モード（createNostrKey）で鍵を作る。秘密鍵の値は、ここから外に出さない。
 import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
-import { canCreatePasskey } from './origin.js';
+import { canCreatePasskey, rpIdFor } from './origin.js';
 
 // パスキーの名前（iCloud キーチェーンの一覧に出る）。SDK の初期値は使わない
 const PASSKEY_USER = { name: 'ポスト', displayName: 'ポスト' };
 const IP_ADDRESS = /^\d+(\.\d+){3}$/;
 
 // rpId はアプリのドメインに結びつける。今は実行している場所のホスト名（IP アドレスではパスキーを作れない）
-const RP_ID = location.hostname;
+// post.atwig.xyz では、4つのアプリで共通の atwig.xyz にする（origin.js）
+const HOSTNAME = location.hostname;
+const RP_ID = rpIdFor(HOSTNAME);
 
 // 新しいパスキーを作ってよいのは、本番のドメインと localhost だけ（origin.js）。作る関数は、ここを通る
 export const NOT_HERE = 'passkey-not-here';
@@ -37,7 +39,7 @@ export function rememberedKeyInfo() {
 // 初回の確認。isPrfSupported() は、パスキーが1つもない端末では false になるため使わない（新しく始める人を止めてしまう）。
 // iOS 18 未満は、作るか開くときに分かる
 export async function passkeySupport() {
-  if (!window.isSecureContext || IP_ADDRESS.test(RP_ID) || RP_ID.includes(':')) return 'insecure';
+  if (!window.isSecureContext || IP_ADDRESS.test(HOSTNAME) || HOSTNAME.includes(':')) return 'insecure';
   if (!window.PublicKeyCredential || !navigator.credentials) return 'unsupported';
   try {
     const capabilities = await PublicKeyCredential.getClientCapabilities?.();
