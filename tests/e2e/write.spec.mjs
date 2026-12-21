@@ -190,6 +190,33 @@ test.describe('書き込み', () => {
     expect(chain).toEqual({ sheet: 'contain', page: 'contain' });
   });
 
+  test('見出し・×↑の行・写真の行で指を動かしても、動きは後ろの一覧へ渡らない（指の動きは、シートが持つ）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    // キーボードが出ている高さで開く。本文ははみ出すので、本文の上の指の動きは、本文が受け取る
+    await showVisibleArea(page, { offsetTop: 0, height: 340 });
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    const prevented = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.sheet.compose');
+      // 指の動き（touchmove）を一つ作って、その場所で送る。取り消されたら、true を返す
+      const move = (target) => {
+        const touch = new Touch({ identifier: 1, target, clientX: 100, clientY: 100 });
+        const event = new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      return {
+        header: move(dialog.querySelector('.nav')),
+        dock: move(dialog.querySelector('.compose__dock')),
+        backdrop: move(dialog),
+        body: move(dialog.querySelector('.compose__body')),
+      };
+    });
+    expect(prevented).toEqual({ header: true, dock: true, backdrop: true, body: false });
+  });
+
   test('新規ポストは、初めての投稿も公開の確認なしで送られる。二つ目も同じ', async ({ page, context }) => {
     const { relay } = await enterInbox(page, context);
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
