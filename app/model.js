@@ -3,7 +3,7 @@
 // 未読は、端末の記録（既読の鍵）と、初回の同期の時刻（baseline）で決める。Nostr には何も送らない（foundation/flow の決まり）。
 import { displayName, httpsUrl, parseProfile } from './format.js';
 import { isReply, parentRefOf } from './nip10.js';
-import { isHex64, isNewer, lastTagValue, tagValues } from './events.js';
+import { SHORTCODE_NAME, isHex64, isNewer, lastTagValue, tagValues } from './events.js';
 import { hasImage } from './content.js';
 
 export const BOXES = Object.freeze({
@@ -34,10 +34,15 @@ export function placedBoxes(boxes, id, position) {
 
 // リアクションの絵文字。ハート（+）は ♡ として表示する（foundation.voice）
 export const HEART = '+';
-export const symbolOf = (content) => (content === HEART || !content ? '♡' : [...content].slice(0, 4).join(''));
+// 内容が :名前: の形（NIP-30）。切ると別の絵文字に見えるので、symbolOf は切らずに出す
+const SHORTCODE = /^:([A-Za-z0-9_]{1,64}):$/;
+export function symbolOf(content) {
+  if (content === HEART || !content) return '♡';
+  if (SHORTCODE.test(content)) return content;
+  return [...content].slice(0, 4).join('');
+}
 
 // NIP-30：カスタム絵文字。内容が :名前: で、emoji タグに同じ名前と https の画像があるものだけ、画像で出す（ほかは文字）
-const SHORTCODE = /^:([A-Za-z0-9_]{1,64}):$/;
 export function customEmojiOf(event) {
   const match = SHORTCODE.exec(String(event?.content ?? ''));
   if (!match) return null;
@@ -72,6 +77,28 @@ export function emojiSegmentsOf(text, tags = []) {
 export function reactionKeyOf(event) {
   const custom = customEmojiOf(event);
   return custom ? `:${custom.shortcode}:` : symbolOf(event.content);
+}
+
+// ご自身のカスタム絵文字の一覧（NIP-30）：kind:10030 の emoji タグと、その a タグが指す kind:30030 のセットの emoji タグ。
+// 同じ名前は先に見つけたものを使い、https の画像だけを残す。一覧の順。リアクションを選ぶシートに出す
+export const MAX_CUSTOM_EMOJI = 200;
+export function customEmojisOf(state) {
+  const found = new Map();
+  const take = (event) => {
+    for (const tag of event?.tags ?? []) {
+      if (tag[0] !== 'emoji' || found.size >= MAX_CUSTOM_EMOJI) continue;
+      const shortcode = typeof tag[1] === 'string' ? tag[1] : '';
+      const url = httpsUrl(tag[2]);
+      if (!SHORTCODE_NAME.test(shortcode) || !url || found.has(shortcode)) continue;
+      found.set(shortcode, { shortcode, url });
+    }
+  };
+  const list = state.emojiEvent ?? null;
+  take(list);
+  for (const tag of list?.tags ?? []) {
+    if (tag[0] === 'a') take(state.emojiSets?.get(tag[1]));
+  }
+  return [...found.values()];
 }
 
 const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', nip05: '' });

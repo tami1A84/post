@@ -56,7 +56,8 @@ export function defaultStore() {
 
 const wellFormed = (list) => (Array.isArray(list) ? list.filter(isWellFormed) : []);
 
-// 記録の形：{ own, notes, reactions, profiles, relayLists, local }。local は画面の状態として読む側（store.js）が確かめる
+// 記録の形：{ own, notes, reactions, profiles, relayLists, emojiSets, local }。local は画面の状態として読む側（store.js）が確かめる。
+// emojiSets は、版を上げなくてよい（古い記録には無いので、空として読む）
 const serialize = (pubkey, record) => JSON.stringify({ v: VERSION, pubkey, ...record });
 
 // 保存したものを読む。壊れている・版が違う・鍵が違う・読めないときは null（リレーから読む）
@@ -73,6 +74,7 @@ export async function readCache(pubkey, store = defaultStore()) {
       reactions: wellFormed(data.reactions),
       profiles: wellFormed(data.profiles),
       relayLists: wellFormed(data.relayLists),
+      emojiSets: wellFormed(data.emojiSets),
       local: data.local && typeof data.local === 'object' ? data.local : {},
     };
   } catch {
@@ -83,7 +85,13 @@ export async function readCache(pubkey, store = defaultStore()) {
 // 保存する。大きすぎるときは、一覧の後ろ（古いもの）から減らす。保存できたら true
 export async function writeCache(pubkey, record, store = defaultStore()) {
   if (!isHex64(pubkey) || !store) return false;
-  const lists = { notes: [...record.notes], reactions: [...record.reactions], profiles: [...record.profiles], relayLists: [...record.relayLists] };
+  const lists = {
+    notes: [...record.notes],
+    reactions: [...record.reactions],
+    profiles: [...record.profiles],
+    relayLists: [...record.relayLists],
+    emojiSets: [...(record.emojiSets ?? [])],
+  };
   let text = serialize(pubkey, { ...record, ...lists });
   while (text.length > MAX_CHARS) {
     const key = Object.keys(lists).reduce((a, b) => (lists[a].length >= lists[b].length ? a : b));

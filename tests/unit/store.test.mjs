@@ -46,6 +46,21 @@ test('記録の往復：保存して読み直すと、投稿・プロフィー�
   assert.ok(restored.local.read.has(note.id));
 });
 
+test('カスタム絵文字の一覧（kind:10030）とセット（kind:30030）は、記録に入って読み直せる。ほかの人の一覧は使わない', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const list = signed(ALICE, { kind: 10030, tags: [['a', `30030:${ALICE.pubkey}:cats`]], created_at: TIME });
+  const cats = signed(ALICE, { kind: 30030, tags: [['d', 'cats'], ['emoji', 'cat', 'https://img.example/cat.png']], created_at: TIME });
+  const theirs = signed(BOB, { kind: 10030, tags: [], created_at: TIME });
+  absorb({ own: { emoji: list }, notes: [], reactions: [], profiles: [], relayLists: [], emojiSets: [cats] });
+  absorb({ own: { emoji: theirs }, notes: [], reactions: [], profiles: [], relayLists: [], emojiSets: [] });
+  assert.equal(getState().emojiEvent.id, list.id, '人の一覧では置き換えない');
+  const record = JSON.parse(JSON.stringify(toRecord(getState())));
+  const restored = fromRecord(record, ALICE.pubkey);
+  assert.equal(restored.emojiEvent.id, list.id);
+  assert.deepEqual([...restored.emojiSets.keys()], [`30030:${ALICE.pubkey}:cats`]);
+});
+
 test('記録の往復では、送信中の投稿（pending）は入れない', () => {
   resetAccount();
   update({ me: { pubkey: ALICE.pubkey } });

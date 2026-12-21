@@ -1,10 +1,13 @@
 // 書き込み：リアクションと取り消し、返信、新規ポスト、ミュート、ブックマーク（最後の一件の確認）、オフラインの下書き。
 // 送られた EVENT は、リレーの published で見る（署名は relay-mock が確かめる。受け付けられたものだけ OK になる）。
 import { expect, test } from '@playwright/test';
-import { BOB, ME, enterInbox } from '../support/app-helpers.mjs';
-import { trackErrors } from '../support/passkey-helpers.mjs';
+import { BOB, ME, connectRelay, enterInbox, eventsForInbox, importAccount } from '../support/app-helpers.mjs';
+import { signed } from '../support/signing.mjs';
+import { trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
 
 const published = (relay, kind) => relay.published.filter((event) => event.kind === kind);
+// カスタム絵文字の画像の代わり（1x1 の PNG。外へは出さない）
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const followsNote = (page) => page.getByRole('link', { name: /フォローの投稿です/ });
 const composeDialog = (page, name = '新規ポスト') => page.getByRole('dialog', { name, exact: true });
 const sendButton = (dialog) => dialog.getByRole('button', { name: '送信', exact: true });
@@ -109,6 +112,43 @@ test.describe('書き込み', () => {
     const [deletion] = published(relay, 5);
     expect(deletion.tags).toEqual(expect.arrayContaining([['e', reaction.id], ['k', '7']]));
     await expect(page.getByRole('button', { name: 'リアクション', exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('カスタム絵文字の一覧（kind 10030）があると、リアクションを選ぶシートはその絵文字を並べ、選ぶと :名前: と emoji タグで送られる', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await page.route('https://img.example/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }));
+    const { events, ids } = eventsForInbox();
+    const created = Math.floor(Date.now() / 1000) - 9000;
+    const pets = signed(ME.sk, { kind: 30030, tags: [['d', 'pets'], ['emoji', 'cat', 'https://img.example/cat.png']], created_at: created });
+    const list = signed(ME.sk, { kind: 10030, tags: [['emoji', 'party', 'https://img.example/party.png'], ['a', `30030:${ME.pubkey}:pets`]], created_at: created });
+    const relay = await connectRelay(page, [...events, pets, list]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+
+    await followsNote(page).click();
+    await page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+    await page.getByRole('dialog', { name: '投稿', exact: true }).getByRole('button', { name: 'リアクションを選ぶ', exact: true }).click();
+
+    const picker = page.getByRole('dialog', { name: 'リアクション', exact: true });
+    await expect(picker.getByRole('button', { name: ':party:', exact: true })).toBeVisible();
+    await expect(picker.getByRole('button', { name: ':cat:', exact: true })).toBeVisible();
+    await expect(picker.getByRole('button', { name: '👍', exact: true })).toHaveCount(0);
+    await picker.getByRole('button', { name: ':party:', exact: true }).click();
+
+    await expect.poll(() => published(relay, 7).length).toBe(1);
+    const [reaction] = published(relay, 7);
+    expect(reaction.pubkey).toBe(ME.pubkey);
+    expect(reaction.content).toBe(':party:');
+    expect(reaction.tags).toEqual(
+      expect.arrayContaining([
+        ['e', ids.bobNote],
+        ['p', BOB.pubkey],
+        ['k', '1'],
+        ['emoji', 'party', 'https://img.example/party.png'],
+      ]),
+    );
+    await expect(page.getByRole('button', { name: 'リアクション済み', exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 

@@ -1,7 +1,7 @@
 // 同期（ローカルファースト）。保存した内容を先に出し、リレーから新しい分を後から足す。
 // 読みは REQ と CLOSE だけ（relay.js）。受け取ったものは、そこで形・id・署名を確かめてある。
 // 送る先は決めない（書き込みは write.js）。ここは読むだけ。
-import { isHex64, lastTagValue, newest, tagValues } from './events.js';
+import { addressOf, isHex64, lastTagValue, newest, parseAddress, tagValues } from './events.js';
 import { queryRelays, normalizeRelayUrl } from './relay.js';
 import { FALLBACK_RELAY, fetchRelayListsFor, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
 
@@ -12,6 +12,7 @@ const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;
 const MAX_MENTION_AUTHORS = 500;
 const MAX_SAVED_AUTHORS = 500;
+const MAX_EMOJI_SET_REFS = 50; // カスタム絵文字の一覧が指すセットは、一覧の a タグから、この数まで読む
 
 const unique = (values) => [...new Set(values)];
 const pick = (events, kind, author) => newest(events.filter((event) => event.kind === kind && event.pubkey === author));
@@ -43,13 +44,24 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
   const ownUrls = unique([...readUrls, ...writeUrlsOf(own)]);
 
   const [mine, addressed] = await Promise.all([
-    query(ownUrls, [{ kinds: [0, 3, 10000, 10003], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }]),
+    query(ownUrls, [{ kinds: [0, 3, 10000, 10003, 10030], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }]),
     query(readUrls, [{ kinds: [1, 7], '#p': [me], limit: 300 }]),
   ]);
   const follow = pick(mine.events, 3, me);
   const follows = unique(tagValues(follow ?? { tags: [] }, 'p').filter(isHex64)).slice(0, MAX_FOLLOWS);
   const bookmarks = pick(mine.events, 10003, me);
   const mutes = pick(mine.events, 10000, me);
+  // カスタム絵文字の一覧（kind:10030）が指すセット（a タグ：30030:公開鍵:d）。指されたものだけを読む
+  const emoji = pick(mine.events, 10030, me);
+  const setRefs = tagValues(emoji ?? { tags: [] }, 'a')
+    .map(parseAddress)
+    .filter((ref) => ref?.kind === 30030)
+    .slice(0, MAX_EMOJI_SET_REFS);
+  const setResult = setRefs.length
+    ? await query(readUrls, [{ kinds: [30030], authors: unique(setRefs.map((ref) => ref.pubkey)), '#d': unique(setRefs.map((ref) => ref.d)) }])
+    : { events: [], reached: 0 };
+  const wantedSets = new Set(setRefs.map((ref) => `30030:${ref.pubkey}:${ref.d}`));
+  const emojiSets = setResult.events.filter((event) => event.kind === 30030 && wantedSets.has(addressOf(event)));
 
   const lists = await relayLists(follows);
   const jobs = [];
@@ -99,12 +111,13 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
   const targetIds = unique(addressed.events.filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e')).filter((id) => isHex64(id) && !have.has(id)));
   const targets = targetIds.length ? await query(unique([...ownUrls, FALLBACK_RELAY]), [{ ids: targetIds.slice(0, 200), kinds: [1] }]) : { events: [], reached: 0 };
   return {
-    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached + saved.reached + targets.reached,
+    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached + saved.reached + targets.reached + setResult.reached,
     own: {
       profile: pick(mine.events, 0, me),
       follow,
       mutes,
       bookmarks,
+      emoji,
       relay: own.event ?? null,
       read: own.read,
       write: own.write,
@@ -118,6 +131,7 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
       ...targets.events.filter((event) => event.kind === 1 && targetIds.includes(event.id)),
     ],
     reactions: addressed.events.filter((event) => event.kind === 7),
+    emojiSets,
     profiles: [...followEvents, ...names.events, ...saved.events].filter((event) => event.kind === 0),
     relayLists: [...lists.values()].map((list) => list.event).filter(Boolean),
   };

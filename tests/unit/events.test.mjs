@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isHex64, isValidEvent, isWellFormed, isNewer, newest, tagValues, lastTagValue } from '../../app/events.js';
+import { addressOf, isHex64, isValidEvent, isWellFormed, isNewer, newest, parseAddress, tagValues, lastTagValue } from '../../app/events.js';
 import { ALICE, signed } from './helpers.mjs';
 
 test('署名の合うイベントだけ、確かな形とみなす', () => {
@@ -48,4 +48,14 @@ test('タグの値を取り出す（同じ名前の、すべてと最後の一�
   assert.deepEqual(tagValues(event, 'e'), ['aa', 'cc']);
   assert.equal(lastTagValue(event, 'e'), 'cc');
   assert.equal(lastTagValue(event, 'x'), null);
+});
+
+test('住所（a タグと同じ形：種類:公開鍵:d）は、作ってから読み直せる。d が無ければ空、形が違えば読まない', () => {
+  const pubkey = 'b'.repeat(64);
+  const set = { kind: 30030, pubkey, tags: [['d', 'cats:and:more']] };
+  assert.equal(addressOf(set), `30030:${pubkey}:cats:and:more`);
+  assert.deepEqual(parseAddress(addressOf(set)), { kind: 30030, pubkey, d: 'cats:and:more' });
+  assert.equal(addressOf({ kind: 30030, pubkey, tags: [] }), `30030:${pubkey}:`);
+  assert.equal(parseAddress('30030:short:cats'), null);
+  assert.equal(parseAddress(undefined), null);
 });

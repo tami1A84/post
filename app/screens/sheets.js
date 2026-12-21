@@ -4,7 +4,7 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { BOXES, HEART, context, customEmojiOf, inboxRows, nameOf, profileOf, reactionKeyOf, reactionsTo, symbolOf } from '../model.js';
+import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, profileOf, reactionKeyOf, reactionsTo, symbolOf } from '../model.js';
 import { glyphNode } from './rows.js';
 import { shortNpub } from '../format.js';
 import { KIND } from '../write.js';
@@ -299,7 +299,7 @@ function uiBody(s, sheet) {
     case 'note-menu':
       return noteMenuBody(s, sheet.id);
     case 'react':
-      return reactBody(sheet.id);
+      return reactBody(s, sheet.id);
     case 'reactors':
       return reactorsBody(s, sheet.id);
     case 'confirm':
@@ -386,29 +386,28 @@ function noteMenuBody(s, id) {
   return { title: '投稿', nodes: [...items, actionsOf(cancel())] };
 }
 
-function reactBody(id) {
+// リアクションを選ぶ。ご自身のカスタム絵文字の一覧があれば、ハートと、その絵文字を並べる。なければ、標準の8つ
+function reactBody(s, id) {
+  const custom = customEmojisOf(s);
+  const choices = custom.length
+    ? [{ content: HEART, emoji: null }, ...custom.map((emoji) => ({ content: `:${emoji.shortcode}:`, emoji }))]
+    : EMOJI.map((symbol) => ({ content: symbol, emoji: null }));
   return {
     title: 'リアクション',
-    nodes: [
-      el(
-        'div',
-        { class: 'emoji-grid' },
-        EMOJI.map((symbol) =>
-          el('button', {
-            class: 'emoji-button',
-            type: 'button',
-            'aria-label': symbol === HEART ? 'ハート' : symbol,
-            onclick: () => {
-              dismissSheet();
-              void react(id, symbol);
-            },
-            text: symbolOf(symbol),
-          }),
-        ),
-      ),
-      actionsOf(cancel()),
-    ],
+    nodes: [el('div', { class: 'emoji-grid' }, choices.map((choice) => reactButton(id, choice))), actionsOf(cancel())],
   };
+}
+
+// 選ぶ一つ。カスタム絵文字は画像で出し、名前（:名前:）を aria-label にする
+function reactButton(id, { content, emoji }) {
+  const choose = () => {
+    dismissSheet();
+    void react(id, content, emoji);
+  };
+  if (emoji) {
+    return el('button', { class: 'emoji-button', type: 'button', 'aria-label': content, onclick: choose }, glyphNode(content, emoji));
+  }
+  return el('button', { class: 'emoji-button', type: 'button', 'aria-label': content === HEART ? 'ハート' : content, onclick: choose, text: symbolOf(content) });
 }
 
 function reactorsBody(s, id) {

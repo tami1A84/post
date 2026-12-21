@@ -4,7 +4,8 @@
 // 送る先は、ご自身の書き込み用リレーと yabu.me（インデクサーには送らない）。
 // 署名は deps.sign（鍵の操作）で行い、署名の結果が作った下書きと同じかを確かめてから送る。
 // このファイルは、鍵にもネットワークにも直接は触れない（テストでは deps を差し替える）。
-import { isHex64, isValidEvent, newest, tagValues } from './events.js';
+import { SHORTCODE_NAME, isHex64, isValidEvent, newest, tagValues } from './events.js';
+import { httpsUrl } from './format.js';
 import { npubFromHex } from './bech32.js';
 import { replyTagsFor } from './nip10.js';
 
@@ -67,19 +68,22 @@ function dedupe(tags) {
   });
 }
 
-// リアクション（kind:7）。対象の投稿者（p）と種類（k）を付ける（NIP-25）
-export function buildReactionTemplate({ target, content = HEART, now }) {
+// リアクション（kind:7）。対象の投稿者（p）と種類（k）を付ける（NIP-25）。
+// カスタム絵文字（NIP-30）は、content を :名前: にして、emoji タグに名前と https の画像を付ける。形が合わなければ null
+export function buildReactionTemplate({ target, content = HEART, emoji = null, now }) {
   if (!isHex64(target?.id) || !isHex64(target?.pubkey)) return null;
-  return {
-    kind: KIND.reaction,
-    created_at: now,
-    tags: [
-      ['e', target.id],
-      ['p', target.pubkey],
-      ['k', String(target.kind ?? KIND.note)],
-    ],
-    content,
-  };
+  const tags = [
+    ['e', target.id],
+    ['p', target.pubkey],
+    ['k', String(target.kind ?? KIND.note)],
+  ];
+  if (emoji) {
+    const shortcode = String(emoji.shortcode ?? '');
+    const url = httpsUrl(emoji.url);
+    if (!SHORTCODE_NAME.test(shortcode) || !url || content !== `:${shortcode}:`) return null;
+    tags.push(['emoji', shortcode, url]);
+  }
+  return { kind: KIND.reaction, created_at: now, tags, content };
 }
 
 // 削除の依頼（kind:5）。ご自身のものだけ。リレーによっては残ることがある（画面で伝える）

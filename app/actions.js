@@ -23,7 +23,7 @@ import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
-import { keysToRead, placedBoxes, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { keysToRead, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -357,8 +357,9 @@ function setReactionPending(id, value) {
   update({ ui: { ...s.ui, reactionPending: pending } });
 }
 
-// 押すとすぐに塗る（楽観的な更新）。失敗したら塗りを戻し、理由を書く。同じ絵文字をもう一度押すと取り消す
-export function react(targetId, content = HEART) {
+// 押すとすぐに塗る（楽観的な更新）。失敗したら塗りを戻し、理由を書く。同じ絵文字をもう一度押すと取り消す。
+// カスタム絵文字（emoji）は、content を :名前: にして送る（NIP-30）。同じ名前かどうかは、集計の鍵で比べる
+export function react(targetId, content = HEART, emoji = null) {
   const s = getState();
   const me = s.me?.pubkey;
   const target = s.notes.get(targetId);
@@ -367,7 +368,8 @@ export function react(targetId, content = HEART) {
     return undefined;
   }
   const mine = reactionsTo(s, targetId).find((event) => event.pubkey === me) ?? null;
-  const removing = mine !== null && symbolOf(mine.content) === symbolOf(content);
+  const key = emoji ? `:${emoji.shortcode}:` : symbolOf(content);
+  const removing = mine !== null && reactionKeyOf(mine) === key;
   setReactionPending(targetId, removing ? null : content);
   unlockNow();
   return (async () => {
@@ -379,7 +381,7 @@ export function react(targetId, content = HEART) {
         getState().reactions.delete(mine.id);
       }
       if (!removing) {
-        const template = buildReactionTemplate({ target, content, now: now() });
+        const template = buildReactionTemplate({ target, content, emoji, now: now() });
         const sent = await writeSigned({ template, author: me, urls }, deps());
         if (!sent.ok) throw sent;
         getState().reactions.set(sent.event.id, sent.event);
