@@ -118,6 +118,78 @@ test.describe('書き込み', () => {
     await expectTypingAreaShown(page, bodyField(reply), area, { atEnd: true });
   });
 
+  test('新規ポスト：キーボードが出ても、入力欄は見えている場所の中にあり、打っている行も残る（issue #22）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    const area = { offsetTop: 0, height: 340 };
+    await showVisibleArea(page, area);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0); // 開くアニメーションが終わってから測る
+    await expectTypingAreaShown(page, bodyField(compose), area);
+
+    // 長く打っても、打っている行は見えている場所の中に残る
+    await bodyField(compose).fill(Array.from({ length: 8 }, (_, index) => `行 ${index + 1}`).join('\n'));
+    await expectTypingAreaShown(page, bodyField(compose), area, { atEnd: true });
+  });
+
+  test('幅が変わったあと（回転など）も、本文の欄は中身の全部の高さを持つ（下の行が欄の中で隠れない）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    const field = bodyField(compose);
+    const long = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ'.repeat(2);
+    await field.fill([long, long, long].join('\n'));
+
+    // 幅を狭めて、見えている場所が変わったことを知らせる（実機では visualViewport の resize が来る）
+    await page.setViewportSize({ width: 320, height: 812 });
+    await page.evaluate(() => window.__fakeViewport.dispatchEvent(new Event('resize')));
+    expect(await field.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  });
+
+  test('キーボードが出て見えている場所が短いあいだは、項目のあいだと下の余白を詰めて、入力欄を広くする（issue #22）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    // ホームバーのある端末では、下の余白（safe-area）が 34px ある。キーボードが出ているあいだは、それを空けない
+    await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '34px'));
+    const area = { offsetTop: 0, height: 340 };
+    await showVisibleArea(page, area);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await bodyField(compose).fill(Array.from({ length: 8 }, (_, index) => `行 ${index + 1}`).join('\n'));
+
+    expect(await compose.locator('.compose__dock').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom))).toBe(8);
+    // 詰めたぶん、打っている行の上に 6 行ぶん見える（詰めないときは 4 行に届かない）
+    const shown = await bodyField(compose).evaluate(
+      (el, { top, bottom }) => {
+        const pane = el.closest('.compose__page').getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const line = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2;
+        return { px: Math.min(box.bottom, pane.bottom, bottom) - Math.max(box.top, pane.top, top), line };
+      },
+      { top: area.offsetTop, bottom: area.offsetTop + area.height },
+    );
+    expect(shown.px).toBeGreaterThanOrEqual(shown.line * 6 - 1);
+    await expectTypingAreaShown(page, bodyField(compose), area, { atEnd: true });
+  });
+
+  test('シートで指を動かしても、スクロールは後ろの一覧へ渡らない（overscroll を止める）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    // 後ろの一覧が動くかは、iPhone の Safari でしか確かめられないので、スクロールの渡し先を止める値で確かめる
+    const chain = await page.evaluate(() => ({
+      sheet: getComputedStyle(document.querySelector('dialog.sheet.compose')).overscrollBehaviorY,
+      page: getComputedStyle(document.querySelector('.compose__page')).overscrollBehaviorY,
+    }));
+    expect(chain).toEqual({ sheet: 'contain', page: 'contain' });
+  });
+
   test('新規ポストは、初めての投稿も公開の確認なしで送られる。二つ目も同じ', async ({ page, context }) => {
     const { relay } = await enterInbox(page, context);
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
