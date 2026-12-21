@@ -20,3 +20,4 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - 通知（返信・メンション・リアクション）は、別の画面を作らず受信に混ぜます。
 - ガイドに書かれていない、鍵・署名・公開する書き込み・送り先のリレー・新しい画面に関わる判断は、実装する前に人間に確認してください。
 - atwig.xyz への引っ越し（オーナーの決定、2026-12-21、連絡先 issue #20）：4つのアプリを contact・message・post・relay の .atwig.xyz にまとめる。`post.atwig.xyz` で動くときだけ、パスキーの rpId を `atwig.xyz`（4つで共通）にし、パスキーを作ってよい場所にも入れる（`app/origin.js`）。www.npost.xyz での動きは変えない。
+- 人の投稿の一覧の新規ポストは、その人へのメンション（本文「@名前 」）を入れて開く。連絡先のカードからは `#/person/<公開鍵>/compose` で開く（その人の一覧に置き換えてから新規ポストを開く。オーナーの依頼、連絡先 issue #20。`app/actions.js` の `openMention`）。

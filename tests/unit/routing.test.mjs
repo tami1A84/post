@@ -16,6 +16,10 @@ test('経路：受信・メールボックス・箱・人・投稿を読む', ()
   assert.deepEqual(parseRoute('#/box/vip'), { name: 'box', box: 'vip' });
   assert.deepEqual(parseRoute('#/inbox'), { name: 'box', box: 'inbox' });
   assert.deepEqual(parseRoute(`#/person/${BOB.pubkey}`), { name: 'person', pubkey: BOB.pubkey });
+  // 連絡先から：その人へのメンションを入れた新規ポストを開く（issue #20）
+  assert.deepEqual(parseRoute(`#/person/${BOB.pubkey}/compose`), { name: 'person', pubkey: BOB.pubkey, compose: true });
+  assert.deepEqual(parseRoute(`#/person/${BOB.pubkey}/other`), { name: 'notFound' });
+  assert.deepEqual(parseRoute('#/person/npub1x/compose'), { name: 'notFound' });
   assert.deepEqual(parseRoute(`#/e/${neventFromHex(ID, { author: BOB.pubkey, kind: 1 })}`), { name: 'note', id: ID });
   assert.deepEqual(parseRoute(`#/e/${ID}`), { name: 'note', id: ID });
   assert.deepEqual(parseRoute('#/box/nope'), { name: 'notFound' });

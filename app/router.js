@@ -3,6 +3,7 @@
 //   #/mailboxes          メールボックス（いちばん上の親）
 //   #/box/<箱>            受信・VIP・送信済み・下書き・ブックマーク・ミュート
 //   #/person/<公開鍵>     その人の投稿の一覧
+//   #/person/<公開鍵>/compose  その人の投稿の一覧を開き、その人へのメンションを入れた新規ポストを開く（連絡先から。issue #20）
 //   #/e/<nevent|note|16進>  1件の投稿を読む画面
 //   #/keys               鍵とセキュリティ（アカウントの一覧から開く）
 import { decodeEntity } from './bech32.js';
@@ -34,6 +35,7 @@ export function parseRoute(hash) {
   if (head === 'inbox' && parts.length === 1) return { name: 'box', box: 'inbox' };
   if (head === 'box' && parts.length === 2 && BOX_IDS.includes(arg)) return { name: 'box', box: arg };
   if (head === 'person' && parts.length === 2 && isHex64(arg)) return { name: 'person', pubkey: arg };
+  if (head === 'person' && parts.length === 3 && isHex64(arg) && parts[2] === 'compose') return { name: 'person', pubkey: arg, compose: true };
   if (head === 'e' && parts.length === 2) {
     try {
       const entity = decodeEntity(arg);

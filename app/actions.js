@@ -24,7 +24,7 @@ import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
-import { customEmojisOf, keysToRead, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -309,6 +309,14 @@ export function keepDraft(draft, message) {
 export function discardDraft(id) {
   const s = getState();
   setLocal({ drafts: s.local.drafts.filter((draft) => draft.id !== id) });
+}
+
+// その人へのメンションを入れた新規ポスト（人の投稿の一覧の ✎ と、連絡先からの #/person/<公開鍵>/compose）。
+// 本文は「@名前 」で始まり、送るときに nostr:npub… と p タグになる（write.js の resolveMentions）
+export function openMention(pubkey) {
+  if (!isHex64(pubkey)) return openCompose();
+  const name = nameOf(getState(), pubkey);
+  openCompose({ text: `@${name} `, mentions: [{ name, pubkey }] });
 }
 
 // 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真
