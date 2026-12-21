@@ -41,9 +41,16 @@ test('画像の URL は https だけ通す', () => {
 
 test('プロフィールは、形が違えば空の値になる', () => {
   const event = signed(ALICE, { kind: 0, content: JSON.stringify({ name: 'a', picture: 'https://p.example/x.jpg', nip05: 'a@x.example' }) });
-  assert.deepEqual(parseProfile(event), { name: 'a', display_name: '', picture: 'https://p.example/x.jpg', nip05: 'a@x.example' });
+  assert.deepEqual(parseProfile(event), { name: 'a', display_name: '', picture: 'https://p.example/x.jpg', nip05: 'a@x.example', lud16: '' });
   assert.deepEqual(parseProfile(signed(ALICE, { kind: 1, content: '{}' })).name, '');
   assert.equal(parseProfile(signed(ALICE, { kind: 0, content: 'not json' })).name, '');
+});
+
+test('プロフィールの lud16（ZAP の受け取り先）は、文字だけ読む', () => {
+  const withAddress = signed(ALICE, { kind: 0, content: JSON.stringify({ lud16: ' alice@x.example ' }) });
+  assert.equal(parseProfile(withAddress).lud16, 'alice@x.example');
+  const notText = signed(ALICE, { kind: 0, content: JSON.stringify({ lud16: 12 }) });
+  assert.equal(parseProfile(notText).lud16, '');
 });
 
 test('時刻の表示：今日は時刻、昨日は「昨日」、一週間以内は曜日、それより前は日付', () => {

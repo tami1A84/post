@@ -59,7 +59,7 @@ export function httpsUrl(value) {
 
 // 相手のプロフィール（kind:0）の内容を、表示に使う形にする。形が違えば空の値
 export function parseProfile(event) {
-  const empty = { name: '', display_name: '', picture: '', nip05: '' };
+  const empty = { name: '', display_name: '', picture: '', nip05: '', lud16: '' };
   if (!event || !isWellFormed(event) || event.kind !== 0) return empty;
   let data;
   try {
@@ -73,6 +73,8 @@ export function parseProfile(event) {
     display_name: cleanLine(data.display_name, 100),
     picture: httpsUrl(data.picture) ?? '',
     nip05: cleanLine(data.nip05, 254),
+    // ライトニングアドレス（ZAP の受け取り先）。形の確かめは lnurl.js の lnurlPayUrl がする
+    lud16: cleanLine(data.lud16, 254),
   };
 }
 

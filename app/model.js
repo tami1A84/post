@@ -120,7 +120,7 @@ export function insertShortcode(text, start, end, shortcode) {
   return { text: source.slice(0, from) + token + source.slice(to), caret: from + token.length };
 }
 
-const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', nip05: '' });
+const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', nip05: '', lud16: '' });
 const profileMemo = new WeakMap();
 
 // 相手の名前など（kind:0 を読んだ結果。読めないときは空）。ご自身の kind:0 は、同期で state.profile に入る（profiles には入らない）

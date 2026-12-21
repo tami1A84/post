@@ -992,6 +992,31 @@ a.sheet__item {
   user-select: none;
 }
 
+/* ── ZAP（flow.zap）。受け取れない人の ₿ は薄く、押せない ── */
+.toolbar__button:disabled {
+  opacity: 0.35;
+}
+
+/* ZAP の金額の欄。入力の文字は 16px 相当以上（foundation.type）。プリセットはない */
+.zap-amount {
+  box-sizing: border-box;
+  width: 100%;
+  margin: var(--gap-md) 0;
+  padding: var(--gap-md);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-quote);
+  color: var(--label);
+  font: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 請求書は、長い文字列を折り返して出す（foundation.type の npub・鍵と同じ等幅） */
+.zap-invoice__text {
+  font: var(--text-mono);
+  overflow-wrap: anywhere;
+}
+
 /* ── 新規ポスト（pattern.compose）と、シート（下から出る <dialog>） ── */
 
 dialog.sheet {

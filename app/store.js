@@ -50,6 +50,7 @@ function freshState() {
     ui: {
       sheet: null, // 開いているシート（種類と中身）
       compose: null, // 新規ポストのシート（開いているときだけ）
+      zap: null, // ZAP のシート（開いているときだけ。金額の状態。zap-flow.js）
       notice: '',
       unreadOnly: false,
       narrow: { saved: false, reply: false, mention: false, image: false, vip: false, today: false },

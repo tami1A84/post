@@ -113,6 +113,11 @@ export async function exportSecretHex(keyInfo) {
   return nosskey().exportNostrKey(keyInfo);
 }
 
+// 鍵のキャッシュを空にする。このあとの unlockForWrite で、必ず Face ID を求める（ZAP は送るたびに確認する。オーナーの決定、2026-12-21）
+export function clearKeyCache() {
+  nosskey().clearAllCachedKeys();
+}
+
 // 鍵を取り出す確認（Face ID）が進んでいるあいだ、その終わりを待つ。WebAuthn は一度に一つしか開けず、
 // 取り出しの途中で署名を始めると「A request is already pending」で失敗するため
 let unlocking = null;

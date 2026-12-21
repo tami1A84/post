@@ -4,6 +4,7 @@
 import { absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, toRecord, touch, update, MAX_DRAFTS } from './store.js';
 import * as passkey from './passkey.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
+import { forgetNwcUri } from './nwc-store.js';
 import { fetchNotesByIds, fetchThread, syncAccount, threadUrls } from './sync.js';
 import {
   HEART,
@@ -104,6 +105,8 @@ export async function leaveAccount() {
   clearTimeout(persistTimer);
   resetAccount();
   if (pubkey) await forgetCache(pubkey, defaultStore());
+  // ZAP のウォレットの接続情報も、この端末から消す（ログアウトと削除のどちらでも。flow.signin）
+  if (pubkey) forgetNwcUri(pubkey);
   clearBadge();
 }
 
