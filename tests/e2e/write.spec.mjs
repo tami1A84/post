@@ -76,6 +76,20 @@ async function expectHeadersNotCut(field) {
   expect(cut).toEqual([]);
 }
 
+// 本文より上の見出し・「返信先」・引用が、見えている場所の中でどれだけ見えているか（全部見えていれば、shown は height と同じ）
+async function headerShown(field) {
+  return field.evaluate((area) => {
+    const page = area.closest('.compose__page');
+    const pane = page.getBoundingClientRect();
+    return [...page.children]
+      .filter((child) => child.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .map((child) => {
+        const box = child.getBoundingClientRect();
+        return { shown: Math.round(Math.min(box.bottom, pane.bottom) - Math.max(box.top, pane.top)), height: Math.round(box.height) };
+      });
+  });
+}
+
 test.describe('書き込み', () => {
   test('ハートで署名つきのリアクション（kind 7）が送られ、もう一度押すと取り消し（kind 5）が送られる', async ({ page, context }) => {
     const errors = trackErrors(page);
@@ -351,6 +365,42 @@ test.describe('書き込み', () => {
       await bodyField(compose).fill('');
       await compose.getByRole('button', { name: '閉じる', exact: true }).click();
       await expect(compose).toHaveCount(0);
+    }
+  });
+
+  test('キーボードが出ているあいだ、シートの上端は見えている場所の近く（余白 8px）にあり、ステータスバー（safe-top）の下に置く', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await showVisibleArea(page, { offsetTop: 0, height: 340 });
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    const top = () => compose.evaluate((el) => el.getBoundingClientRect().top);
+    expect(await top()).toBeCloseTo(8, 0);
+    // ホーム画面のアプリ（ノッチのある端末）では、上の 47px がステータスバー。シートは、その下に置く
+    await page.evaluate(() => document.documentElement.style.setProperty('--safe-top', '47px'));
+    expect(await top()).toBeCloseTo(47, 0);
+  });
+
+  test('返信：キーボードが出ていても、開いたときは「返信」の見出しと「返信先」の行が全部見える（340px と 360px）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await followsNote(page).click();
+    await expect(page.locator('.reader__body')).toBeVisible();
+    for (const height of [340, 360]) {
+      const area = { offsetTop: 0, height };
+      await showVisibleArea(page, area);
+      await page.getByRole('button', { name: '返信', exact: true }).click();
+      const reply = page.getByRole('dialog', { name: '返信', exact: true });
+      await expect.poll(() => reply.evaluate((el) => el.getAnimations().length)).toBe(0);
+      await expect(bodyField(reply)).toBeFocused();
+      const items = await headerShown(bodyField(reply));
+      expect(items.map(({ shown, height }) => shown - height)).toEqual(items.map(() => 0));
+      await expectTypingAreaShown(page, bodyField(reply), area);
+
+      await bodyField(reply).fill('');
+      await reply.getByRole('button', { name: '閉じる', exact: true }).click();
+      await expect(reply).toHaveCount(0);
     }
   });
 });

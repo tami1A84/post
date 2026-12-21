@@ -353,7 +353,7 @@ function openView(compose, state) {
   const reveal = () => revealInput(page, textarea, mirror);
 
   // 見えている場所（visualViewport）に、シートを合わせる。キーボードが出ると、見えている場所はずれたり縮んだりする。
-  // 上端は、見えている場所の上端から 2.75rem 下。高さは、見えている場所の高さから同じだけ引く（CSS の dialog.sheet.compose）。
+  // 上端は、見えている場所の上端から 2.75rem 下（キーボードが出ているあいだは 8px。ステータスバーの下に置く。CSS の dialog.sheet.compose と .compose--short）。高さは、見えている場所の高さから同じだけ引く。
   // 見出しと × は見えたまま、写真を添えるボタンがキーボードの上に来る
   const viewport = window.visualViewport;
   const place = () => {

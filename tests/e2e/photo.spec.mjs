@@ -112,15 +112,16 @@ async function showVisibleArea(page, { offsetTop, height }) {
   );
 }
 
-// シートは、見えている場所に合わせる。下端は見えている場所の下（キーボードの上）に来て、上端は見えている場所の上から、いつもと同じ位置
-async function expectSheetInArea(dialog, before, { offsetTop, height }) {
+// シートは、見えている場所に合わせる。下端は見えている場所の下（キーボードの上）に来る。
+// 上端は、キーボードが出ているあいだは見えている場所の上端の近く（8px。compose--short で上げる。ステータスバーの下に置く）
+async function expectSheetInArea(dialog, { offsetTop, height }) {
   const bottom = async () => {
     const box = await dialog.boundingBox();
     return box.y + box.height;
   };
   await expect.poll(bottom).toBeCloseTo(offsetTop + height, 0);
   const box = await dialog.boundingBox();
-  expect(box.y).toBeCloseTo(offsetTop + before.y, 0);
+  expect(box.y).toBeCloseTo(offsetTop + 8, 0);
   const close = await dialog.getByRole('button', { name: '閉じる', exact: true }).boundingBox();
   const addPhoto = await dialog.getByRole('button', { name: '写真を添える', exact: true }).boundingBox();
   expect(close.y).toBeGreaterThanOrEqual(offsetTop); // × は見えている場所の中にある
@@ -330,10 +331,10 @@ test.describe('写真', () => {
     // 見えている場所が、キーボードの分だけ縮む
     const keyboard = 300;
     await showVisibleArea(page, { offsetTop: 0, height: screenHeight - keyboard });
-    await expectSheetInArea(dialog, before, { offsetTop: 0, height: screenHeight - keyboard });
+    await expectSheetInArea(dialog, { offsetTop: 0, height: screenHeight - keyboard });
 
     // 見えている場所が下へずれる（入力の欄を見せるため、iPhone が動かすことがある）。シートの上端も、いっしょに下がる
     await showVisibleArea(page, { offsetTop: 40, height: screenHeight - keyboard });
-    await expectSheetInArea(dialog, before, { offsetTop: 40, height: screenHeight - keyboard });
+    await expectSheetInArea(dialog, { offsetTop: 40, height: screenHeight - keyboard });
   });
 });

@@ -1309,6 +1309,13 @@ dialog.sheet.compose {
   max-height: none;
 }
 
+/* キーボードが出ているあいだ（compose--short）は、シートの上端を見えている場所の上端の近く（8px）へ上げ、「返信」の見出しと返信先の行を見せる場所を増やす。
+   ただし、ステータスバーの下には置く（ホーム画面のアプリでは safe-top の分が上に残る） */
+dialog.sheet.compose--short {
+  top: calc(var(--view-top) + max(var(--safe-top), var(--gap-sm)));
+  height: calc(var(--view-height) - max(var(--safe-top), var(--gap-sm)));
+}
+
 .compose .sheet__inner {
   height: 100%;
   min-height: 100%;
