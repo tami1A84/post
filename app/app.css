@@ -1229,6 +1229,13 @@ dialog.sheet--popover .sheet__title {
   font: var(--text-headline);
 }
 
+/* リアクションを選ぶシートのカスタム絵文字：文字の絵文字と同じくらいの大きさに、枠の中央へ */
+.emoji-button .emoji-img {
+  width: 1.5em;
+  height: 1.5em;
+  vertical-align: middle;
+}
+
 .person-row {
   display: flex;
   align-items: center;

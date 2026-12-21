@@ -78,3 +78,18 @@ export function lastTagValue(event, name) {
   const values = tagValues(event, name);
   return values.length ? values[values.length - 1] : null;
 }
+
+// NIP-30 のカスタム絵文字の名前（:名前: の中身）。英数字と _ だけ
+export const SHORTCODE_NAME = /^[A-Za-z0-9_]{1,64}$/;
+
+// 置き換えられるイベントの住所（a タグと同じ形：種類:公開鍵:d）。d タグが無ければ空の d
+export function addressOf(event) {
+  return `${event.kind}:${event.pubkey}:${tagValues(event, 'd')[0] ?? ''}`;
+}
+
+// a タグの値（種類:公開鍵:d）を読む。形が違えば null
+const ADDRESS = /^(\d{1,5}):([0-9a-f]{64}):(.*)$/;
+export function parseAddress(value) {
+  const match = ADDRESS.exec(String(value ?? ''));
+  return match ? { kind: Number(match[1]), pubkey: match[2], d: match[3] } : null;
+}

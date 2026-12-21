@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -127,6 +127,45 @@ test('リアクションの集計と、自分のリアクション（取り消�
   assert.equal(summary.mine.id, mine.id);
   assert.equal(symbolOf('+'), '♡');
   assert.equal(reactionsTo(state, target.id).length, 2);
+});
+
+test('カスタム絵文字の一覧：ご自身の kind:10030 の emoji タグ（先）と、その a タグが指すセットの emoji タグ。名前は先のもの、https の画像だけ', () => {
+  const pubkey = ALICE.pubkey;
+  const list = signed(ALICE, {
+    kind: 10030,
+    tags: [
+      ['emoji', 'party', 'https://img.example/party.png'],
+      ['emoji', 'bad-name', 'https://img.example/bad.png'],
+      ['emoji', 'plain', 'http://img.example/plain.png'],
+      ['a', `30030:${pubkey}:cats`],
+      ['a', `30030:${pubkey}:missing`],
+    ],
+    created_at: TIME,
+  });
+  const cats = signed(ALICE, {
+    kind: 30030,
+    tags: [
+      ['d', 'cats'],
+      ['emoji', 'party', 'https://img.example/other.png'],
+      ['emoji', 'cat', 'https://img.example/cat.png'],
+    ],
+    created_at: TIME,
+  });
+  const state = { emojiEvent: list, emojiSets: new Map([[`30030:${pubkey}:cats`, cats]]) };
+  assert.deepEqual(customEmojisOf(state), [
+    { shortcode: 'party', url: 'https://img.example/party.png' },
+    { shortcode: 'cat', url: 'https://img.example/cat.png' },
+  ]);
+  assert.deepEqual(customEmojisOf({ emojiEvent: null, emojiSets: new Map() }), []);
+});
+
+test('カスタム絵文字の反応：:名前: は切らずに出し、画像の有無にかかわらず同じ鍵にまとめる', () => {
+  assert.equal(symbolOf(':party_parrot:'), ':party_parrot:');
+  assert.equal(symbolOf('abcdef'), 'abcd', '名前ではない内容は、従来どおり先頭の4文字');
+  const withImage = signed(BOB, { kind: 7, content: ':party:', tags: [['emoji', 'party', 'https://img.example/party.png']] });
+  const withoutImage = signed(CAROL, { kind: 7, content: ':party:' });
+  assert.equal(reactionKeyOf(withImage), ':party:');
+  assert.equal(reactionKeyOf(withoutImage), ':party:');
 });
 
 test('返信は古い順。ミュートした人の返信は出さない', () => {

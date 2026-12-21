@@ -97,3 +97,23 @@ test('ブックマークした投稿の相手は、フォローしていなく�
   const later = await syncAccount(ALICE.pubkey, { query, relays, relayLists, now, knownIds: new Set([note.id]), bookmarkedAuthors: [BOB.pubkey] });
   assert.ok(later.profiles.some((event) => event.id === profile.id), '端末にある保存の投稿の相手も入る');
 });
+
+test('カスタム絵文字の一覧（kind:10030）が指すセットは、ご自身の読み先から取る。一覧が指していないセットは入れない', async () => {
+  const setCats = signed(ALICE, { kind: 30030, tags: [['d', 'cats'], ['emoji', 'cat', 'https://img.example/cat.png']], created_at: TIME });
+  const setDogs = signed(ALICE, { kind: 30030, tags: [['d', 'dogs'], ['emoji', 'dog', 'https://img.example/dog.png']], created_at: TIME });
+  const list = signed(ALICE, { kind: 10030, tags: [['a', `30030:${ALICE.pubkey}:cats`]], created_at: TIME });
+  const setReads = [];
+  const query = async (urls, filters) => {
+    if (filters.some((filter) => filter.kinds?.includes(10030))) return { events: [list], reached: 1 };
+    if (filters.some((filter) => filter.kinds?.includes(30030))) {
+      setReads.push({ urls, filters });
+      return { events: [setCats, setDogs], reached: 1 };
+    }
+    return { events: [], reached: 1 };
+  };
+  const result = await syncAccount(ALICE.pubkey, { query, relays, relayLists, now: () => TIME + 200 });
+  assert.equal(result.own.emoji?.id, list.id, '一覧は、同期の結果に入る');
+  assert.deepEqual(result.emojiSets.map((event) => event.id), [setCats.id], '一覧が指したセットだけ');
+  assert.equal(setReads.length, 1);
+  assert.ok(setReads[0].urls.some((url) => url.includes('read.example')), 'ご自身の読み先から読む');
+});

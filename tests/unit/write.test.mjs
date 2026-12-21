@@ -47,6 +47,22 @@ test('リアクション：対象の投稿（e）、投稿者（p）、種類（
   assert.equal(buildReactionTemplate({ target: { id: 'bad', pubkey: BOB.pubkey }, now: NOW }), null);
 });
 
+test('カスタム絵文字のリアクション（NIP-30）：content は :名前:、emoji タグに名前と https の画像。形が合わなければ作らない', () => {
+  const target = { id: ID_A, pubkey: BOB.pubkey, kind: 1 };
+  const emoji = { shortcode: 'party', url: 'https://img.example/party.png' };
+  const template = buildReactionTemplate({ target, content: ':party:', emoji, now: NOW });
+  assert.equal(template.content, ':party:');
+  assert.deepEqual(template.tags, [
+    ['e', ID_A],
+    ['p', BOB.pubkey],
+    ['k', '1'],
+    ['emoji', 'party', 'https://img.example/party.png'],
+  ]);
+  assert.equal(buildReactionTemplate({ target, content: ':party:', emoji: { ...emoji, url: 'http://img.example/party.png' }, now: NOW }), null, 'https 以外の画像は送らない');
+  assert.equal(buildReactionTemplate({ target, content: ':other:', emoji, now: NOW }), null, 'content と名前が違えば送らない');
+  assert.equal(buildReactionTemplate({ target, content: ':a b:', emoji: { shortcode: 'a b', url: emoji.url }, now: NOW }), null, '名前は英数字と _ だけ');
+});
+
 test('削除：ご自身の id を e タグに、種類を k タグに', () => {
   const template = buildDeletionTemplate({ ids: [ID_A, 'x'], kinds: [1, 1], now: NOW });
   assert.equal(template.kind, KIND.deletion);

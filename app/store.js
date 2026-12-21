@@ -1,7 +1,7 @@
 // 画面が読む状態。リレーから読んだ内容は sync の結果を absorb で入れる（新しい方を残す）。
 // 端末に保存する形は toRecord / fromRecord で行き来する。端末だけの記録（既読・下書き・VIP・箱の並び）も、同じ記録に入れる。
 // 書き込みの途中の投稿は、一時的な id（pending:…）で notes に入る。保存には入れない。
-import { isHex64, isNewer, isWellFormed, tagValues } from './events.js';
+import { addressOf, isHex64, isNewer, isWellFormed, tagValues } from './events.js';
 import { parseRelayTags } from './relay-list.js';
 
 export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'bookmarks', 'mutes']);
@@ -10,6 +10,7 @@ const MAX_REACTIONS = 800;
 const MAX_PROFILES = 1500;
 const MAX_RELAY_LISTS = 1500;
 const MAX_READ = 4000;
+const MAX_EMOJI_SETS = 200;
 const MAX_DRAFTS = 50;
 
 export function defaultLocal() {
@@ -33,6 +34,8 @@ function freshState() {
     follows: new Set(),
     mutesEvent: null, // 自分の kind:10000
     bookmarksEvent: null, // 自分の kind:10003
+    emojiEvent: null, // 自分の kind:10030（カスタム絵文字の一覧）
+    emojiSets: new Map(), // 住所（30030:公開鍵:d）→ kind:30030（一覧が指すセット）
     relayEvent: null, // 自分の kind:10002
     relays: { read: [], write: [] },
     notes: new Map(), // id → kind:1
@@ -108,6 +111,7 @@ export function absorb(patch) {
   const followEvent = replaceable(s.followEvent, patch.own.follow, 3, pubkey);
   const mutesEvent = replaceable(s.mutesEvent, patch.own.mutes, 10000, pubkey);
   const bookmarksEvent = replaceable(s.bookmarksEvent, patch.own.bookmarks, 10003, pubkey);
+  const emojiEvent = replaceable(s.emojiEvent, patch.own.emoji, 10030, pubkey);
   const relayEvent = replaceable(s.relayEvent, patch.own.relay, 10002, pubkey);
 
   for (const event of patch.notes) if (isWellFormed(event)) s.notes.set(event.id, event);
@@ -126,10 +130,17 @@ export function absorb(patch) {
     if (!current || isNewer(event, current)) s.relayLists.set(event.pubkey, event);
   }
   cap(s.relayLists, MAX_RELAY_LISTS);
+  for (const event of patch.emojiSets ?? []) {
+    if (!isWellFormed(event) || event.kind !== 30030) continue;
+    const address = addressOf(event);
+    const current = s.emojiSets.get(address);
+    if (!current || isNewer(event, current)) s.emojiSets.set(address, event);
+  }
+  cap(s.emojiSets, MAX_EMOJI_SETS);
 
   const follows = followEvent === s.followEvent ? s.follows : followsOf(followEvent);
   const relays = relayEvent === s.relayEvent ? s.relays : { read: patch.own.read, write: patch.own.write };
-  update({ profile, followEvent, follows, mutesEvent, bookmarksEvent, relayEvent, relays });
+  update({ profile, followEvent, follows, mutesEvent, bookmarksEvent, emojiEvent, relayEvent, relays });
 }
 
 function followsOf(event) {
@@ -140,11 +151,12 @@ function followsOf(event) {
 export function toRecord(s) {
   const notes = [...s.notes.values()].filter((event) => !s.pending.has(event.id));
   return {
-    own: [s.profile, s.followEvent, s.mutesEvent, s.bookmarksEvent, s.relayEvent].filter(Boolean),
+    own: [s.profile, s.followEvent, s.mutesEvent, s.bookmarksEvent, s.emojiEvent, s.relayEvent].filter(Boolean),
     notes,
     reactions: [...s.reactions.values()],
     profiles: [...s.profiles.values()].slice(-MAX_PROFILES),
     relayLists: [...s.relayLists.values()].slice(-MAX_RELAY_LISTS),
+    emojiSets: [...s.emojiSets.values()].slice(-MAX_EMOJI_SETS),
     local: {
       read: [...s.local.read].slice(-MAX_READ),
       baseline: s.local.baseline,
@@ -173,12 +185,14 @@ export function fromRecord(record, pubkey) {
     follows: followsOf(followEvent),
     mutesEvent: own(10000),
     bookmarksEvent: own(10003),
+    emojiEvent: own(10030),
     relayEvent,
     relays: relayEvent ? parseRelayTags(relayEvent.tags) : { read: [], write: [] },
     notes,
     reactions,
     profiles,
     relayLists,
+    emojiSets: new Map((record.emojiSets ?? []).filter((event) => event.kind === 30030).map((event) => [addressOf(event), event])),
     local: sanitizeLocal(record.local),
   };
 }
