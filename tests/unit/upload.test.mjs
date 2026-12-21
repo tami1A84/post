@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_SERVER,
   MAX_SERVERS,
   SERVER_LIST_KIND,
   UPLOAD_AUTH_KIND,
@@ -151,7 +152,6 @@ test('写真の URL は本文の末尾に一行で入る（本文が空なら、
 
 test('送れなかった理由は、わかる文にする（知らない理由は、既定の文）。送り先がないときは、一覧のことを伝える', () => {
   assert.match(uploadErrorText(new UploadError('payment')), /支払い/);
-  assert.match(uploadErrorText(new UploadError('no-server')), /kind:10063/);
   assert.equal(uploadErrorText(new UploadError('nonsense')), uploadErrorText(new UploadError('failed')));
   assert.equal(uploadErrorText(undefined), uploadErrorText(new UploadError('failed')));
 });
@@ -174,15 +174,12 @@ test('写真は描き直され、先頭の送り先へ PUT され、受け付け
   assert.equal(event.tags.some((tag) => tag[0] === 'u' || tag[0] === 'method' || tag[0] === 'payload'), false, 'NIP-98 のタグは使わない');
 });
 
-test('送り先が一覧になければ、署名も通信もせずに no-server で止める', async () => {
-  let signCalled = false;
-  const { fetchFn, calls } = fetchQueue([]);
-  await assert.rejects(
-    uploadImage(original(), deps({ fetchFn, query: queryWith([]).query, sign: async (t) => { signCalled = true; return signFake(t); } })),
-    (error) => error instanceof UploadError && error.code === 'no-server',
-  );
-  assert.equal(signCalled, false);
-  assert.equal(calls.length, 0);
+test('送り先の一覧がなければ、規定のサーバー（blossoml3001.site）へ送る', async () => {
+  const { fetchFn, calls } = fetchQueue([accepted(`${DEFAULT_SERVER}/${PHOTO_SHA}.jpg`)]);
+  const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([]).query }));
+  assert.equal(url, `${DEFAULT_SERVER}/${PHOTO_SHA}.jpg`);
+  assert.equal(calls[0].url, 'https://blossoml3001.site/upload');
+  assert.equal(DEFAULT_SERVER, 'https://blossoml3001.site');
 });
 
 test('先頭の送り先が受け付けなければ、次の送り先へ送る。受け付けられたら、そこで止まる', async () => {

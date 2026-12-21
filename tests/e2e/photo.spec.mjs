@@ -11,10 +11,10 @@ const SERVER = 'https://blossom.example.test';
 const UPLOAD_URL = `${SERVER}/upload`;
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, Content-Type', 'access-control-allow-methods': 'GET, PUT, OPTIONS' };
 const WARNING = '一覧にも出ます'; // 写真の注意の文。出さない（オーナーの指示、2026-12-20）
-const NO_SERVER = '写真を送るサーバーが見つかりませんでした。サーバーの一覧（kind:10063）を、リレーに公開してから、もう一度送ってください。';
 
 // ご自身の送り先の一覧（BUD-03）。テストのリレーに置く
 const serverList = () => signed(ME.sk, { kind: 10063, tags: [['server', SERVER]] });
+const DEFAULT_SERVER = 'https://blossoml3001.site'; // 一覧がないときの規定のサーバー
 const FINAL = `${SERVER}/9d2c1e.jpg`; // 受け付けた写真の場所（固定。返事の sha256 は、送られた写真のもの）
 
 const published = (relay, kind) => relay.published.filter((event) => event.kind === kind);
@@ -28,19 +28,20 @@ const photoOf = (dialog) => dialog.getByRole('img', { name: '選んだ写真', e
 
 // Blossom サーバーの代わり。送られた要求を記録し、PUT /upload の応答は uploadReply で決める（省くと受け付ける）。
 // 受け付けた写真の場所（/<sha256>.jpg）は、image の中身を返す（欄の画像が、本当に読めることを確かめるため）
-async function serveBlossom(page, { uploadReply, image }) {
+async function serveBlossom(page, { uploadReply, image, server = SERVER }) {
   const blossom = { uploads: [] };
-  await page.route(`${SERVER}/**`, async (route) => {
+  const location = `${server}/9d2c1e.jpg`;
+  await page.route(`${server}/**`, async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
-    if (request.url() === UPLOAD_URL && request.method() === 'PUT') {
+    if (request.url() === `${server}/upload` && request.method() === 'PUT') {
       blossom.uploads.push(request);
       const bytes = request.postDataBuffer();
       const hash = sha256(bytes);
-      const reply = uploadReply ? await uploadReply(hash) : { status: 200, body: { url: FINAL, sha256: hash, size: bytes.length, type: 'image/jpeg', uploaded: 1_800_000_000 } };
+      const reply = uploadReply ? await uploadReply(hash) : { status: 200, body: { url: location, sha256: hash, size: bytes.length, type: 'image/jpeg', uploaded: 1_800_000_000 } };
       return route.fulfill({ status: reply.status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply.body) });
     }
-    if (request.method() === 'GET' && request.url() === FINAL && image) {
+    if (request.method() === 'GET' && request.url() === location && image) {
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/jpeg' }, body: image });
     }
     return route.fulfill({ status: 404, headers: CORS });
@@ -161,18 +162,20 @@ test.describe('写真', () => {
     expect(errors).toEqual([]);
   });
 
-  test('送り先の一覧（kind:10063）がなければ、送らずに、その理由を欄に出す', async ({ page, context }) => {
+  test('送り先の一覧（kind:10063）がなければ、規定のサーバーに送り、送れたら欄に画像が出る', async ({ page, context }) => {
     await enterInbox(page, context); // 一覧は置かない
     const photo = await photoWithLocation(page);
-    const blossom = await serveBlossom(page, { image: photo });
+    const blossom = await serveBlossom(page, { image: photo, server: DEFAULT_SERVER });
 
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
     const dialog = composeDialog(page);
+    await bodyField(dialog).fill('規定のサーバー');
     await attachPhoto(page, dialog, { name: 'IMG_0006.JPG', mimeType: 'image/jpeg', buffer: photo });
     await dialog.getByRole('button', { name: '写真を送る', exact: true }).click();
 
-    await expect(dialog.getByText(NO_SERVER)).toBeVisible();
-    expect(blossom.uploads).toHaveLength(0);
+    await expect(photoOf(dialog)).toHaveAttribute('src', `${DEFAULT_SERVER}/9d2c1e.jpg`, { timeout: 15_000 });
+    expect(blossom.uploads).toHaveLength(1);
+    expect(blossom.uploads[0].url()).toBe(`${DEFAULT_SERVER}/upload`);
   });
 
   test('写真を送れなかったときは、理由を欄に出し、本文はそのまま。送信は押せず、取り消すと送れる', async ({ page, context }) => {

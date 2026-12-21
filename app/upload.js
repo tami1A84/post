@@ -15,6 +15,8 @@ export const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
 export const MAX_SIDE = 2048;
 // 試す送り先の上限（一覧の先頭から。ひとつでも受け付けられたら、そこで終わる）
 export const MAX_SERVERS = 5;
+// 一覧がないときに使う規定のサーバー（オーナーの指定）
+export const DEFAULT_SERVER = 'https://blossoml3001.site';
 // 認証の有効時間（秒）。送り終わるまでの余裕だけ付ける
 const AUTH_SECONDS = 300;
 
@@ -35,7 +37,6 @@ const TEXT = Object.freeze({
   refused: 'このサーバーが、この鍵からの写真を受け付けませんでした。',
   size: '写真が大きすぎます。小さくして、もう一度送ってください。',
   busy: '送りすぎです。少し待ってから、もう一度送ってください。',
-  'no-server': '写真を送るサーバーが見つかりませんでした。サーバーの一覧（kind:10063）を、リレーに公開してから、もう一度送ってください。',
   network: '写真を送れませんでした。電波を確かめて、もう一度送ってください。',
   read: 'この写真は読めませんでした。ほかの写真を選んでください。',
   failed: '写真を送れませんでした。もう一度送ってください。',
@@ -207,7 +208,8 @@ async function putTo(server, { blob, type, sha256, authorization, fetchFn }) {
 }
 
 // 写真を送る。描き直す → SHA-256 → ご自身のサーバー一覧（kind:10063）を取る → 署名（kind:24242）→
-// 一覧の先頭から PUT する（受け付けられたら、その URL）。どこも受け付けなければ、最後の理由を返す。
+// 一覧の先頭から PUT する（受け付けられたら、その URL）。一覧がなければ規定のサーバー（DEFAULT_SERVER）。
+// どこも受け付けなければ、最後の理由を返す。
 // 道具（署名・通信・描き直し・一覧の取得）は差し替えられる（テストで使う）
 export async function uploadImage(file, deps = {}) {
   const {
@@ -221,9 +223,8 @@ export async function uploadImage(file, deps = {}) {
   } = deps;
   const { blob, type } = await strip(file);
   const sha256 = await sha256Hex(blob);
-  const servers = (await fetchServerList(pubkey, { relays, query })).slice(0, MAX_SERVERS);
-  // 送り先がなければ、署名（Face ID）を求めずに止める
-  if (servers.length === 0) throw new UploadError('no-server');
+  const listed = await fetchServerList(pubkey, { relays, query });
+  const servers = (listed.length ? listed : [DEFAULT_SERVER]).slice(0, MAX_SERVERS);
   const authorization = await authorizationFor(sign, authTemplate({ sha256, now: now() }));
   let lastError = new UploadError('failed');
   for (const server of servers) {
