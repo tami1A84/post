@@ -17,7 +17,7 @@ const MAX_SUGGEST = 6;
 const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
 
-let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, query, photo, addPhoto, attach, dispose }
+let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, query, photo, addPhoto, attach, reveal, dispose }
 
 // 状態の ui.compose が変わったときに呼ぶ（開く・閉じる）。入力の中身は、同じ token のあいだは触らない
 export function renderCompose(state) {
@@ -56,6 +56,30 @@ function grow() {
   const area = view.textarea;
   area.style.height = 'auto';
   area.style.height = `${area.scrollHeight}px`;
+}
+
+// 打っている行の下端（画面の上の座標）。中身が rows（3 行）より長ければ中身の下端、短ければ 3 行分の下端。
+// 入力欄の最低の高さ（min-height）は外して、中身の高さを測る
+function typingLineBottom(area) {
+  const { height, minHeight } = area.style;
+  area.style.minHeight = '0px';
+  area.style.height = '0px';
+  const content = area.scrollHeight;
+  area.style.height = height;
+  area.style.minHeight = minHeight;
+  const style = getComputedStyle(area);
+  const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+  return area.getBoundingClientRect().top + Math.max(content, line * (Number(area.rows) || 3));
+}
+
+// 本文の領域（見出しと「返信先」の行を含む、スクロールする部分）の中に、打っている行が来るようにずらす。
+// キーボードが出ると見えている場所は縮む。返信では「返信先」の行が入力欄の上に入るため、入力欄が下に隠れていた（issue #28）。
+// 下に隠れた分だけ下へずらし、余っている分は上へ戻す。見出しは、3 行の入力欄が見えるのに必要な分しか隠さない
+function revealInput(page, textarea) {
+  const pane = page.getBoundingClientRect();
+  const bottom = typingLineBottom(textarea);
+  if (bottom > pane.bottom) page.scrollTop += bottom - pane.bottom;
+  else if (page.scrollTop > 0) page.scrollTop = Math.max(0, page.scrollTop - (pane.bottom - bottom));
 }
 
 // 「@」の途中かどうかを見る。途中なら、候補を出す
@@ -120,6 +144,7 @@ function insertMention(pubkey, name) {
   hideSuggest();
   refreshSend();
   grow();
+  view.reveal();
   area.focus();
 }
 
@@ -297,6 +322,8 @@ function openView(compose, state) {
     requestClose();
   });
   document.body.append(dialog);
+  const page = dialog.querySelector('.compose__page');
+  const reveal = () => revealInput(page, textarea);
 
   // 見えている場所（visualViewport）に、シートを合わせる。キーボードが出ると、見えている場所はずれたり縮んだりする。
   // 上端は、見えている場所の上端から 2.75rem 下。高さは、見えている場所の高さから同じだけ引く（CSS の dialog.sheet.compose）。
@@ -306,14 +333,19 @@ function openView(compose, state) {
     dialog.style.setProperty('--view-top', `${Math.round(viewport ? viewport.offsetTop : 0)}px`);
     dialog.style.setProperty('--view-height', `${Math.round(viewport ? viewport.height : window.innerHeight)}px`);
   };
+  const onViewportChange = () => {
+    place();
+    reveal();
+  };
   place();
-  viewport?.addEventListener('resize', place);
-  viewport?.addEventListener('scroll', place);
+  viewport?.addEventListener('resize', onViewportChange);
+  viewport?.addEventListener('scroll', onViewportChange);
 
   textarea.addEventListener('input', () => {
     refreshSend();
     grow();
     detectMention();
+    reveal();
   });
   textarea.addEventListener('click', detectMention);
   textarea.addEventListener('keyup', detectMention);
@@ -330,9 +362,10 @@ function openView(compose, state) {
     photo: restoredPhoto(compose.photoUrl), // 選んだ写真 { file, preview, url, busy, error }（url があれば、送り終わった写真）
     addPhoto,
     attach: { row: attach, thumb, text: attachText, send: attachSend, cancel: attachCancel },
+    reveal,
     dispose: () => {
-      viewport?.removeEventListener('resize', place);
-      viewport?.removeEventListener('scroll', place);
+      viewport?.removeEventListener('resize', onViewportChange);
+      viewport?.removeEventListener('scroll', onViewportChange);
     },
   };
   renderPhoto();
@@ -341,6 +374,7 @@ function openView(compose, state) {
   dialog.showModal();
   grow();
   textarea.focus();
+  reveal();
 }
 
 function closeView() {

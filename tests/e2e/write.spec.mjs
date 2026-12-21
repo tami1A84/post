@@ -10,6 +10,56 @@ const composeDialog = (page, name = '新規ポスト') => page.getByRole('dialog
 const sendButton = (dialog) => dialog.getByRole('button', { name: '送信', exact: true });
 const bodyField = (dialog) => dialog.getByRole('textbox', { name: '本文', exact: true });
 
+// キーボードが出たときの見え方（visualViewport）を、ここで作る。見えている場所は、テストから変えられる
+async function useFakeKeyboard(page) {
+  await page.addInitScript(() => {
+    const viewport = new EventTarget();
+    viewport.offsetTop = 0;
+    viewport.height = window.innerHeight;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
+    window.__fakeViewport = viewport;
+  });
+}
+
+async function showVisibleArea(page, { offsetTop, height }) {
+  await page.evaluate(
+    ({ offsetTop, height }) => {
+      const viewport = window.__fakeViewport;
+      viewport.offsetTop = offsetTop;
+      viewport.height = height;
+      viewport.dispatchEvent(new Event('resize'));
+      viewport.dispatchEvent(new Event('scroll'));
+    },
+    { offsetTop, height },
+  );
+}
+
+// 本文の欄は、見えている場所（と本文の領域）の中で、少なくとも 3 行ぶんは見えている（rows の 3 行）。
+// atEnd のときは、中身が 3 行より長く、打っている行（下端）が、ほかのもの（下の写真の行など）に隠れていない
+async function expectTypingAreaShown(page, field, { offsetTop, height }, { atEnd = false } = {}) {
+  const { visible, line } = await field.evaluate(
+    (area, { top, bottom }) => {
+      const pane = area.closest('.compose__page').getBoundingClientRect();
+      const box = area.getBoundingClientRect();
+      const style = getComputedStyle(area);
+      return {
+        visible: Math.min(box.bottom, pane.bottom, bottom) - Math.max(box.top, pane.top, top),
+        line: parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2,
+      };
+    },
+    { top: offsetTop, bottom: offsetTop + height },
+  );
+  expect(visible).toBeGreaterThanOrEqual(line * 3 - 1);
+  if (!atEnd) return;
+  const box = await field.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height - 6;
+  expect(y).toBeGreaterThanOrEqual(offsetTop);
+  expect(y).toBeLessThanOrEqual(offsetTop + height);
+  const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className ?? '', [x, y]);
+  expect(hit).toContain('compose__body');
+}
+
 test.describe('書き込み', () => {
   test('ハートで署名つきのリアクション（kind 7）が送られ、もう一度押すと取り消し（kind 5）が送られる', async ({ page, context }) => {
     const errors = trackErrors(page);
@@ -47,6 +97,25 @@ test.describe('書き込み', () => {
     expect(note.content).toBe('ありがとう');
     expect(note.tags).toEqual(expect.arrayContaining([['e', ids.bobNote, '', 'root'], ['p', BOB.pubkey]]));
     await expect(page.getByRole('dialog', { name: '返信', exact: true })).toHaveCount(0);
+  });
+
+  test('返信：キーボードが出ても、入力欄は見えている場所の中にある（返信先の行があり、画面が短くても）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await followsNote(page).click();
+    await expect(page.locator('.reader__body')).toBeVisible();
+    // 短い画面（SE 型の高さ）で、キーボードが出た状態。返信を開くと、入力欄にフォーカスが来る
+    const area = { offsetTop: 0, height: 340 };
+    await showVisibleArea(page, area);
+    await page.getByRole('button', { name: '返信', exact: true }).click();
+    const reply = page.getByRole('dialog', { name: '返信', exact: true });
+    await expect(reply.getByText('返信先：ボブ')).toBeVisible();
+    await expect.poll(() => reply.evaluate((el) => el.getAnimations().length)).toBe(0); // 開くアニメーションが終わってから測る
+    await expectTypingAreaShown(page, bodyField(reply), area);
+
+    // 長く打っても、打っている行は見えている場所の中に残る
+    await bodyField(reply).fill(Array.from({ length: 8 }, (_, index) => `行 ${index + 1}`).join('\n'));
+    await expectTypingAreaShown(page, bodyField(reply), area, { atEnd: true });
   });
 
   test('新規ポストは、初めての投稿も公開の確認なしで送られる。二つ目も同じ', async ({ page, context }) => {
