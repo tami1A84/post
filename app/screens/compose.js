@@ -323,6 +323,16 @@ function openView(compose, state) {
     event.preventDefault();
     requestClose();
   });
+  // 指の動きの持ち主は、シートにする。本文と候補の一覧は、はみ出しているときだけ動く。
+  // それ以外（見出し・×↑の行・写真の行・背景）で指を動かしても、動きを後ろの一覧へ渡さない（iPhone では、渡って一覧が動いていた）
+  dialog.addEventListener(
+    'touchmove',
+    (event) => {
+      const area = event.target instanceof Element ? event.target.closest('.compose__page, .suggest') : null;
+      if (!area || area.scrollHeight <= area.clientHeight) event.preventDefault();
+    },
+    { passive: false },
+  );
   document.body.append(dialog);
   const page = dialog.querySelector('.compose__page');
   const reveal = () => revealInput(page, textarea);
