@@ -1,29 +1,42 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  UPLOAD_URL,
+  MAX_SERVERS,
+  SERVER_LIST_KIND,
+  UPLOAD_AUTH_KIND,
   UploadError,
   authTemplate,
   authorizationOf,
+  fetchServerList,
+  latestServerList,
+  serversOf,
   sha256Hex,
   uploadErrorText,
   uploadImage,
-  urlOfResult,
+  uploadUrlOf,
+  urlOfDescriptor,
   withPhoto,
 } from '../../app/upload.js';
+import { keyFromSeed, signed } from '../support/signing.mjs';
 
-const FINAL = 'https://share.yabu.me/f/9d2c1e.jpg';
-const PROCESSING = 'https://share.yabu.me/media/9d2c1e';
 const NOW = 1_800_000_000;
 const PHOTO_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 9, 9, 9]);
+const PHOTO_SHA = createHash('sha256').update(PHOTO_BYTES).digest('hex');
+const ALICE = keyFromSeed(0x21);
+const MALLORY = keyFromSeed(0x22);
+const A = 'https://blossom-a.example.test';
+const B = 'https://blossom-b.example.test';
+const C = 'https://blossom-c.example.test';
 
+const serverList = (sk, servers, created_at = NOW) =>
+  signed(sk, { kind: SERVER_LIST_KIND, created_at, tags: servers.map((url) => ['server', url]) });
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const original = () => new File([new Uint8Array([1, 2, 3])], 'IMG_0001.JPG', { type: 'image/jpeg' });
-
-// 描き直しの代わり（ブラウザの外では描き直せないため）
 const stripAs = (type = 'image/jpeg', bytes = PHOTO_BYTES) => async () => ({ blob: new Blob([bytes], { type }), type });
+const decodeAuth = (header) => JSON.parse(Buffer.from(header.slice('Nostr '.length), 'base64').toString('utf8'));
 
-// 署名の代わり。テンプレートに、偽の id と署名をつける
+// 署名の代わり（一覧の取得や、送る前の確かめには使わない）。テンプレートに偽の id と署名をつける
 const signFake = async (template) => ({ id: 'e'.repeat(64), pubkey: 'p'.repeat(64), sig: 's'.repeat(128), ...template });
 
 // 通信の代わり。応答は、呼ばれたときに作る（Response の本文は一度しか読めないため）
@@ -38,259 +51,204 @@ function fetchQueue(responses) {
   return { fetchFn, calls };
 }
 
+// 受け付けた、というサーバーの返事（blob descriptor。sha256 は送った写真のもの）
+const accepted = (url = `${A}/${PHOTO_SHA}.jpg`) => async () =>
+  json(200, { url, sha256: PHOTO_SHA, size: PHOTO_BYTES.length, type: 'image/jpeg', uploaded: NOW });
+
+// 一覧を返す問い合わせの代わり（REQ を記録する）
+function queryWith(events) {
+  const calls = [];
+  const query = async (relays, filters) => {
+    calls.push({ relays, filters });
+    return { events, reached: 1 };
+  };
+  return { query, calls };
+}
+
 const deps = (overrides = {}) => ({
+  pubkey: ALICE.pubkey,
+  relays: ['wss://relay.example.test/'],
   strip: stripAs(),
   sign: signFake,
   now: () => NOW,
-  wait: async () => {},
-  pollMs: 0,
-  pollTries: 5,
+  query: queryWith([serverList(ALICE.sk, [A])]).query,
   ...overrides,
 });
 
-test('SHA-256 は、標準の値と合う', async () => {
-  assert.equal(await sha256Hex(new Blob(['abc'])), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+test('送り先は kind:10063 の server タグを、並びのとおりに使う。https だけ、末尾のスラッシュは外し、同じものは一つにする', () => {
+  const event = signed(ALICE.sk, {
+    kind: SERVER_LIST_KIND,
+    tags: [
+      ['server', 'https://one.example.test/'],
+      ['server', 'http://plain.example.test'],
+      ['server', 'wss://relay.example.test'],
+      ['server', 'https://user:pw@auth.example.test'],
+      ['server', 'https://two.example.test'],
+      ['server', 'https://one.example.test'],
+      ['d', 'x'],
+    ],
+  });
+  assert.deepEqual(serversOf(event), ['https://one.example.test', 'https://two.example.test']);
 });
 
-test('認証のイベントは NIP-98 の形（kind 27235。u・method・payload のタグ、本文は空）', () => {
-  assert.deepEqual(authTemplate({ url: UPLOAD_URL, payload: 'ab12', now: NOW }), {
-    kind: 27235,
+test('一覧は、作者と種類が合い、署名の正しい最新のものを使う。ほかの人の一覧や、偽の署名は使わない', () => {
+  const old = serverList(ALICE.sk, [A], NOW - 100);
+  const newest = serverList(ALICE.sk, [B], NOW);
+  const forged = { ...serverList(ALICE.sk, [C], NOW + 100), sig: 'f'.repeat(128) };
+  const others = serverList(MALLORY.sk, [C], NOW + 200);
+  const notList = signed(ALICE.sk, { kind: 1, created_at: NOW + 300, tags: [['server', C]] });
+  assert.deepEqual(latestServerList([old, forged, others, notList, newest], ALICE.pubkey), [B]);
+  assert.deepEqual(latestServerList([forged, others], ALICE.pubkey), []);
+  assert.deepEqual(latestServerList([], ALICE.pubkey), []);
+  assert.deepEqual(latestServerList([newest], 'not-a-pubkey'), []);
+});
+
+test('一覧は、ご自身の kind:10063 を、ご自身のリレーに頼んで取る', async () => {
+  const { query, calls } = queryWith([serverList(ALICE.sk, [A, B])]);
+  const servers = await fetchServerList(ALICE.pubkey, { relays: ['wss://relay.example.test/'], query });
+  assert.deepEqual(servers, [A, B]);
+  assert.deepEqual(calls, [{ relays: ['wss://relay.example.test/'], filters: [{ kinds: [10063], authors: [ALICE.pubkey] }] }]);
+  assert.deepEqual(await fetchServerList(undefined, { query }), []);
+  assert.equal(calls.length, 1, '作者がわからなければ、リレーには頼まない');
+});
+
+test('認証のイベントは BUD-02 の形（kind 24242。t は upload、x は写真の SHA-256、expiration は有効な期限。本文は説明）', () => {
+  assert.deepEqual(authTemplate({ sha256: 'ab'.repeat(32), now: NOW }), {
+    kind: UPLOAD_AUTH_KIND,
     created_at: NOW,
     tags: [
-      ['u', UPLOAD_URL],
-      ['method', 'POST'],
-      ['payload', 'ab12'],
+      ['t', 'upload'],
+      ['x', 'ab'.repeat(32)],
+      ['expiration', String(NOW + 300)],
     ],
-    content: '',
+    content: 'Upload photo',
   });
 });
 
 test('Authorization は "Nostr " と、署名したイベントの base64', () => {
-  const signed = { id: 'x', kind: 27235, tags: [['u', UPLOAD_URL]] };
-  const header = authorizationOf(signed);
-  assert.ok(header.startsWith('Nostr '));
-  assert.deepEqual(JSON.parse(Buffer.from(header.slice('Nostr '.length), 'base64').toString('utf8')), signed);
+  const signedEvent = { id: 'a', kind: 24242 };
+  const header = authorizationOf(signedEvent);
+  assert.match(header, /^Nostr /);
+  assert.deepEqual(decodeAuth(header), signedEvent);
 });
 
-test('処理が済んだ写真の URL は、nip94_event の url タグから取り、https だけ使う', () => {
-  assert.equal(urlOfResult({ nip94_event: { tags: [['m', 'image/jpeg'], ['url', FINAL]] } }), FINAL);
-  assert.equal(urlOfResult({ nip94_event: { tags: [['url', 'http://share.yabu.me/x.jpg']] } }), null);
-  assert.equal(urlOfResult({ nip94_event: { tags: [['url', 'not a url']] } }), null);
-  assert.equal(urlOfResult({ nip94_event: { tags: [] } }), null);
-  assert.equal(urlOfResult(null), null);
+test('写真の URL は、送った写真の SHA-256 と合う返事からだけ使い、https だけ通す', () => {
+  assert.equal(urlOfDescriptor({ url: `${A}/x.jpg`, sha256: 'aa' }, 'aa'), `${A}/x.jpg`);
+  assert.equal(urlOfDescriptor({ url: `${A}/x.jpg`, sha256: 'bb' }, 'aa'), null);
+  assert.equal(urlOfDescriptor({ url: `${A}/x.jpg` }, 'aa'), null);
+  assert.equal(urlOfDescriptor({ url: 'http://plain.example.test/x.jpg', sha256: 'aa' }, 'aa'), null);
+  assert.equal(urlOfDescriptor(null, 'aa'), null);
+});
+
+test('PUT の送り先は、サーバーの URL に /upload を付けたもの', () => {
+  assert.equal(uploadUrlOf(A), `${A}/upload`);
 });
 
 test('写真の URL は本文の末尾に一行で入る（本文が空なら、URL だけ）', () => {
-  assert.equal(withPhoto('', FINAL), FINAL);
-  assert.equal(withPhoto('   ', FINAL), FINAL);
-  assert.equal(withPhoto('今日の写真  \n', FINAL), `今日の写真\n${FINAL}`);
+  assert.equal(withPhoto('こんにちは\n\n', 'https://x.example.test/a.jpg'), 'こんにちは\nhttps://x.example.test/a.jpg');
+  assert.equal(withPhoto('  ', 'https://x.example.test/a.jpg'), 'https://x.example.test/a.jpg');
 });
 
-test('送れなかった理由は、わかる文にする（知らない理由は、既定の文）', () => {
+test('送れなかった理由は、わかる文にする（知らない理由は、既定の文）。送り先がないときは、一覧のことを伝える', () => {
   assert.match(uploadErrorText(new UploadError('payment')), /支払い/);
-  assert.match(uploadErrorText(new UploadError('read')), /読めませんでした/);
-  assert.equal(uploadErrorText(new UploadError('nope')), uploadErrorText(new UploadError('failed')));
+  assert.match(uploadErrorText(new UploadError('no-server')), /kind:10063/);
+  assert.equal(uploadErrorText(new UploadError('nonsense')), uploadErrorText(new UploadError('failed')));
   assert.equal(uploadErrorText(undefined), uploadErrorText(new UploadError('failed')));
-  const error = new UploadError('busy');
-  assert.equal(error.code, 'busy');
-  assert.ok(error instanceof Error);
 });
 
-test('送り先は share.yabu.me の media の API', () => {
-  assert.equal(UPLOAD_URL, 'https://share.yabu.me/api/v2/media');
-});
+test('写真は描き直され、先頭の送り先へ PUT され、受け付けた URL が返る。認証は写真の SHA-256（x）を指す', async () => {
+  const { fetchFn, calls } = fetchQueue([accepted()]);
+  const url = await uploadImage(original(), deps({ fetchFn }));
 
-test('写真は描き直され、SHA-256 を署名して送られ、受け付けた URL が返る', async () => {
-  const signed = [];
-  const { fetchFn, calls } = fetchQueue([() => json(200, { nip94_event: { tags: [['url', FINAL]] } })]);
-  const url = await uploadImage(original(), {
-    ...deps(),
-    sign: async (template) => {
-      const event = await signFake(template);
-      signed.push(event);
-      return event;
-    },
-    fetchFn,
-  });
-
-  assert.equal(url, FINAL);
-  const payload = await sha256Hex(new Blob([PHOTO_BYTES]));
-  assert.deepEqual(signed[0].tags, [
-    ['u', UPLOAD_URL],
-    ['method', 'POST'],
-    ['payload', payload],
-  ]);
+  assert.equal(url, `${A}/${PHOTO_SHA}.jpg`);
   assert.equal(calls.length, 1);
-  const [{ url: sentTo, init }] = calls;
-  assert.equal(sentTo, UPLOAD_URL);
-  assert.equal(init.method, 'POST');
+  const [{ url: target, init }] = calls;
+  assert.equal(target, `${A}/upload`);
+  assert.equal(init.method, 'PUT');
+  assert.equal(init.headers['Content-Type'], 'image/jpeg');
   assert.equal(init.referrerPolicy, 'no-referrer');
-  assert.equal(init.headers.Authorization, authorizationOf(signed[0]));
-  // 元の名前は送らず、描き直した写真だけを送る
-  const file = init.body.get('file');
-  assert.equal(file.name, 'photo.jpg');
-  assert.equal(await sha256Hex(file), payload);
+  const event = decodeAuth(init.headers.Authorization);
+  assert.equal(event.kind, UPLOAD_AUTH_KIND);
+  assert.deepEqual(event.tags.find((tag) => tag[0] === 'x'), ['x', PHOTO_SHA]);
+  assert.deepEqual(event.tags.find((tag) => tag[0] === 't'), ['t', 'upload']);
+  assert.equal(event.tags.some((tag) => tag[0] === 'u' || tag[0] === 'method' || tag[0] === 'payload'), false, 'NIP-98 のタグは使わない');
 });
 
-test('PNG は PNG のまま送り、名前は photo.png', async () => {
-  const { fetchFn, calls } = fetchQueue([() => json(200, { nip94_event: { tags: [['url', FINAL]] } })]);
-  await uploadImage(original(), { ...deps({ strip: stripAs('image/png') }), fetchFn });
-  assert.equal(calls[0].init.body.get('file').name, 'photo.png');
-  assert.equal(calls[0].init.body.get('file').type, 'image/png');
-});
-
-test('受け付けられたら、処理が済むまで待つ。途中の URL は使わず、200 の URL を返す', async () => {
-  const early = 'https://share.yabu.me/early.jpg';
-  const { fetchFn, calls } = fetchQueue([
-    () => json(202, { status: 'processing', processing_url: PROCESSING, nip94_event: { tags: [['url', early]] } }),
-    () => json(202, { status: 'processing', percentage: 40 }),
-    () => json(202, { status: 'processing', percentage: 90 }),
-    () => json(200, { status: 'success', nip94_event: { tags: [['url', FINAL]] } }),
-  ]);
-  let waits = 0;
-  const url = await uploadImage(original(), {
-    ...deps({ wait: async () => (waits += 1) }),
-    fetchFn,
-  });
-  assert.equal(url, FINAL);
-  assert.equal(calls.length, 4);
-  assert.equal(calls[1].url, PROCESSING);
-  assert.equal(waits, 3);
-});
-
-test('処理が終わらなければ、待ち切って timeout にする', async () => {
-  const { fetchFn, calls } = fetchQueue([
-    () => json(202, { processing_url: PROCESSING }),
-    () => json(202, { status: 'processing' }),
-    () => json(202, { status: 'processing' }),
-  ]);
-  await assert.rejects(uploadImage(original(), { ...deps({ pollTries: 2 }), fetchFn }), { code: 'timeout' });
-  assert.equal(calls.length, 3);
-});
-
-test('処理の途中で失敗の状態が返ったら、その理由にする', async () => {
-  const { fetchFn } = fetchQueue([() => json(202, { processing_url: PROCESSING }), () => json(402, { message: 'pay' })]);
-  await assert.rejects(uploadImage(original(), { ...deps(), fetchFn }), { code: 'payment' });
-});
-
-test('送るときの失敗は、状態ごとの理由にする', async () => {
-  const cases = [
-    [401, 'auth'],
-    [402, 'payment'],
-    [403, 'refused'],
-    [409, 'mismatch'],
-    [413, 'size'],
-    [429, 'busy'],
-    [500, 'failed'],
-  ];
-  for (const [status, code] of cases) {
-    const { fetchFn } = fetchQueue([() => json(status, { message: 'no' })]);
-    await assert.rejects(uploadImage(original(), { ...deps(), fetchFn }), { code }, `状態 ${status}`);
-  }
-});
-
-test('署名できなかったときは、送らない（auth）', async () => {
+test('送り先が一覧になければ、署名も通信もせずに no-server で止める', async () => {
+  let signCalled = false;
   const { fetchFn, calls } = fetchQueue([]);
   await assert.rejects(
-    uploadImage(original(), {
-      ...deps({
-        sign: async () => {
-          throw new Error('cancelled');
-        },
-      }),
-      fetchFn,
-    }),
-    { code: 'auth' },
+    uploadImage(original(), deps({ fetchFn, query: queryWith([]).query, sign: async (t) => { signCalled = true; return signFake(t); } })),
+    (error) => error instanceof UploadError && error.code === 'no-server',
   );
+  assert.equal(signCalled, false);
   assert.equal(calls.length, 0);
 });
 
-test('つながらなかったときは network。写真が読めないときは、送らずに read', async () => {
-  const offline = async () => {
-    throw new TypeError('fetch failed');
-  };
-  await assert.rejects(uploadImage(original(), { ...deps(), fetchFn: offline }), { code: 'network' });
+test('先頭の送り先が受け付けなければ、次の送り先へ送る。受け付けられたら、そこで止まる', async () => {
+  const { fetchFn, calls } = fetchQueue([() => json(402, {}), accepted(`${B}/${PHOTO_SHA}.jpg`), () => json(500, {})]);
+  const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, [A, B, C])]).query }));
+  assert.equal(url, `${B}/${PHOTO_SHA}.jpg`);
+  assert.deepEqual(calls.map((call) => call.url), [`${A}/upload`, `${B}/upload`]);
+});
 
-  const { fetchFn, calls } = fetchQueue([]);
+test('どの送り先も受け付けなければ、最後に試した理由を返す。試すのは一覧の先頭から MAX_SERVERS まで', async () => {
+  const servers = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `https://${name}.example.test`);
+  const responses = [() => json(402, {}), () => json(402, {}), () => json(402, {}), () => json(402, {}), () => json(413, {})];
+  const { fetchFn, calls } = fetchQueue(responses);
   await assert.rejects(
-    uploadImage(original(), {
-      ...deps({
-        strip: async () => {
-          throw new UploadError('read');
-        },
-      }),
-      fetchFn,
-    }),
-    { code: 'read' },
+    uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, servers)]).query })),
+    (error) => error.code === 'size',
   );
-  assert.equal(calls.length, 0);
+  assert.equal(calls.length, MAX_SERVERS);
+  assert.deepEqual(calls.map((call) => call.url), servers.slice(0, MAX_SERVERS).map((server) => `${server}/upload`));
 });
 
-test('受け付けられても URL が無ければ failed。処理の場所が https でなければ、待たない', async () => {
-  const { fetchFn } = fetchQueue([() => json(200, { status: 'success' })]);
-  await assert.rejects(uploadImage(original(), { ...deps(), fetchFn }), { code: 'failed' });
-
-  const insecure = fetchQueue([() => json(202, { processing_url: 'http://share.yabu.me/media/1' })]);
-  await assert.rejects(uploadImage(original(), { ...deps(), fetchFn: insecure.fetchFn }), { code: 'failed' });
-  assert.equal(insecure.calls.length, 1);
-});
-
-test('確認（GET）の認証は、payload を付けない', () => {
-  assert.deepEqual(authTemplate({ url: PROCESSING, method: 'GET', now: NOW }), {
-    kind: 27235,
-    created_at: NOW,
-    tags: [
-      ['u', PROCESSING],
-      ['method', 'GET'],
-    ],
-    content: '',
-  });
-});
-
-test('処理が済むのを見るときも、送った人の署名（NIP-98 の GET）を付ける。サーバーは、署名のない確認を 401 にする', async () => {
-  const signed = [];
+test('返事の SHA-256 が送った写真と合わなければ、受け付けられなかったことにして次へ', async () => {
   const { fetchFn, calls } = fetchQueue([
-    () => json(202, { status: 'processing', processing_url: PROCESSING }),
-    () => json(202, { status: 'processing', percentage: 50 }),
-    () => json(200, { status: 'success', nip94_event: { tags: [['url', FINAL]] } }),
+    () => json(200, { url: `${A}/wrong.jpg`, sha256: 'not-the-hash' }),
+    accepted(`${B}/${PHOTO_SHA}.jpg`),
   ]);
-  const url = await uploadImage(original(), {
-    ...deps(),
-    sign: async (template) => {
-      const event = await signFake(template);
-      signed.push(event);
-      return event;
+  const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, [A, B])]).query }));
+  assert.equal(url, `${B}/${PHOTO_SHA}.jpg`);
+  assert.equal(calls.length, 2);
+});
+
+test('つながらない送り先は network として、次へ進む', async () => {
+  const { fetchFn } = fetchQueue([
+    async () => {
+      throw new Error('offline');
     },
-    fetchFn,
-  });
-  assert.equal(url, FINAL);
-  assert.equal(calls.length, 3);
-  // 1つ目は送るときの署名。確認のたびに、GET の署名を付ける
-  assert.equal(signed.length, 3);
-  assert.deepEqual(signed[1].tags, [
-    ['u', PROCESSING],
-    ['method', 'GET'],
+    accepted(`${B}/${PHOTO_SHA}.jpg`),
   ]);
-  assert.equal(calls[1].url, PROCESSING);
-  assert.equal(calls[1].init.headers.Authorization, authorizationOf(signed[1]));
-  assert.equal(calls[2].init.headers.Authorization, authorizationOf(signed[2]));
+  const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, [A, B])]).query }));
+  assert.equal(url, `${B}/${PHOTO_SHA}.jpg`);
 });
 
-test('確認の署名ができなかったときは、署名なしで確認を送らず、auth にする', async () => {
-  let signs = 0;
-  const { fetchFn, calls } = fetchQueue([() => json(202, { status: 'processing', processing_url: PROCESSING })]);
+test('署名できなかったときは、送らず auth にする', async () => {
+  const { fetchFn, calls } = fetchQueue([]);
   await assert.rejects(
-    uploadImage(original(), {
-      ...deps({
-        sign: async (template) => {
-          signs += 1;
-          if (signs > 1) throw new Error('locked');
-          return signFake(template);
-        },
-      }),
-      fetchFn,
-    }),
-    { code: 'auth' },
+    uploadImage(original(), deps({ fetchFn, sign: async () => {
+      throw new Error('cancelled');
+    } })),
+    (error) => error.code === 'auth',
   );
-  assert.equal(calls.length, 1); // 送ったのは写真だけ。確認は送っていない
+  assert.equal(calls.length, 0);
+});
+
+test('写真が読めなければ、送り先も見ずに read にする', async () => {
+  const { fetchFn, calls } = fetchQueue([]);
+  await assert.rejects(
+    uploadImage(original(), deps({ fetchFn, strip: async () => {
+      throw new UploadError('read');
+    } })),
+    (error) => error.code === 'read',
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('PNG は PNG のまま送られる（Content-Type は image/png）', async () => {
+  const { fetchFn, calls } = fetchQueue([accepted(`${A}/${PHOTO_SHA}.png`)]);
+  await uploadImage(original(), deps({ fetchFn, strip: stripAs('image/png') }));
+  assert.equal(calls[0].init.headers['Content-Type'], 'image/png');
 });

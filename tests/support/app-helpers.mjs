@@ -56,10 +56,10 @@ export async function connectRelay(page, events = []) {
   return relay;
 }
 
-// 受信に、テストの投稿が並んだ状態で入る（パスキーを使える状態にして、秘密鍵を取り込む）
-export async function enterInbox(page, context) {
+// 受信に、テストの投稿が並んだ状態で入る（パスキーを使える状態にして、秘密鍵を取り込む）。extra は、ほかに置く投稿
+export async function enterInbox(page, context, { extra = [] } = {}) {
   const { events, ids } = eventsForInbox();
-  const relay = await connectRelay(page, events);
+  const relay = await connectRelay(page, [...events, ...extra]);
   await useAuthenticator(context, page);
   await importAccount(page);
   return { relay, ids };

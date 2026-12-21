@@ -19,7 +19,7 @@ import {
 } from './write.js';
 import { publishEvent } from './publish.js';
 import { queryRelays } from './relay.js';
-import { parseRelayTags, writeUrlsOf } from './relay-list.js';
+import { parseRelayTags, readUrlsOf, writeUrlsOf } from './relay-list.js';
 import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
@@ -52,11 +52,15 @@ function unlockNow() {
   passkey.unlockForWrite().catch(() => {});
 }
 
-// 写真を送る（share.yabu.me）。送るボタンを押した処理の中で鍵を使える状態にしてから、描き直して送る。URL を返す
+// 写真を送る（Blossom）。送り先は、ご自身の一覧（kind:10063）を、ご自身のリレーから取って決める。
+// 送るボタンを押した処理の中で鍵を使える状態にしてから、描き直して送る。URL を返す
 // async にするのは、同期の失敗も拒否にして、送る画面で受け取れるようにするため（unlockNow は、押した処理の中で同期に呼ばれる）
 export async function sendPhoto(file) {
   unlockNow();
-  return uploadImage(file, { sign: (template) => passkey.signWithCurrentKey(template) });
+  const s = getState();
+  const { sign, query } = deps();
+  const relays = [...readUrlsOf(s.relays), ...writeUrlsOf(s.relays)];
+  return uploadImage(file, { sign, query, pubkey: s.me?.pubkey, relays });
 }
 
 // ---- 端末の保存 ----------------------------------------------------------------

@@ -1,17 +1,22 @@
-// 写真の添付（share.yabu.me）。送る前に、写真を描き直して、位置情報などの EXIF を消す。
-// 認証は NIP-98（kind 27235。u・method・payload のタグ）、送信は NIP-96 の形（multipart の file）。
-// 新しい写真は 202 で受け付けられるので、処理が済むまで processing_url を見てから、nip94_event の url を使う。
+// 写真の添付（Blossom）。送る前に、写真を描き直して、位置情報などの EXIF を消す。
+// 送り先は、ご自身の kind:10063（BUD-03 のサーバー一覧。server タグの並び）。リレーから取り、並びの先頭から試す。
+// 認証は kind:24242（BUD-02。t は upload、x は写真の SHA-256、expiration）。送信は PUT /upload（本文は写真のバイト列）。
+// 返事（blob descriptor）の sha256 が送った写真と合い、url が https なら、その url を使う。処理の待ちはない。
 // 鍵は、ボタンを押した処理の中で使えるようにしてから署名する（actions.js の sendPhoto。Safari の決まり）。
+import { isHex64, isValidEvent, newest } from './events.js';
+import { queryRelays } from './relay.js';
 
-export const UPLOAD_URL = 'https://share.yabu.me/api/v2/media';
+// ご自身のサーバー一覧（BUD-03）と、送るときの認証（BUD-02）の kind
+export const SERVER_LIST_KIND = 10063;
+export const UPLOAD_AUTH_KIND = 24242;
 // 選べる写真。iPhone の写真は、JPEG に換えられて渡ることが多い。読めないものは、描き直すときに止める
 export const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
 // 描き直すときの、長い辺の上限（大きすぎる写真を送らない。キャンバスの大きさの限りにも合う）
 export const MAX_SIDE = 2048;
-const POLL_MS = 1500;
-// 確認のたびに、送った人の署名が要る。鍵は、Face ID のあと 60 秒だけ端末のキャッシュにある（passkey.js）。
-// それより後の署名は、ボタンの外では Face ID を求められず失敗するので、確認は 60 秒の中で終える回数にする
-const POLL_TRIES = 24;
+// 試す送り先の上限（一覧の先頭から。ひとつでも受け付けられたら、そこで終わる）
+export const MAX_SERVERS = 5;
+// 認証の有効時間（秒）。送り終わるまでの余裕だけ付ける
+const AUTH_SECONDS = 300;
 
 // 送れなかった理由。文言は uploadErrorText で出す
 export class UploadError extends Error {
@@ -22,16 +27,15 @@ export class UploadError extends Error {
   }
 }
 
-const REASON_OF_STATUS = { 401: 'auth', 402: 'payment', 403: 'refused', 409: 'mismatch', 413: 'size', 429: 'busy' };
+const REASON_OF_STATUS = { 401: 'auth', 402: 'payment', 403: 'refused', 413: 'size', 429: 'busy' };
 
 const TEXT = Object.freeze({
   auth: '署名を確かめてもらえませんでした。もう一度、送ってください。',
   payment: 'このサーバーでは、写真を送るのに支払いが必要です。写真は添えられません。',
   refused: 'このサーバーが、この鍵からの写真を受け付けませんでした。',
-  mismatch: '写真の確かめが合いませんでした。もう一度、送ってください。',
   size: '写真が大きすぎます。小さくして、もう一度送ってください。',
   busy: '送りすぎです。少し待ってから、もう一度送ってください。',
-  timeout: '写真の処理に時間がかかっています。あとで、もう一度送ってください。',
+  'no-server': '写真を送るサーバーが見つかりませんでした。サーバーの一覧（kind:10063）を、リレーに公開してから、もう一度送ってください。',
   network: '写真を送れませんでした。電波を確かめて、もう一度送ってください。',
   read: 'この写真は読めませんでした。ほかの写真を選んでください。',
   failed: '写真を送れませんでした。もう一度送ってください。',
@@ -47,9 +51,52 @@ const isHttps = (value) => {
   }
 };
 
-// 処理が済んだ写真の URL（nip94_event の url タグ。https だけ使う）
-export function urlOfResult(body) {
-  const url = body?.nip94_event?.tags?.find((tag) => tag[0] === 'url')?.[1];
+// サーバーの URL（https だけ。末尾のスラッシュは外す）。だめなら null
+const serverOf = (value) => {
+  if (typeof value !== 'string' || value.length > 256) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !url.host || url.username || url.password) return null;
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+};
+
+// 送り先の URL（BUD-02 の /upload）
+export const uploadUrlOf = (server) => `${server}/upload`;
+
+// kind:10063 の server タグを、並びのとおりに取る（https だけ。同じものは一つにする）
+export function serversOf(event) {
+  const servers = [];
+  for (const tag of event?.tags ?? []) {
+    if (!Array.isArray(tag) || tag[0] !== 'server') continue;
+    const server = serverOf(tag[1]);
+    if (server && !servers.includes(server)) servers.push(server);
+  }
+  return servers;
+}
+
+// 作者と種類が合い、形・id・署名が正しいものの中で最新の一覧を使う。ひとつもなければ空の配列
+export function latestServerList(events, pubkey) {
+  if (!isHex64(pubkey)) return [];
+  const best = newest(
+    (events ?? []).filter((event) => event?.kind === SERVER_LIST_KIND && event.pubkey === pubkey && isValidEvent(event)),
+  );
+  return best ? serversOf(best) : [];
+}
+
+// ご自身のリレーに REQ を送り、サーバーの一覧を取る。取れなければ空の配列
+export async function fetchServerList(pubkey, { relays = [], query = queryRelays } = {}) {
+  if (!isHex64(pubkey)) return [];
+  const { events } = await query(relays, [{ kinds: [SERVER_LIST_KIND], authors: [pubkey] }]);
+  return latestServerList(events, pubkey);
+}
+
+// 送り終わった写真の URL（blob descriptor の url）。送った写真の sha256 と合い、https のものだけ使う
+export function urlOfDescriptor(body, sha256) {
+  if (body?.sha256 !== sha256) return null;
+  const url = body?.url;
   return typeof url === 'string' && isHttps(url) ? url : null;
 }
 
@@ -59,12 +106,18 @@ export function withPhoto(text, url) {
   return head === '' ? url : `${head}\n${url}`;
 }
 
-// 認証のイベントの下書き（NIP-98）。u は送り先、method は POST（送る）か GET（処理を見る）。
-// payload は送る写真の SHA-256。送るときだけ付ける（処理を見るときは付けない）
-export function authTemplate({ url, method = 'POST', payload, now }) {
-  const tags = [['u', url], ['method', method]];
-  if (payload !== undefined) tags.push(['payload', payload]);
-  return { kind: 27235, created_at: now, tags, content: '' };
+// 認証のイベントの下書き（BUD-02）。t は upload、x は写真の SHA-256、expiration は有効な期限
+export function authTemplate({ sha256, now }) {
+  return {
+    kind: UPLOAD_AUTH_KIND,
+    created_at: now,
+    tags: [
+      ['t', 'upload'],
+      ['x', sha256],
+      ['expiration', String(now + AUTH_SECONDS)],
+    ],
+    content: 'Upload photo',
+  };
 }
 
 // Authorization ヘッダー（"Nostr " と、署名したイベントの base64）
@@ -108,7 +161,6 @@ export async function stripImage(file, { maxSide = MAX_SIDE } = {}) {
   }
 }
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 // 通信。つながらなかったときは network にする
@@ -140,52 +192,46 @@ async function authorizationFor(sign, template) {
   return authorizationOf(signed);
 }
 
-// 処理が済むまで、processing_url を見る。確認のたびに、送った人の署名（NIP-98 の GET）を付ける。
-// サーバーは、署名のない確認を 401 にする。202 は処理中、200（または 201）で url が出る
-async function waitForUrl(processing, { fetchFn, sign, now, wait, pollMs, pollTries }) {
-  for (let tries = 0; tries < pollTries; tries += 1) {
-    await wait(pollMs);
-    const authorization = await authorizationFor(sign, authTemplate({ url: processing, method: 'GET', now: now() }));
-    const response = await request(fetchFn, processing, { headers: { Authorization: authorization }, referrerPolicy: 'no-referrer' });
-    if (response.status === 202) continue;
-    if (!response.ok) throw new UploadError(REASON_OF_STATUS[response.status] ?? 'failed');
-    const url = urlOfResult(await readJson(response));
-    if (!url) throw new UploadError('failed');
-    return url;
-  }
-  throw new UploadError('timeout');
-}
-
-// 写真を送る。描き直す → SHA-256 → NIP-98 で署名 → 送る →（受け付けられたら）処理が済むまで待つ → URL。
-// 道具（署名・通信・描き直し・待ち）は差し替えられる（テストで使う）
-export async function uploadImage(file, deps = {}) {
-  const {
-    sign,
-    fetchFn = globalThis.fetch,
-    strip = stripImage,
-    now = nowSeconds,
-    wait = delay,
-    pollMs = POLL_MS,
-    pollTries = POLL_TRIES,
-  } = deps;
-  const { blob, type } = await strip(file);
-  const payload = await sha256Hex(blob);
-  const authorization = await authorizationFor(sign, authTemplate({ url: UPLOAD_URL, payload, now: now() }));
-  const form = new FormData();
-  // 元のファイル名は送らない（写真の撮った時刻や機種が、名前に入っていることがあるため）
-  form.append('file', blob, type === 'image/png' ? 'photo.png' : 'photo.jpg');
-  const response = await request(fetchFn, UPLOAD_URL, {
-    method: 'POST',
-    headers: { Authorization: authorization },
-    body: form,
+// 1つの送り先へ送る（PUT /upload）。受け付けられたら、写真の URL を返す
+async function putTo(server, { blob, type, sha256, authorization, fetchFn }) {
+  const response = await request(fetchFn, uploadUrlOf(server), {
+    method: 'PUT',
+    headers: { Authorization: authorization, 'Content-Type': type },
+    body: blob,
     referrerPolicy: 'no-referrer',
   });
   if (!response.ok) throw new UploadError(REASON_OF_STATUS[response.status] ?? 'failed');
-  const body = await readJson(response);
-  const processing = typeof body?.processing_url === 'string' && isHttps(body.processing_url) ? body.processing_url : '';
-  // 202 は、処理が済むまで URL を使わない（nip94_event に入っていても、まだ見られないことがある）
-  if (response.status === 202 && processing) return waitForUrl(processing, { fetchFn, sign, now, wait, pollMs, pollTries });
-  const url = urlOfResult(body);
+  const url = urlOfDescriptor(await readJson(response), sha256);
   if (!url) throw new UploadError('failed');
   return url;
+}
+
+// 写真を送る。描き直す → SHA-256 → ご自身のサーバー一覧（kind:10063）を取る → 署名（kind:24242）→
+// 一覧の先頭から PUT する（受け付けられたら、その URL）。どこも受け付けなければ、最後の理由を返す。
+// 道具（署名・通信・描き直し・一覧の取得）は差し替えられる（テストで使う）
+export async function uploadImage(file, deps = {}) {
+  const {
+    sign,
+    pubkey,
+    relays = [],
+    fetchFn = globalThis.fetch,
+    strip = stripImage,
+    query = queryRelays,
+    now = nowSeconds,
+  } = deps;
+  const { blob, type } = await strip(file);
+  const sha256 = await sha256Hex(blob);
+  const servers = (await fetchServerList(pubkey, { relays, query })).slice(0, MAX_SERVERS);
+  // 送り先がなければ、署名（Face ID）を求めずに止める
+  if (servers.length === 0) throw new UploadError('no-server');
+  const authorization = await authorizationFor(sign, authTemplate({ sha256, now: now() }));
+  let lastError = new UploadError('failed');
+  for (const server of servers) {
+    try {
+      return await putTo(server, { blob, type, sha256, authorization, fetchFn });
+    } catch (error) {
+      lastError = error instanceof UploadError ? error : new UploadError('failed');
+    }
+  }
+  throw lastError;
 }
