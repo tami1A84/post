@@ -121,7 +121,9 @@ export function absorb(patch) {
   const relayEvent = replaceable(s.relayEvent, patch.own.relay, 10002, pubkey);
 
   for (const event of patch.notes) if (isWellFormed(event)) s.notes.set(event.id, event);
-  cap(s.notes, MAX_NOTES, (key) => s.pending.has(key) || s.bookmarksEvent?.tags.some((t) => t[0] === 'e' && t[1] === key));
+  // 上限を超えたときに残すもの：送信中、ご自身の投稿（送信済みの一覧に出すため）、ブックマーク（保存の一覧に出すため）。ほかの人の古い投稿から減らす
+  const saved = new Set(s.bookmarksEvent ? tagValues(s.bookmarksEvent, 'e') : []);
+  cap(s.notes, MAX_NOTES, (key, event) => s.pending.has(key) || event.pubkey === pubkey || saved.has(key));
   for (const event of patch.reactions) if (isWellFormed(event)) s.reactions.set(event.id, event);
   cap(s.reactions, MAX_REACTIONS);
   for (const event of patch.profiles) {

@@ -130,3 +130,20 @@ test('送った ZAP の記録は、上限を超えたら、古く送ったもの
   assert.equal(kept[idOf(1)], undefined, '一番古く送ったものを捨てる');
   assert.equal(kept[idOf(2001)], 1, '後から送ったものを残す');
 });
+
+test('上限を超えても、ご自身の投稿とブックマークは残し、ほかの人の古い投稿から減らす', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const mine = Array.from({ length: 30 }, (_, index) => signed(ALICE, { content: `mine ${index}`, created_at: TIME + index }));
+  const savedOld = signed(BOB, { content: 'saved', created_at: TIME - 100_000 });
+  const bookmarks = signed(ALICE, { kind: 10003, tags: [['e', savedOld.id]], created_at: TIME - 50 });
+  const others = Array.from({ length: 450 }, (_, index) => signed(BOB, { content: `bob ${index}`, created_at: TIME + 1000 + index }));
+  absorb({ own: { bookmarks }, notes: [...mine, savedOld], reactions: [], profiles: [], relayLists: [] });
+  absorb({ own: {}, notes: others, reactions: [], profiles: [], relayLists: [] });
+
+  const state = getState();
+  assert.equal(state.notes.size, 400, '上限は守る');
+  for (const event of mine) assert.ok(state.notes.has(event.id), 'ご自身の投稿は消えない');
+  assert.ok(state.notes.has(savedOld.id), 'ブックマークは消えない');
+  assert.ok(!state.notes.has(others[0].id), 'ほかの人の一番古い投稿から消す');
+});
