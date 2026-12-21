@@ -1,9 +1,9 @@
 // ZAP の流れ（flow.zap）。読む画面の ₿ から、金額を入れて送る。
 // 送るたびに Face ID を求める（鍵のキャッシュを空にしてから、送るボタンの中で確かめる）。
 // 払い方は、ウォレット（NWC）がつながっていれば、アプリの中で払う。つながっていなければ、請求書をコピーして、ほかのウォレットで払う。
-// ウォレットの接続は、鍵とセキュリティの「ZAP のウォレット」で行う（ZAP のシートには出さない。オーナーの指示、2026-12-21）。
+// ウォレットの接続は、鍵とセキュリティの「ウォレット」で行う（ZAP のシートには出さない。オーナーの指示、2026-12-21）。
 // 金額と接続文字列の入力は、画面を組み直しても残すために、ここに置く（接続文字列は秘密なので、store には入れない）。
-// 払いが済んだ ZAP は、この端末に残す（読む画面の「送った」の行に出す）。請求書だけのものは残さない。
+// 払いが済んだ ZAP は、この端末に残す（読む画面のリアクションの行に ₿ の数で出す）。請求書だけのものは残さない。
 import { getState, update } from './store.js';
 import { profileOf } from './model.js';
 import * as passkey from './passkey.js';
@@ -113,7 +113,7 @@ export async function connectWallet() {
   }
 }
 
-// この端末から、ウォレットの接続を外す（ZAP のウォレットのシート）
+// この端末から、ウォレットの接続を外す（ウォレットのシート）
 export function disconnectWallet() {
   const me = getState().me?.pubkey ?? null;
   if (!me) return;
@@ -202,14 +202,13 @@ export function zapViewOf(state) {
   };
 }
 
-// ZAP のウォレットのシートの見た目に出す状態。つながっているかと、ウォレットのリレーのホスト名だけ（秘密は入れない）
+// ウォレットのシートの見た目に出す状態。つながっているかだけ（ホストの名前は、鍵とセキュリティの行に出す。秘密は入れない）
 export function walletViewOf(state) {
   const me = state.me?.pubkey ?? null;
-  const wallet = me ? nwcStatus(me) : { connected: false, host: null };
+  const wallet = me ? nwcStatus(me) : { connected: false };
   const panel = state.ui.wallet ?? null;
   return {
     connected: wallet.connected,
-    host: wallet.host,
     connecting: Boolean(panel?.connecting),
     notice: panel?.notice ?? '',
   };

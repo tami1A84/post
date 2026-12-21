@@ -56,7 +56,7 @@ export function keysView(state) {
 
     const accountRows = keyInfo ? [logoutRow(), row('この端末からアカウントを削除', () => keys.openDelete(), true)] : [];
 
-    // ZAP のウォレット（この端末だけに保存。行には、つながっているかとホスト名だけ。接続と外すのは、シートで）
+    // ウォレット（この端末だけに保存。行には、つながっているかとホスト名だけ。接続と外すのは、シートで）
     const wallet = nwcStatus(pubkey);
     const walletRow = el(
       'button',
@@ -68,7 +68,7 @@ export function keysView(state) {
           openSheet({ kind: 'wallet' });
         },
       },
-      el('span', { class: 'cell__title', text: 'ZAP のウォレット' }),
+      el('span', { class: 'cell__title', text: 'ウォレット' }),
       el('span', { class: 'cell__value', text: wallet.connected ? wallet.host : 'つないでいません' }),
       icon('chevron', 'chev'),
     );
