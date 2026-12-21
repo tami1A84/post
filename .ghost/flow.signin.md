@@ -21,6 +21,7 @@ materials:
 - ログアウトは `clearCurrentKeyInfo()`（登録簿は残す）。`clearStoredKeyInfo()` は使わない。
 - 既存の秘密鍵の取り込みは wrap モード（`createPasskey` のあと `importNostrKey`）。バックアップのファイルを保存するまで完了にしない。
 - ログアウトしたら、端末に保存した受信・下書き・既読もその鍵の分を消す。
+- サインインしていないときに人のページや投稿（連絡先からのメンション `#/person/<公開鍵>/compose` など）を開かれたら、その場所を覚え、サインインのあとは受信ではなくそこを開く（`app/after-signin.js`。このタブのあいだだけ覚える）。
 
 ## Never
 

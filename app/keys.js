@@ -7,6 +7,7 @@ import { parseSecret } from './secret.js';
 import { replaceHash } from './history.js';
 import { startSession, leaveAccount } from './actions.js';
 import { nsecFromHex } from './bech32.js';
+import { takeTarget } from './after-signin.js';
 
 export const TEXT = {
   format: '秘密鍵の形ではありません。nsec で始まる文字、または64文字の16進数を貼り付けてください',
@@ -112,7 +113,7 @@ export function completeImport() {
   patchKeys({ ...CLOSED });
   update({ signin: { ...getState().signin, choice: null, notice: '' } });
   startSession(pending.pubkey);
-  replaceHash('#/box/inbox', 'none');
+  replaceHash(takeTarget(), 'none');
 }
 
 // 今のアカウントのバックアップを保存する（取り込んだ鍵。wrap で包んだ鍵のとき）
