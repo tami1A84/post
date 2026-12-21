@@ -142,8 +142,23 @@ test('上限を超えても、ご自身の投稿とブックマークは残し�
   absorb({ own: {}, notes: others, reactions: [], profiles: [], relayLists: [] });
 
   const state = getState();
-  assert.equal(state.notes.size, 400, '上限は守る');
+  assert.equal(state.notes.size, 400 + 31, 'ほかの人の投稿は400件まで。ご自身の投稿とブックマークは数に入れない');
   for (const event of mine) assert.ok(state.notes.has(event.id), 'ご自身の投稿は消えない');
   assert.ok(state.notes.has(savedOld.id), 'ブックマークは消えない');
   assert.ok(!state.notes.has(others[0].id), 'ほかの人の一番古い投稿から消す');
+  assert.ok(state.notes.has(others[449].id), '新しい投稿は残る');
+});
+
+test('ブックマークが多くても、フォローしている人の新しい投稿は押し出さない', () => {
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey } });
+  const saved = Array.from({ length: 420 }, (_, index) => signed(BOB, { content: `saved ${index}`, created_at: TIME - 100_000 + index }));
+  const bookmarks = signed(ALICE, { kind: 10003, tags: saved.map((event) => ['e', event.id]), created_at: TIME - 50 });
+  absorb({ own: { bookmarks }, notes: saved, reactions: [], profiles: [], relayLists: [] });
+  const fresh = Array.from({ length: 50 }, (_, index) => signed(BOB, { content: `fresh ${index}`, created_at: TIME + 1000 + index }));
+  absorb({ own: {}, notes: fresh, reactions: [], profiles: [], relayLists: [] });
+
+  const state = getState();
+  for (const event of fresh) assert.ok(state.notes.has(event.id), '新しい投稿は残る');
+  assert.equal(state.notes.size, 420 + 50);
 });

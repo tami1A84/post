@@ -99,14 +99,12 @@ function replaceable(current, event, kind, pubkey) {
   return !current || isNewer(event, current) ? event : current;
 }
 
-// 上限を超えたら、古いものから減らす（pending の投稿は消さない）
+// 上限を超えたら、古いものから減らす。keep に当たるもの（pending・ご自身の投稿・ブックマーク）は上限の数に入れず、消さない
 function cap(map, limit, keep = () => false) {
-  if (map.size <= limit) return;
-  const sorted = [...map.entries()].sort((a, b) => (a[1].created_at ?? 0) - (b[1].created_at ?? 0));
-  for (const [key, event] of sorted) {
-    if (map.size <= limit) break;
-    if (!keep(key, event)) map.delete(key);
-  }
+  const evictable = [...map.entries()].filter(([key, event]) => !keep(key, event));
+  if (evictable.length <= limit) return;
+  evictable.sort((a, b) => (a[1].created_at ?? 0) - (b[1].created_at ?? 0));
+  for (const [key] of evictable.slice(0, evictable.length - limit)) map.delete(key);
 }
 
 // 同期の結果を入れる（sync.syncAccount の戻り値）。取れたものは、古いものより新しい時だけ置き換える
@@ -122,7 +120,7 @@ export function absorb(patch) {
 
   for (const event of patch.notes) if (isWellFormed(event)) s.notes.set(event.id, event);
   // 上限を超えたときに残すもの：送信中、ご自身の投稿（送信済みの一覧に出すため）、ブックマーク（保存の一覧に出すため）。ほかの人の古い投稿から減らす
-  const saved = new Set(s.bookmarksEvent ? tagValues(s.bookmarksEvent, 'e') : []);
+  const saved = new Set(bookmarksEvent ? tagValues(bookmarksEvent, 'e') : []);
   cap(s.notes, MAX_NOTES, (key, event) => s.pending.has(key) || event.pubkey === pubkey || saved.has(key));
   for (const event of patch.reactions) if (isWellFormed(event)) s.reactions.set(event.id, event);
   cap(s.reactions, MAX_REACTIONS);
