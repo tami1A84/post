@@ -22,3 +22,11 @@ test('バックアップ：形が違うファイルは、format のエラーに�
   assert.equal(parseBackup('not json', 'cred').error, 'format');
   assert.equal(parseBackup('{"unexpected":true}', 'cred').error, 'format');
 });
+
+test('バックアップ：パスキーを渡すときは同じパスキーのものだけ、渡さないとき（バックアップのファイルで入る）はパスキーを問わない', () => {
+  const info = JSON.stringify({ credentialId: 'ab'.repeat(16), pubkey: ALICE.pubkey, salt: '6e6f7374722d70776b' });
+  assert.equal(parseBackup(info, 'ab'.repeat(16)).keyInfo.pubkey, ALICE.pubkey);
+  assert.equal(parseBackup(info, 'cd'.repeat(16)).error, 'credential');
+  assert.equal(parseBackup(info).keyInfo.pubkey, ALICE.pubkey);
+  assert.equal(parseBackup('not json').error, 'format');
+});

@@ -123,6 +123,20 @@ export function restoreFromBackup(file) {
   });
 }
 
+// 「既存のキーではじめる」：バックアップのファイルで入る（いつものアカウントに戻す。同じパスキーの別の鍵は外す）
+export function enterWithBackup(file) {
+  return attempt(TEXT.backupFormat, async () => {
+    const result = parseBackup(await file.text());
+    if (result.error) return patchSignin({ notice: TEXT.backupFormat });
+    try {
+      enter(await passkey.signInWithBackup(result.keyInfo));
+    } catch (error) {
+      if (error?.message === passkey.BACKUP_MISMATCH) return patchSignin({ notice: TEXT.backupCredential });
+      throw error;
+    }
+  });
+}
+
 export function dismiss() {
   patchSignin({ choice: null, notice: '' });
 }

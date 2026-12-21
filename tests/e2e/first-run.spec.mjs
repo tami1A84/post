@@ -28,11 +28,12 @@ test.describe('はじめて使うとき', () => {
     expect(errors).toEqual([]);
   });
 
-  test('既存のキーではじめると、三つの道が出る', async ({ page }) => {
+  test('既存のキーではじめると、パスキー・バックアップのファイル・秘密鍵の道が出る', async ({ page }) => {
     await page.goto('/');
     await existingButton(page).click();
     const sheet = page.getByRole('dialog', { name: '既存のキーではじめる' });
     await expect(sheet.getByRole('button', { name: 'このiPhoneのパスキーで入る', exact: true })).toBeVisible();
+    await expect(sheet.getByText('バックアップのファイルで入る', { exact: true })).toBeVisible();
     await expect(sheet.getByRole('button', { name: '秘密鍵を取り込む', exact: true })).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'やめる', exact: true })).toBeVisible();
   });

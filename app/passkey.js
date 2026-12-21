@@ -2,6 +2,7 @@
 // 直接モード（createNostrKey）で鍵を作る。秘密鍵の値は、ここから外に出さない。
 import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
 import { canCreatePasskey, rpIdFor } from './origin.js';
+import { isValidEvent } from './events.js';
 
 // パスキーの名前（iCloud キーチェーンの一覧に出る）。SDK の初期値は使わない
 const PASSKEY_USER = { name: 'ポスト', displayName: 'ポスト' };
@@ -65,6 +66,23 @@ export function signIn() {
 }
 
 export function useAccount(keyInfo) {
+  nosskey().setCurrentKeyInfo(keyInfo);
+  return keyInfo;
+}
+
+// バックアップのファイルで入る。パスキー（Face ID）で一度署名して、ファイルの鍵とパスキーが合うことを確かめる。
+// 同じパスキーにつながった別の鍵（「このパスキーで開く」で作ったもの）は、この端末の一覧から外す。
+// 外さないと、次の「このiPhoneのパスキーで入る」で、その別の鍵に自動で入ってしまうため（issue #20。メッセージ #7 と同じ）
+export const BACKUP_MISMATCH = 'backup-mismatch';
+export async function signInWithBackup(keyInfo) {
+  const check = await nosskey().signEventWithKeyInfo(
+    { kind: 20000, content: '', tags: [], created_at: Math.floor(Date.now() / 1000) },
+    keyInfo,
+  );
+  if (check.pubkey !== keyInfo.pubkey || !isValidEvent(check)) throw new Error(BACKUP_MISMATCH);
+  for (const other of nosskey().findKeyInfosByCredentialId(keyInfo.credentialId)) {
+    if (other.pubkey !== keyInfo.pubkey) nosskey().removeKeyInfo(other.pubkey, other.credentialId);
+  }
   nosskey().setCurrentKeyInfo(keyInfo);
   return keyInfo;
 }

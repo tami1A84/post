@@ -240,13 +240,25 @@ function deleteBody() {
 function signinBody(s, choice) {
   const { busy, notice: message } = s.signin;
   if (choice.kind === 'existing') {
+    // バックアップのファイルで入る：ほかのアプリ（連絡先など）で取り込んだいつもの鍵に、この端末でも戻す
+    const backupFile = el('input', {
+      type: 'file',
+      accept: 'application/json,.json',
+      class: 'visually-hidden',
+      'aria-label': 'バックアップのファイル',
+      onchange: (event) => {
+        const picked = event.currentTarget.files?.[0];
+        if (picked) signin.enterWithBackup(picked);
+      },
+    });
     return {
       title: '既存のキーではじめる',
       nodes: [
-        text('この端末のパスキーで入るか、秘密鍵を取り込めます。'),
+        text('この端末のパスキーで入るか、バックアップのファイルで入るか、秘密鍵を取り込めます。'),
         notice(message),
         actionsOf(
           el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: 'このiPhoneのパスキーで入る', onclick: () => signin.signInWithPasskey() }),
+          el('label', { class: 'button button--quiet file-button' }, 'バックアップのファイルで入る', backupFile),
           el('button', { class: 'button button--quiet', type: 'button', disabled: busy, text: '秘密鍵を取り込む', onclick: () => signin.importFromWelcome() }),
           cancel(),
         ),
