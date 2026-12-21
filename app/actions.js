@@ -1,7 +1,7 @@
 // 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ミュート）、
 // 端末だけの記録（既読・下書き・VIP・箱の並び・フィルター）。
 // 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
-import { absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, toRecord, touch, update, MAX_DRAFTS } from './store.js';
+import { absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
 import * as passkey from './passkey.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
 import { forgetNwcUri } from './nwc-store.js';
@@ -254,6 +254,16 @@ export function noteEmojiUse(shortcode) {
   const use = getState().local.emojiUse;
   const count = Object.prototype.hasOwnProperty.call(use, shortcode) ? use[shortcode] : 0;
   setLocal({ emojiUse: sanitizeEmojiUse({ ...use, [shortcode]: count + 1 }) });
+}
+
+// ZAP の払いが済んだことを、端末に残す（投稿ごとの、送った sats の合計）。読む画面のリアクションの行に「送った」と出す。
+// 払いが済まなかったもの（請求書をコピーしただけ）は残さない。残したものは、ログアウトと削除で消える（forgetCache）
+export function recordZap(noteId, sats) {
+  const zaps = getState().local.zaps ?? {};
+  const total = (zaps[noteId] ?? 0) + sats;
+  const next = { ...zaps };
+  delete next[noteId]; // 後から送ったものを末尾に置く（上限を超えたとき、古いものから消すため）
+  setLocal({ zaps: sanitizeZaps({ ...next, [noteId]: total }) });
 }
 
 export function setBoxVisible(id, visible) {

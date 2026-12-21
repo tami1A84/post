@@ -1,9 +1,11 @@
 // ZAP（flow.zap、issue #23・#27）：投稿の ₿ から、金額を入れて送る。送るたびに Face ID で確かめる。
 // 払い方は、ウォレット（NWC）がつながっていれば、アプリの中で払う。つながっていなければ、請求書をコピーして、ほかのウォレットで払う。
+// ウォレットの接続は、鍵とセキュリティの「ZAP のウォレット」で行う（ZAP のシートには出さない）。
+// 払いが済んだ ZAP は、読む画面のリアクションの行に「送った」と出す（この端末の記録）。
 // 依頼（kind 9734）は公開のリレーに出さない。署名して、受け取る人の窓口（LNURL-pay）に渡すだけ。払いの依頼は、ウォレットのリレーにだけ届く。
 import { expect, test } from '@playwright/test';
 import { publicKeyOf } from '../../app/local-sign.js';
-import { BOB, ME, eventsForInbox, importAccount, seed } from '../support/app-helpers.mjs';
+import { BOB, CAROL, ME, eventsForInbox, importAccount, seed } from '../support/app-helpers.mjs';
 import { nwcWallet } from '../support/nwc-wallet.mjs';
 import { trackErrors, useAuthenticator } from '../support/passkey-helpers.mjs';
 import { statefulRelay, stubRelays } from '../support/relay-mock.mjs';
@@ -19,12 +21,13 @@ const CLIENT_SECRET = 'cd'.repeat(32); // NWC の接続情報の秘密（この�
 const NWC_URI = `nostr+walletconnect://${WALLET_PUB}?relay=${encodeURIComponent(`wss://${NWC_HOST}/`)}&secret=${CLIENT_SECRET}`;
 const INVOICE = 'lnbc100n1pjzapzap0000000000000000000000000000000000000000000000000';
 const PREIMAGE = 'ab'.repeat(32);
-const RANGE_TEXT = 'この人が受け取れるのは 1〜100,000,000 sats です。';
+const OUT_OF_RANGE_TEXT = '受け取れる金額の外です。';
 const REFUSED_TEXT = 'ウォレットが支払いを断りました。残高とウォレットの設定を確かめてください。';
 // 請求書は長いので、前と後ろだけを画面に出す（sheet の shortInvoice と同じ）
 const shortInvoice = (invoice) => `${invoice.slice(0, 28)}…${invoice.slice(-10)}`;
 
-// 受信のテストの投稿。ボブの名前と、ライトニングアドレス（ZAP の受け取り先）を載せる。キャロルには載せない
+// 受信のテストの投稿。ボブの名前と、ライトニングアドレス（ZAP の受け取り先）を載せる。キャロルには載せない。
+// フォローの人の投稿には、ほかの人の 🎉 を一つ付ける（送った ZAP は、その絵文字の隣に並ぶ）
 function eventsWithLightning() {
   const { events } = eventsForInbox();
   const profile = signed(BOB.sk, {
@@ -32,7 +35,14 @@ function eventsWithLightning() {
     content: JSON.stringify({ name: 'ボブ', lud16: LN_ADDRESS }),
     created_at: Math.floor(Date.now() / 1000) - 300,
   });
-  return events.filter((event) => !(event.kind === 0 && event.pubkey === BOB.pubkey)).concat(profile);
+  const note = events.find((event) => event.kind === 1 && event.pubkey === BOB.pubkey && event.content === 'フォローの投稿です');
+  const cheer = signed(CAROL.sk, {
+    kind: 7,
+    content: '🎉',
+    tags: [['e', note.id], ['p', BOB.pubkey], ['k', '1']],
+    created_at: Math.floor(Date.now() / 1000) - 120,
+  });
+  return events.filter((event) => !(event.kind === 0 && event.pubkey === BOB.pubkey)).concat(profile, cheer);
 }
 
 // 窓口（LNURL-pay）の代わり。依頼（nostr）と金額を記録し、請求書を返す
@@ -87,40 +97,100 @@ const zapButton = (page) => page.getByRole('button', { name: 'ZAP', exact: true 
 const zapSheet = (page) => page.getByRole('dialog', { name: 'ZAP', exact: true });
 const amountField = (sheet) => sheet.getByLabel('金額（sats）', { exact: true });
 const sendButton = (sheet) => sheet.getByRole('button', { name: '送る', exact: true });
+const keysWalletRow = (page) => page.getByRole('button', { name: 'ZAP のウォレット' });
+const walletSheet = (page) => page.getByRole('dialog', { name: 'ZAP のウォレット', exact: true });
+const walletField = (sheet) => sheet.getByLabel('ウォレットの接続情報', { exact: true });
+const reactionLine = (page) => page.locator('.reactions');
 const storedWallet = (page, pubkey) => page.evaluate((key) => localStorage.getItem(key), `post.nwc.${pubkey}`);
 // 画面の切り替え（左右のスライド）が終わってから撮る。撮るための待ちで、判定には使わない
 const settleScreen = (page) => page.waitForTimeout(600);
 
-test('ZAP：ウォレットをつないで、アプリの中で払う。依頼は署名して相手の読み先へ、払いはウォレットへ', async ({ page, context }, testInfo) => {
+// 鍵とセキュリティを開き、「ZAP のウォレット」のシートを開く（つなぐ・外すは、そのシートで行う）
+async function openWalletSheet(page) {
+  await page.goto('/#/keys');
+  await keysWalletRow(page).click();
+  return walletSheet(page);
+}
+
+// 受信から、フォローの人の投稿を開く（鍵とセキュリティから戻ったあと）
+async function openFollowsNote(page) {
+  await page.goto('/#/mailboxes');
+  await page.getByRole('link', { name: '受信', exact: true }).click();
+  await followsNote(page).click();
+}
+
+test('ZAP のウォレットは、鍵とセキュリティでつなぎ、外す。ZAP のシートには出さない', async ({ page, context }, testInfo) => {
+  test.setTimeout(60_000);
+  const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE });
+  await routeLightning(page, []);
+  const { errors } = await enter(page, context, { wallet });
+
+  // まだつないでいない。接続文字列の欄と、「接続する」がある
+  const sheet = await openWalletSheet(page);
+  await expect(walletField(sheet)).toBeVisible();
+  await expect(sheet.getByRole('button', { name: '接続する', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('01-wallet-sheet-empty.png') });
+
+  // つなぐ：保存の前に、ウォレットへ接続の確認（get_info）を送る。つながると、ホストの名前だけ出す
+  await walletField(sheet).fill(NWC_URI);
+  await sheet.getByRole('button', { name: '接続する', exact: true }).click();
+  await expect(sheet.getByRole('status')).toHaveText('ウォレットとつながりました。');
+  await expect(sheet.getByText(`つながっています（${NWC_HOST}）`)).toBeVisible();
+  expect(wallet.methods).toEqual(['get_info']);
+  expect(await storedWallet(page, ME.pubkey)).toBe(NWC_URI);
+  await page.screenshot({ path: testInfo.outputPath('02-wallet-connected.png') });
+
+  // 閉じると、鍵とセキュリティの行に、ホストの名前が出る
+  await sheet.getByRole('button', { name: 'やめる', exact: true }).click();
+  await expect(keysWalletRow(page)).toContainText(NWC_HOST);
+  await settleScreen(page);
+  await page.screenshot({ path: testInfo.outputPath('03-keys-wallet-row.png') });
+
+  // 外す：この端末の接続が消え、シートは接続の欄に戻る。行は「つないでいません」になる
+  const again = await openWalletSheet(page);
+  await again.getByRole('button', { name: 'この端末から接続を外す', exact: true }).click();
+  await expect(again.getByRole('status')).toHaveText('ウォレットの接続を外しました');
+  await expect(walletField(again)).toBeVisible();
+  expect(await storedWallet(page, ME.pubkey)).toBeNull();
+  await again.getByRole('button', { name: 'やめる', exact: true }).click();
+  await expect(keysWalletRow(page)).toContainText('つないでいません');
+  expect(errors).toEqual([]);
+});
+
+test('ZAP：ウォレットをつないで、アプリの中で払う。依頼は署名して相手の読み先へ、払いはウォレットへ。払ったものは「送った」と出す', async ({ page, context }, testInfo) => {
   test.setTimeout(60_000);
   const wallet = nwcWallet({ walletSecret: WALLET_SECRET, preimage: PREIMAGE });
   const requests = [];
   await routeLightning(page, requests);
   const { errors, relay, faceIds } = await enter(page, context, { wallet });
 
-  // ライトニングアドレスのある人の投稿では、₿ が押せる
-  await followsNote(page).click();
-  await expect(zapButton(page)).toBeEnabled();
-  await settleScreen(page);
-  await page.screenshot({ path: testInfo.outputPath('01-reader-zap-enabled.png') });
+  // ウォレットは、鍵とセキュリティでつなぐ（この画面の接続は、ZAP の前に済ませておく）
+  const walletDialog = await openWalletSheet(page);
+  await walletField(walletDialog).fill(NWC_URI);
+  await walletDialog.getByRole('button', { name: '接続する', exact: true }).click();
+  await expect(walletDialog.getByRole('status')).toHaveText('ウォレットとつながりました。');
+  await walletDialog.getByRole('button', { name: 'やめる', exact: true }).click();
 
-  // シートは金額が空で開く。受け取れる範囲を読んでから出し、金額を入れるまで「送る」は押せない
+  // ライトニングアドレスのある人の投稿では、₿ が押せる。もとからある 🎉 の隣に、送った分は出していない
+  await openFollowsNote(page);
+  await expect(zapButton(page)).toBeEnabled();
+  await expect(reactionLine(page)).toContainText('🎉 1');
+  await expect(reactionLine(page)).not.toContainText('送った');
+  await settleScreen(page);
+  await page.screenshot({ path: testInfo.outputPath('04-reader-zap-enabled.png') });
+
+  // シートは金額が空で開く。ウォレットの欄や、範囲の説明は出さない。「送る」は、金額を入れるまで押せない
   await zapButton(page).click();
   const sheet = zapSheet(page);
   await expect(amountField(sheet)).toHaveValue('');
-  await expect(sheet.getByText(RANGE_TEXT)).toBeVisible();
+  await expect(sheet.getByText('受け取れるのは')).toHaveCount(0);
+  await expect(walletField(sheet)).toHaveCount(0);
+  await expect(sheet.getByText('ウォレット')).toHaveCount(0);
   await expect(sendButton(sheet)).toBeDisabled();
-  await page.screenshot({ path: testInfo.outputPath('02-zap-sheet-empty.png') });
+  await settleScreen(page);
+  await page.screenshot({ path: testInfo.outputPath('05-zap-sheet-empty.png') });
 
-  // ウォレットをつなぐ。保存の前に、ウォレットへ接続の確認（get_info）を送る。つながると、ホストの名前だけ出す
-  await sheet.getByLabel('ウォレットの接続情報', { exact: true }).fill(NWC_URI);
-  await sheet.getByRole('button', { name: '接続する', exact: true }).click();
-  await expect(sheet.getByRole('status')).toHaveText('ウォレットとつながりました。');
-  await expect(sheet.getByText(`ウォレット：つながっています（${NWC_HOST}）`)).toBeVisible();
-  expect(wallet.methods).toEqual(['get_info']);
-  expect(await storedWallet(page, ME.pubkey)).toBe(NWC_URI);
-
-  // 金額を入れる。範囲の中なら「送る」が押せる
+  // 金額を入れる。範囲の中なら「送る」が押せる（読み込みが済んでから）
   await amountField(sheet).fill('100');
   await expect(sendButton(sheet)).toBeEnabled();
 
@@ -129,7 +199,6 @@ test('ZAP：ウォレットをつないで、アプリの中で払う。依頼�
   await sendButton(sheet).click();
   await expect(sheet.getByRole('status')).toHaveText('ZAP を送りました。');
   expect(faceIds() - before).toBe(1);
-  await page.screenshot({ path: testInfo.outputPath('03-zap-sent.png') });
 
   // 依頼（kind 9734）は、署名が正しく、相手・金額・読み先が入っていて、内容は空。窓口には、その依頼と金額が届いた
   expect(requests).toHaveLength(1);
@@ -156,20 +225,23 @@ test('ZAP：ウォレットをつないで、アプリの中で払う。依頼�
   expect(await page.content()).not.toContain(CLIENT_SECRET);
   for (const event of relay.published) expect(JSON.stringify(event)).not.toContain(CLIENT_SECRET);
 
-  // 鍵とセキュリティで、つながっているウォレットを見る（ホストの名前だけ）。外すと、この端末の接続が消える
+  // 閉じると、もとからある 🎉 の隣に、払い終えた分が「送った」と出る
   await sheet.getByRole('button', { name: 'やめる', exact: true }).click();
-  await page.goto('/#/keys');
-  const walletCell = page.locator('div.cell', { hasText: 'ZAP のウォレット' });
-  await expect(walletCell).toContainText(NWC_HOST);
+  await expect(reactionLine(page)).toContainText('🎉 1');
+  await expect(reactionLine(page)).toContainText('100 sats 送った');
   await settleScreen(page);
-  await page.screenshot({ path: testInfo.outputPath('04-keys-wallet-connected.png') });
-  await page.getByRole('button', { name: 'ウォレットの接続を外す', exact: true }).click();
-  await expect(walletCell).toContainText('つないでいません');
-  expect(await storedWallet(page, ME.pubkey)).toBeNull();
+  await page.screenshot({ path: testInfo.outputPath('06-reader-zap-recorded.png') });
+
+  // 端末に残しているので、開き直しても出る（保存は 400ms 後にまとめて書く）。読み直すと受信に戻るので、もう一度開く
+  await page.waitForTimeout(1000);
+  await page.reload();
+  await openFollowsNote(page);
+  await expect(reactionLine(page)).toContainText('🎉 1');
+  await expect(reactionLine(page)).toContainText('100 sats 送った');
   expect(errors).toEqual([]);
 });
 
-test('ZAP：ウォレットがないときは、請求書を見せてコピーできる。送るたびに Face ID を求める', async ({ page, context }, testInfo) => {
+test('ZAP：ウォレットがないときは、請求書を見せてコピーできる。送るたびに Face ID を求める。払っていなければ「送った」とは出さない', async ({ page, context }, testInfo) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const requests = [];
   await routeLightning(page, requests);
@@ -177,17 +249,17 @@ test('ZAP：ウォレットがないときは、請求書を見せてコピー�
   await followsNote(page).click();
   await zapButton(page).click();
   const sheet = zapSheet(page);
-  await expect(sheet.getByText(RANGE_TEXT)).toBeVisible();
-  // つながっているウォレットはないので、接続の欄が出ている
-  await expect(sheet.getByLabel('ウォレットの接続情報', { exact: true })).toBeVisible();
+  // つながっているウォレットはないので、ZAP のシートにはウォレットの欄を出さない（接続は鍵とセキュリティで行う）
+  await expect(walletField(sheet)).toHaveCount(0);
 
   await amountField(sheet).fill('100');
+  await expect(sendButton(sheet)).toBeEnabled();
   const before = faceIds();
   await sendButton(sheet).click();
   await expect(sheet.getByRole('status')).toHaveText('請求書をコピーして、ウォレットで払ってください。');
   await expect(sheet.getByText(shortInvoice(INVOICE))).toBeVisible();
   expect(faceIds() - before).toBe(1);
-  await page.screenshot({ path: testInfo.outputPath('05-invoice.png') });
+  await page.screenshot({ path: testInfo.outputPath('09-invoice.png') });
 
   await sheet.getByRole('button', { name: '請求書をコピー', exact: true }).click();
   await expect(sheet.getByRole('status')).toHaveText('コピーしました');
@@ -201,11 +273,17 @@ test('ZAP：ウォレットがないときは、請求書を見せてコピー�
   await zapButton(page).click();
   await expect(amountField(sheet)).toHaveValue('');
   await amountField(sheet).fill('21');
+  await expect(sendButton(sheet)).toBeEnabled();
   const again = faceIds();
   await sendButton(sheet).click();
   await expect(sheet.getByRole('status')).toHaveText('請求書をコピーして、ウォレットで払ってください。');
   expect(faceIds() - again).toBe(1);
   expect(requests.map((query) => query.amount)).toEqual(['100000', '21000']);
+
+  // 払っていないものは、「送った」と出さない（この端末には残さない）
+  await sheet.getByRole('button', { name: 'やめる', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('sats 送った')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -214,7 +292,7 @@ test('ZAP：ライトニングアドレスのない人の投稿では、₿ は�
   await page.getByRole('link', { name: /あなたへのメンションです/ }).click();
   await expect(page.getByRole('button', { name: 'ZAP（受け取れません）', exact: true })).toBeDisabled();
   await settleScreen(page);
-  await page.screenshot({ path: testInfo.outputPath('06-reader-zap-disabled.png') });
+  await page.screenshot({ path: testInfo.outputPath('10-reader-zap-disabled.png') });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -233,7 +311,7 @@ test('ZAP：ウォレットが断ったときは、理由を伝え、同じ金�
   await expect(sheet.getByRole('status')).toHaveText(REFUSED_TEXT);
   // 払えていないので、「送る」は押せる（払いの依頼は、ウォレットに届いている）
   await expect(sendButton(sheet)).toBeEnabled();
-  await page.screenshot({ path: testInfo.outputPath('07-wallet-refused.png') });
+  await page.screenshot({ path: testInfo.outputPath('11-wallet-refused.png') });
 
   const again = faceIds();
   await sendButton(sheet).click();
@@ -282,24 +360,29 @@ test('ZAP：NIP-44 だけのウォレットでも払える。依頼は NIP-44 �
   expect(errors).toEqual([]);
 });
 
-test('ZAP：金額の欄は数字だけを受け、範囲の外では送れない', async ({ page, context }) => {
+test('ZAP：金額の欄は数字だけを受け、範囲の外では一文だけ出して送れない。範囲の説明は、普段は出さない', async ({ page, context }) => {
   await routeLightning(page, []);
   const { errors } = await enter(page, context);
   await followsNote(page).click();
   await zapButton(page).click();
   const sheet = zapSheet(page);
-  await expect(sheet.getByText(RANGE_TEXT)).toBeVisible();
+  await expect(sheet.getByText('受け取れるのは')).toHaveCount(0);
+  await expect(sheet.getByText(OUT_OF_RANGE_TEXT)).toBeHidden();
 
   await amountField(sheet).fill('1a2b');
   await expect(amountField(sheet)).toHaveValue('12');
   await amountField(sheet).fill('５０');
   await expect(amountField(sheet)).toHaveValue('50');
   await expect(sendButton(sheet)).toBeEnabled();
+  await expect(sheet.getByText(OUT_OF_RANGE_TEXT)).toBeHidden();
 
-  // 受け取れる上限（100,000,000 sats）より大きいと、範囲の文を出し、「送る」は押せない
+  // 受け取れる上限（100,000,000 sats）より大きいと、一文を出し、「送る」は押せない
   await amountField(sheet).fill('999999999');
-  await expect(sheet.getByText('範囲の中の金額を入れてください。')).toBeVisible();
+  await expect(sheet.getByText(OUT_OF_RANGE_TEXT)).toBeVisible();
   await expect(sendButton(sheet)).toBeDisabled();
+  await amountField(sheet).fill('100');
+  await expect(sheet.getByText(OUT_OF_RANGE_TEXT)).toBeHidden();
+  await expect(sendButton(sheet)).toBeEnabled();
   expect(errors).toEqual([]);
 });
 

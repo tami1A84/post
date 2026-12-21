@@ -13,6 +13,7 @@ const MAX_READ = 4000;
 const MAX_EMOJI_SETS = 200;
 const MAX_DRAFTS = 50;
 const MAX_EMOJI_USE = 200; // カスタム絵文字の選んだ回数（端末の記録）。多いものから残す
+const MAX_ZAPS = 2000; // 自分が送った ZAP の記録（投稿ごとの合計）。後から送ったものを残す
 
 export function defaultLocal() {
   return {
@@ -25,6 +26,7 @@ export function defaultLocal() {
     view: { categories: true, avatars: true },
     drafts: [],
     emojiUse: {}, // カスタム絵文字の名前 → 選んだ回数（よく使う順に並べる）
+    zaps: {}, // 自分が送った ZAP（投稿の id → 払いが済んだ sats の合計。この端末の記録）
   };
 }
 
@@ -51,6 +53,7 @@ function freshState() {
       sheet: null, // 開いているシート（種類と中身）
       compose: null, // 新規ポストのシート（開いているときだけ）
       zap: null, // ZAP のシート（開いているときだけ。金額の状態。zap-flow.js）
+      wallet: null, // ZAP のウォレットのシート（開いているときだけ。通知と、つなぐ最中か。zap-flow.js）
       notice: '',
       unreadOnly: false,
       narrow: { saved: false, reply: false, mention: false, image: false, vip: false, today: false },
@@ -170,6 +173,7 @@ export function toRecord(s) {
       view: s.local.view,
       drafts: s.local.drafts,
       emojiUse: s.local.emojiUse,
+      zaps: s.local.zaps,
     },
   };
 }
@@ -227,6 +231,7 @@ export function sanitizeLocal(raw) {
     view: { categories: raw.view?.categories !== false, avatars: raw.view?.avatars !== false },
     drafts,
     emojiUse: sanitizeEmojiUse(raw.emojiUse),
+    zaps: sanitizeZaps(raw.zaps),
   };
 }
 
@@ -235,6 +240,13 @@ export function sanitizeEmojiUse(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const kept = Object.entries(raw).filter(([name, count]) => SHORTCODE_NAME.test(name) && Number.isSafeInteger(count) && count > 0);
   return Object.fromEntries(kept.sort((a, b) => b[1] - a[1]).slice(0, MAX_EMOJI_USE));
+}
+
+// 自分が送った ZAP（投稿の id → 払いが済んだ sats の合計）。id の形（64桁の16進）と、正の整数だけを残す。多すぎれば、後から送ったものを残す
+export function sanitizeZaps(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const kept = Object.entries(raw).filter(([id, sats]) => isHex64(id) && Number.isSafeInteger(sats) && sats > 0);
+  return Object.fromEntries(kept.slice(-MAX_ZAPS));
 }
 
 export { MAX_DRAFTS };

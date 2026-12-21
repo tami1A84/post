@@ -8,7 +8,7 @@ import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
 import { openSheet } from './sheets.js';
 import { nwcStatus } from '../nwc-store.js';
-import { disconnectWallet } from '../zap-flow.js';
+import { prepareWallet } from '../zap-flow.js';
 
 const LOGOUT_MESSAGE = 'この端末の受信・下書き・既読の記録が消えます。パスキーは残るので、同じパスキーでまた入れます。';
 
@@ -56,12 +56,22 @@ export function keysView(state) {
 
     const accountRows = keyInfo ? [logoutRow(), row('この端末からアカウントを削除', () => keys.openDelete(), true)] : [];
 
-    // ZAP のウォレット（この端末だけに保存。画面には、つながっているかとホスト名だけ）
+    // ZAP のウォレット（この端末だけに保存。行には、つながっているかとホスト名だけ。接続と外すのは、シートで）
     const wallet = nwcStatus(pubkey);
-    const walletRows = [
-      el('div', { class: 'cell' }, el('span', { class: 'cell__title', text: 'ZAP のウォレット' }), el('span', { class: 'cell__value', text: wallet.connected ? wallet.host : 'つないでいません' })),
-    ];
-    if (wallet.connected) walletRows.push(row('ウォレットの接続を外す', () => disconnectWallet()));
+    const walletRow = el(
+      'button',
+      {
+        class: 'cell',
+        type: 'button',
+        onclick: () => {
+          prepareWallet();
+          openSheet({ kind: 'wallet' });
+        },
+      },
+      el('span', { class: 'cell__title', text: 'ZAP のウォレット' }),
+      el('span', { class: 'cell__value', text: wallet.connected ? wallet.host : 'つないでいません' }),
+      icon('chevron', 'chev'),
+    );
 
     node.replaceChildren(
       nav({ start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }), title: '鍵とセキュリティ' }),
@@ -71,7 +81,7 @@ export function keysView(state) {
         el('h1', { class: 'large-title', text: '鍵とセキュリティ' }),
         el('div', { class: 'group' }, publicKey),
         el('div', { class: 'group' }, ...keyRows),
-        el('div', { class: 'group' }, ...walletRows),
+        el('div', { class: 'group' }, walletRow),
         accountRows.length ? el('div', { class: 'group' }, ...accountRows) : null,
         el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に送りません。取り込んだ鍵は、パスキーで暗号化してこの端末に保存します。' }),
       ),

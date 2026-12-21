@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_BOXES, absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, sanitizeLocal, toRecord, update } from '../../app/store.js';
+import { DEFAULT_BOXES, absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, sanitizeLocal, sanitizeZaps, toRecord, update } from '../../app/store.js';
 import { ALICE, BOB, signed } from './helpers.mjs';
 
 const TIME = 1_700_000_000;
@@ -106,4 +106,27 @@ test('カスタム絵文字の選んだ回数：名前の形と正の整数だ�
   const record = JSON.parse(JSON.stringify(toRecord(getState())));
   assert.deepStrictEqual(fromRecord(record, ALICE.pubkey).local.emojiUse, { party: 2 });
   assert.deepStrictEqual(sanitizeLocal({}).emojiUse, {});
+});
+
+test('送った ZAP の記録：投稿の id（64桁の16進）と正の整数だけを残し、保存と読み直しで残る', () => {
+  const NOTE = 'a'.repeat(64);
+  const OTHER = 'b'.repeat(64);
+  assert.deepStrictEqual(sanitizeZaps({ [NOTE]: 21, [OTHER]: 0, 'not-an-id': 5, [`${NOTE}0`]: 1, [OTHER.slice(1)]: 2 }), { [NOTE]: 21 });
+  assert.deepStrictEqual(sanitizeZaps({ [NOTE]: 1.5 }), {});
+  assert.deepStrictEqual(sanitizeZaps(['x']), {});
+  assert.deepStrictEqual(sanitizeLocal({}).zaps, {});
+
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey }, local: { ...getState().local, zaps: { [NOTE]: 100 } } });
+  const record = JSON.parse(JSON.stringify(toRecord(getState())));
+  assert.deepStrictEqual(fromRecord(record, ALICE.pubkey).local.zaps, { [NOTE]: 100 });
+});
+
+test('送った ZAP の記録は、上限を超えたら、古く送ったものから消す', () => {
+  const idOf = (n) => n.toString(16).padStart(64, '0');
+  const many = Object.fromEntries(Array.from({ length: 2001 }, (_, index) => [idOf(index + 1), 1]));
+  const kept = sanitizeZaps(many);
+  assert.equal(Object.keys(kept).length, 2000);
+  assert.equal(kept[idOf(1)], undefined, '一番古く送ったものを捨てる');
+  assert.equal(kept[idOf(2001)], 1, '後から送ったものを残す');
 });
