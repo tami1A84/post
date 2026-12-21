@@ -149,6 +149,47 @@ test.describe('書き込み', () => {
     expect(await field.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
   });
 
+  test('キーボードが出て見えている場所が短いあいだは、項目のあいだと下の余白を詰めて、入力欄を広くする（issue #22）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    // ホームバーのある端末では、下の余白（safe-area）が 34px ある。キーボードが出ているあいだは、それを空けない
+    await page.evaluate(() => document.documentElement.style.setProperty('--safe-bottom', '34px'));
+    const area = { offsetTop: 0, height: 340 };
+    await showVisibleArea(page, area);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await bodyField(compose).fill(Array.from({ length: 8 }, (_, index) => `行 ${index + 1}`).join('\n'));
+
+    expect(await compose.locator('.compose__dock').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom))).toBe(8);
+    // 詰めたぶん、打っている行の上に 6 行ぶん見える（詰めないときは 4 行に届かない）
+    const shown = await bodyField(compose).evaluate(
+      (el, { top, bottom }) => {
+        const pane = el.closest('.compose__page').getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const line = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2;
+        return { px: Math.min(box.bottom, pane.bottom, bottom) - Math.max(box.top, pane.top, top), line };
+      },
+      { top: area.offsetTop, bottom: area.offsetTop + area.height },
+    );
+    expect(shown.px).toBeGreaterThanOrEqual(shown.line * 6 - 1);
+    await expectTypingAreaShown(page, bodyField(compose), area, { atEnd: true });
+  });
+
+  test('シートで指を動かしても、スクロールは後ろの一覧へ渡らない（overscroll を止める）', async ({ page, context }) => {
+    await useFakeKeyboard(page);
+    await enterInbox(page, context);
+    await page.getByRole('button', { name: '新規ポスト', exact: true }).click();
+    const compose = composeDialog(page);
+    await expect.poll(() => compose.evaluate((el) => el.getAnimations().length)).toBe(0);
+    // 後ろの一覧が動くかは、iPhone の Safari でしか確かめられないので、スクロールの渡し先を止める値で確かめる
+    const chain = await page.evaluate(() => ({
+      sheet: getComputedStyle(document.querySelector('dialog.sheet.compose')).overscrollBehaviorY,
+      page: getComputedStyle(document.querySelector('.compose__page')).overscrollBehaviorY,
+    }));
+    expect(chain).toEqual({ sheet: 'contain', page: 'contain' });
+  });
+
   test('新規ポストは、初めての投稿も公開の確認なしで送られる。二つ目も同じ', async ({ page, context }) => {
     const { relay } = await enterInbox(page, context);
     await page.getByRole('button', { name: '新規ポスト', exact: true }).click();

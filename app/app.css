@@ -1009,6 +1009,8 @@ dialog.sheet {
   color: var(--label);
   box-shadow: var(--glass-shadow);
   overflow-y: auto;
+  /* シートで指を動かしたとき、スクロールを後ろの一覧へ渡さない（iPhone で、新規ポストの後ろの一覧が動いていた。issue #22 の続き） */
+  overscroll-behavior: contain;
 }
 
 dialog.sheet::backdrop {
@@ -1324,6 +1326,7 @@ dialog.sheet.compose {
   flex: 1 1 auto;
   padding: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .compose .large-title {
@@ -1367,6 +1370,16 @@ dialog.sheet.compose {
   align-items: center;
   gap: var(--gap-sm);
   padding: var(--gap-sm) 0 calc(var(--gap-sm) + var(--safe-bottom));
+}
+
+/* 見えている場所が短い（キーボードが出ている）あいだは、項目のあいだの空きと、下の余白を詰める。
+   下の余白は、キーボードが覆っているホームバーの分で、そこに空きは要らない（issue #22） */
+dialog.sheet.compose--short .sheet__inner {
+  gap: var(--gap-xs);
+}
+
+dialog.sheet.compose--short .compose__dock {
+  padding-bottom: var(--gap-sm);
 }
 
 .compose__photo {
