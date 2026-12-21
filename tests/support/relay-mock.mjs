@@ -36,6 +36,7 @@ export function statefulRelay() {
     store: new Map(), // 置き換えの鍵 → イベント
     published: [], // 送られた EVENT（受け付けたものも、拒否したものも）
     messages: [], // 送られた種類（REQ、EVENT、CLOSE）
+    silentKinds: new Set(), // この種類の読みには返事をしない（読めなかったときの画面を確かめる）
   };
   relay.handler = (ws) => {
     ws.onMessage((raw) => {
@@ -65,6 +66,7 @@ export function statefulRelay() {
       }
       if (message[0] === 'REQ') {
         const [, subId, ...filters] = message;
+        if (filters.some((filter) => (filter.kinds ?? []).some((kind) => relay.silentKinds.has(kind)))) return;
         for (const event of relay.store.values()) {
           if (filters.some((filter) => matches(filter, event))) ws.send(JSON.stringify(['EVENT', subId, event]));
         }

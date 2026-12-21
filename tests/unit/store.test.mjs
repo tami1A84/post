@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_BOXES, absorb, fromRecord, getState, resetAccount, sanitizeLocal, toRecord, update } from '../../app/store.js';
+import { DEFAULT_BOXES, absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, sanitizeLocal, toRecord, update } from '../../app/store.js';
 import { ALICE, BOB, signed } from './helpers.mjs';
 
 const TIME = 1_700_000_000;
@@ -89,4 +89,21 @@ test('ご自身のフォロー一覧は、kind:3 の p タグから作る', () =
   const follow = signed(ALICE, { kind: 3, tags: [['p', BOB.pubkey], ['p', 'nothex']], created_at: TIME });
   absorb({ own: { follow }, notes: [], reactions: [], profiles: [], relayLists: [] });
   assert.deepEqual([...getState().follows], [BOB.pubkey]);
+});
+
+test('カスタム絵文字の選んだ回数：名前の形と正の整数だけを残し、多いものから上限まで。記録の往復で残る', () => {
+  assert.deepStrictEqual(sanitizeEmojiUse({ party: 3, 'bad name': 9, dog: 0, fish: 1.5, ok_1: 7 }), { ok_1: 7, party: 3 });
+  assert.deepStrictEqual(sanitizeEmojiUse(['party']), {});
+  assert.deepStrictEqual(sanitizeEmojiUse(null), {});
+  const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`k${i}`, i + 1]));
+  const kept = sanitizeEmojiUse(many);
+  assert.equal(Object.keys(kept).length, 200);
+  assert.equal(kept.k249, 250);
+  assert.equal(kept.k0, undefined, '回数の少ないものから捨てる');
+
+  resetAccount();
+  update({ me: { pubkey: ALICE.pubkey }, local: { ...getState().local, emojiUse: { party: 2 } } });
+  const record = JSON.parse(JSON.stringify(toRecord(getState())));
+  assert.deepStrictEqual(fromRecord(record, ALICE.pubkey).local.emojiUse, { party: 2 });
+  assert.deepStrictEqual(sanitizeLocal({}).emojiUse, {});
 });

@@ -101,6 +101,16 @@ export function customEmojisOf(state) {
   return [...found.values()];
 }
 
+// カスタム絵文字の並び（よく使う順）。use は端末の記録（名前 → 選んだ回数）。回数の多い順に先に並べ、同じ回数と、使っていないものは一覧の順のまま。
+// リアクションを選ぶシートと、新規ポストの一覧で同じ並びにする（issue #38）
+export function rankCustomEmojis(emojis, use = {}) {
+  const countOf = (shortcode) => (Object.prototype.hasOwnProperty.call(use, shortcode) ? use[shortcode] : 0);
+  return emojis
+    .map((emoji, index) => ({ emoji, index, count: countOf(emoji.shortcode) }))
+    .sort((a, b) => b.count - a.count || a.index - b.index)
+    .map((entry) => entry.emoji);
+}
+
 // 本文の選んだ場所（選択の始まりと終わり）に :名前: を入れる。入れたあとの本文と、カーソルの位置を返す（compose.js）
 export function insertShortcode(text, start, end, shortcode) {
   const source = String(text ?? '');

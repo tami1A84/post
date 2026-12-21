@@ -6,9 +6,9 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { closeCompose, keepDraft, sendPhoto, sendPost } from '../actions.js';
+import { closeCompose, keepDraft, noteEmojiUse, sendPhoto, sendPost } from '../actions.js';
 import { ACCEPT, uploadErrorText } from '../upload.js';
-import { customEmojisOf, insertShortcode, nameOf, profileOf } from '../model.js';
+import { customEmojisOf, insertShortcode, nameOf, profileOf, rankCustomEmojis } from '../model.js';
 import { glyphNode, headOf } from './rows.js';
 import { openSheet } from './sheets.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
@@ -171,7 +171,7 @@ function syncEmoji(state) {
   view.emojiKey = key;
   view.emojiToggle.hidden = list.length === 0;
   view.emojiPanel.replaceChildren(
-    ...list.map((emoji) =>
+    ...rankCustomEmojis(list, state.local.emojiUse).map((emoji) =>
       el(
         'button',
         {
@@ -202,6 +202,7 @@ function setEmojiOpen(open) {
 
 // 選んだ絵文字を、本文のカーソルの位置に :名前: として入れる。欄のフォーカスは保つ（キーボードを閉じない）
 function insertEmoji(shortcode) {
+  noteEmojiUse(shortcode);
   const area = view.textarea;
   const next = insertShortcode(area.value, area.selectionStart, area.selectionEnd, shortcode);
   area.value = next.text;
@@ -352,7 +353,7 @@ function openView(compose, state) {
     },
     icon('smile'),
   );
-  const emojiPanel = el('div', { class: 'compose__emoji', role: 'group', 'aria-label': 'カスタム絵文字', hidden: true });
+  const emojiPanel = el('div', { class: 'compose__emoji emoji-grid', role: 'group', 'aria-label': 'カスタム絵文字', hidden: true });
   const dock = el('footer', { class: 'compose__dock' }, addPhoto, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
@@ -410,8 +411,8 @@ function openView(compose, state) {
     'touchmove',
     (event) => {
       const area = event.target instanceof Element ? event.target.closest('.compose__page, .suggest, .compose__emoji') : null;
-      // カスタム絵文字の一覧は、横にはみ出しているときだけ横へ動く（それ以外は、シートが持つ）
-      const scrolls = area && (area.scrollHeight > area.clientHeight || (area.classList.contains('compose__emoji') && area.scrollWidth > area.clientWidth));
+      // 本文・候補・カスタム絵文字の一覧は、はみ出しているときだけ、その中で動く（それ以外は、シートが持つ）
+      const scrolls = area && area.scrollHeight > area.clientHeight;
       if (!scrolls) event.preventDefault();
     },
     { passive: false },

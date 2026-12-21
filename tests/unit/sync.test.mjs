@@ -117,3 +117,23 @@ test('カスタム絵文字の一覧（kind:10030）が指すセットは、ご�
   assert.equal(setReads.length, 1);
   assert.ok(setReads[0].urls.some((url) => url.includes('read.example')), 'ご自身の読み先から読む');
 });
+
+test('カスタム絵文字のセットに返事がなければ、同期は続き、emojiOk は false（画面から読み直せるように）。返事があれば true', async () => {
+  const list = signed(ALICE, { kind: 10030, tags: [['a', `30030:${ALICE.pubkey}:cats`]], created_at: TIME });
+  const run = (setReached, ownReached = 1) =>
+    syncAccount(ALICE.pubkey, {
+      query: async (urls, filters) => {
+        if (filters.some((filter) => filter.kinds?.includes(10030))) return { events: [list], reached: ownReached };
+        if (filters.some((filter) => filter.kinds?.includes(30030))) return { events: [], reached: setReached };
+        return { events: [], reached: 1 };
+      },
+      relays,
+      relayLists,
+      now: () => TIME + 200,
+    });
+  const failed = await run(0);
+  assert.equal(failed.emojiOk, false);
+  assert.ok(failed.reached > 0, '同期そのものは続く（ほかの読みは返事をしている）');
+  assert.equal((await run(1)).emojiOk, true);
+  assert.equal((await run(0, 0)).emojiOk, false, 'ご自身の読み先からも返事がなければ、一覧は読めていない');
+});

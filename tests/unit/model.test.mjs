@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -315,4 +315,11 @@ test('リアクションの集計：カスタム絵文字は「:名前:」でま
   assert.deepEqual(new Map(summary.counts), new Map([['♡', 1], [':blobcat:', 1]]));
   assert.equal(summary.glyphs.get(':blobcat:').url, 'https://emoji.example/blobcat.png');
   assert.equal(summary.glyphs.get('♡'), null);
+});
+
+test('カスタム絵文字の並び（よく使う順）：選んだ回数の多い順に先に。同じ回数と、使っていないものは一覧の順のまま。入力は並べ替えない', () => {
+  const emojis = ['a', 'b', 'c', 'd'].map((shortcode) => ({ shortcode, url: `https://emoji.example/${shortcode}.png` }));
+  assert.deepEqual(rankCustomEmojis(emojis, {}).map((emoji) => emoji.shortcode), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(rankCustomEmojis(emojis, { c: 2, d: 1, a: 0 }).map((emoji) => emoji.shortcode), ['c', 'd', 'a', 'b']);
+  assert.equal(emojis[0].shortcode, 'a', '一覧そのものは変えない');
 });
