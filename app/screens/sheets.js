@@ -12,7 +12,7 @@ import { personHref } from './rows.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
 import * as signin from '../signin.js';
-import { connectWallet, copyZapInvoice, sendZapNow, setZapAmount, setZapUri, zapUriDraftText, zapViewOf } from '../zap-flow.js';
+import { connectWallet, copyZapInvoice, disconnectWallet, sendZapNow, setZapAmount, setZapUri, walletViewOf, zapUriDraftText, zapViewOf } from '../zap-flow.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
 import {
   changeList,
@@ -301,17 +301,11 @@ function signinBody(s, choice) {
 
 // ---- 画面から開くシート ---------------------------------------------------------
 
-// ZAP のシート（flow.zap）。金額は空から入れる（プリセットは置かない）。送るのは「送る」の一つだけ。送るときは Face ID で確かめる。
-// 金額の欄は、入力のたびに組み直さない（フォーカスが外れるため）。範囲の文と「送る」の状態だけを、その場で直す
-const satsText = (value) => value.toLocaleString('ja-JP');
-
-function zapRangeText(range, sats, inRange, loading) {
-  if (loading) return '受け取れる金額を確かめています…';
-  if (!range) return '';
-  const bounds = `${satsText(range.min)}〜${satsText(range.max)} sats`;
-  if (sats !== null && !inRange) return `この人が受け取れるのは ${bounds} です。範囲の中の金額を入れてください。`;
-  return `この人が受け取れるのは ${bounds} です。`;
-}
+// ZAP のシート（flow.zap）。金額は空から入れる（プリセットは置かない）。金額の欄の下に説明文は置かない。
+// 範囲の外のときだけ、その一文を出す。送るのは「送る」の一つだけ（送るときは Face ID で確かめる）。
+// 金額の欄は、入力のたびに組み直さない（フォーカスが外れるため）。範囲の一文と「送る」の状態だけを、その場で直す。
+// ウォレットの接続は、鍵とセキュリティの「ZAP のウォレット」で行う（このシートには出さない）。
+const OUT_OF_RANGE_TEXT = '受け取れる金額の外です。';
 
 // 請求書は長いので、前と後ろだけを出す（コピーは全部をコピーする）
 const shortInvoice = (invoice) => `${invoice.slice(0, 28)}…${invoice.slice(-10)}`;
@@ -323,30 +317,16 @@ function zapBody(s, sheet) {
 
   const amount = el('input', { class: 'zap-amount', type: 'text', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '金額（sats）' });
   amount.value = view.text;
-  const range = el('p', { class: 'sheet__text', 'aria-live': 'polite', text: zapRangeText(view.range, view.sats, view.inRange, view.status === 'loading') });
+  // 範囲の外のときだけ出す（説明文は置かない）。出したり隠したりするだけで、組み直さない
+  const limit = el('p', { class: 'sheet__notice', 'aria-live': 'polite', text: OUT_OF_RANGE_TEXT });
+  limit.hidden = !view.outOfRange;
   const send = el('button', { class: 'button button--primary', type: 'button', disabled: !view.canSend, text: '送る', onclick: () => sendZapNow() });
   amount.addEventListener('input', () => {
     const next = setZapAmount(amount.value);
     if (amount.value !== next.text) amount.value = next.text;
-    const current = getState().ui.zap;
-    range.textContent = zapRangeText(current?.range ?? null, next.sats, next.inRange, current?.status === 'loading');
+    limit.hidden = !next.outOfRange;
     send.disabled = !next.canSend;
   });
-
-  // ウォレットがつながっていなければ、接続文字列を貼ってもらう（保存の前に、ウォレットに確かめる）
-  let connectBlock = null;
-  if (!view.connected) {
-    const uri = el('textarea', { class: 'secret-input', rows: '3', 'aria-label': 'ウォレットの接続情報', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
-    uri.value = zapUriDraftText();
-    uri.addEventListener('input', () => setZapUri(uri.value));
-    connectBlock = el(
-      'div',
-      { class: 'zap-wallet' },
-      text('ウォレットをつなぐと、アプリの中で払えます。つながっていなければ、請求書をコピーして、ほかのウォレットで払えます。'),
-      uri,
-      actionsOf(el('button', { class: 'button button--quiet', type: 'button', disabled: view.connecting, text: '接続する', onclick: () => void connectWallet() })),
-    );
-  }
 
   const invoice = view.invoice
     ? el(
@@ -363,15 +343,41 @@ function zapBody(s, sheet) {
       who ? text(`宛先：${who}`) : null,
       text('金額（sats）', 'sheet__text sheet__text--strong'),
       amount,
-      range,
-      view.connected ? text(`ウォレット：つながっています（${view.host}）`) : null,
-      connectBlock,
+      limit,
       invoice,
       view.status === 'busy' ? text('送っています…') : null,
       notice(view.notice),
-      text('送るときに、Face ID で確かめます。'),
       actionsOf(send, el('button', { class: 'button button--text', type: 'button', disabled: view.status === 'busy', text: 'やめる', onclick: dismissCurrent })),
     ].filter(Boolean),
+  };
+}
+
+// ZAP のウォレット（鍵とセキュリティの「ZAP のウォレット」から開く）。接続文字列は、貼ってからウォレットに確かめて保存する。
+// つながっていれば、ホストの名前と、この端末から外すだけを出す（秘密は出さない）
+function walletBody(s) {
+  const view = walletViewOf(s);
+  const title = 'ZAP のウォレット';
+  if (view.connected) {
+    return {
+      title,
+      nodes: [
+        text(`つながっています（${view.host}）`),
+        notice(view.notice),
+        actionsOf(el('button', { class: 'button button--quiet', type: 'button', text: 'この端末から接続を外す', onclick: () => disconnectWallet() }), cancel()),
+      ],
+    };
+  }
+  const uri = el('textarea', { class: 'secret-input', rows: '3', 'aria-label': 'ウォレットの接続情報', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  uri.value = zapUriDraftText();
+  uri.addEventListener('input', () => setZapUri(uri.value));
+  return {
+    title,
+    nodes: [
+      text('ウォレットで出した接続情報を、貼ってください。'),
+      uri,
+      notice(view.notice),
+      actionsOf(el('button', { class: 'button button--primary', type: 'button', disabled: view.connecting, text: '接続する', onclick: () => connectWallet() }), cancel()),
+    ],
   };
 }
 
@@ -379,6 +385,8 @@ function uiBody(s, sheet) {
   switch (sheet.kind) {
     case 'zap':
       return zapBody(s, sheet);
+    case 'wallet':
+      return walletBody(s);
     case 'note-menu':
       return noteMenuBody(s, sheet.id);
     case 'react':

@@ -129,16 +129,27 @@ function quotedNodes(state, note) {
   });
 }
 
-// リアクションの一行（「♡ 12　🎉 3」）。押すと、誰がしたかのシート
+const satsText = (value) => value.toLocaleString('ja-JP');
+
+// リアクションの一行（「♡ 12　🎉 3」）。押すと、誰がしたかのシート。
+// 自分が送った ZAP（払いが済んだ分の合計。この端末の記録）は、行の終わりに「₿ 100 sats 送った」と出す。
+// 橙にはしない（1行に橙は1か所。自分のハートが橙になるため）。リアクションがなくても、送っていれば行は出す（押しても、リアクションのシートは開かない）
 function reactionsNode(state, id) {
   const summary = reactionSummary(state, id);
-  if (summary.total === 0) return null;
+  const sats = state.local.zaps?.[id] ?? 0;
+  if (summary.total === 0 && sats === 0) return null;
   const items = [];
   summary.counts.forEach(([key, count], index) => {
     if (index) items.push('　');
     items.push(glyphNode(key, summary.glyphs.get(key)), ` ${count}`);
   });
-  return el('button', { class: 'reactions', type: 'button', 'aria-label': `リアクション ${summary.total}件を見る`, onclick: () => openSheet({ kind: 'reactors', id }) }, ...items);
+  if (sats > 0) {
+    if (items.length) items.push('　');
+    items.push(icon('bitcoin', 'reactions__zap'), ` ${satsText(sats)} sats 送った`);
+  }
+  if (summary.total === 0) return el('div', { class: 'reactions' }, ...items);
+  const label = sats > 0 ? `リアクション ${summary.total}件を見る。自分が送った ZAP ${satsText(sats)} sats` : `リアクション ${summary.total}件を見る`;
+  return el('button', { class: 'reactions', type: 'button', 'aria-label': label, onclick: () => openSheet({ kind: 'reactors', id }) }, ...items);
 }
 
 function repliesNode(state, id) {

@@ -957,6 +957,13 @@ a.sheet__item {
   text-align: left;
 }
 
+/* 自分が送った ZAP の印（リアクションの行の中。文字の高さに合わせる）。橙は使わない：1行に --seal は1か所（foundation.color） */
+.reactions .reactions__zap {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}
+
 .more {
   display: grid;
   place-items: center;

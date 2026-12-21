@@ -1,8 +1,9 @@
 // ZAP の流れ（flow.zap）。読む画面の ₿ から、金額を入れて送る。
 // 送るたびに Face ID を求める（鍵のキャッシュを空にしてから、送るボタンの中で確かめる）。
 // 払い方は、ウォレット（NWC）がつながっていれば、アプリの中で払う。つながっていなければ、請求書をコピーして、ほかのウォレットで払う。
-// 金額は、利用者が入れた sats だけ（プリセットは置かない）。ひとこと（content）は付けない。公開の表示も、送る画面には出さない（オーナーの決定、2026-12-21）。
-// 金額の欄の文字と、接続文字列の入力は、画面を組み直しても残すために、ここに置く（接続文字列は秘密なので、store には入れない）。
+// ウォレットの接続は、鍵とセキュリティの「ZAP のウォレット」で行う（ZAP のシートには出さない。オーナーの指示、2026-12-21）。
+// 金額と接続文字列の入力は、画面を組み直しても残すために、ここに置く（接続文字列は秘密なので、store には入れない）。
+// 払いが済んだ ZAP は、この端末に残す（読む画面の「送った」の行に出す）。請求書だけのものは残さない。
 import { getState, update } from './store.js';
 import { profileOf } from './model.js';
 import * as passkey from './passkey.js';
@@ -11,6 +12,7 @@ import { checkAmount, fetchPayParams, lnurlPayUrl } from './lnurl.js';
 import { parseSats, satsToMsat, sendZap, zapFailureText } from './zap.js';
 import { checkWalletConnection, parseNwcUri, payInvoiceWithNwc } from './nwc.js';
 import { forgetNwcUri, loadNwcUri, nwcStatus, saveNwcUri } from './nwc-store.js';
+import { recordZap } from './actions.js';
 
 let amountText = ''; // 金額の欄（数字だけ）
 let uriDraft = ''; // ウォレットの接続文字列の入力（保存したら捨てる）
@@ -31,11 +33,15 @@ function setZap(patch) {
   update({ ui: { ...s.ui, zap: { ...s.ui.zap, ...patch } } });
 }
 
-// シートを開く前に呼ぶ。金額と接続の入力を空にし、受け取る人の条件（金額の範囲と、届ける先）を読み始める
+function setWallet(patch) {
+  const s = getState();
+  update({ ui: { ...s.ui, wallet: { ...s.ui.wallet, ...patch } } });
+}
+
+// シートを開く前に呼ぶ。金額を空にし、受け取る人の条件（金額の範囲と、届ける先）を読み始める
 export function prepareZap(noteId) {
   const token = ++loadToken;
   amountText = '';
-  uriDraft = '';
   quote = null;
   const s = getState();
   const target = zapTargetOf(s, noteId);
@@ -43,8 +49,8 @@ export function prepareZap(noteId) {
     ui: {
       ...s.ui,
       zap: target
-        ? { noteId, status: 'loading', notice: '', invoice: null, range: null, connecting: false }
-        : { noteId, status: 'failed', notice: 'この人は、ZAP を受け取れる設定になっていません。', invoice: null, range: null, connecting: false },
+        ? { noteId, status: 'loading', notice: '', invoice: null }
+        : { noteId, status: 'failed', notice: 'この人は、ZAP を受け取れる設定になっていません。', invoice: null },
     },
   });
   if (target) void loadQuote(target, token);
@@ -56,7 +62,7 @@ async function loadQuote(target, token) {
     const route = await relaysFor(target.pubkey);
     if (token !== loadToken) return;
     quote = { params, relays: route.read, recipientPubkey: target.pubkey };
-    setZap({ status: 'ready', range: { min: Math.ceil(params.minSendable / 1000), max: Math.floor(params.maxSendable / 1000) } });
+    setZap({ status: 'ready' });
   } catch (error) {
     if (token !== loadToken) return;
     setZap({ status: 'failed', notice: zapFailureText(error) });
@@ -70,6 +76,7 @@ export function setZapAmount(raw) {
   return { text: amountText, ...amountStateOf(getState()) };
 }
 
+// ウォレットの接続文字列の入力（欄の入力のたびに呼ぶ。画面は組み直さない）
 export function setZapUri(raw) {
   uriDraft = String(raw ?? '');
 }
@@ -79,24 +86,39 @@ export function zapUriDraftText() {
   return uriDraft;
 }
 
+// ウォレットのシートを開く前に呼ぶ。接続の入力と通知を空にする（前に開いたときの続きを出さない）
+export function prepareWallet() {
+  uriDraft = '';
+  const s = getState();
+  update({ ui: { ...s.ui, wallet: { connecting: false, notice: '' } } });
+}
+
 // ウォレットに get_info で確かめてから、この端末に保存する（確かめられなければ保存しない）
 export async function connectWallet() {
   const me = getState().me?.pubkey ?? null;
   const uri = uriDraft.trim();
   if (!me) return;
   if (!parseNwcUri(uri)) {
-    setZap({ notice: zapFailureText({ code: 'invalid-uri' }) });
+    setWallet({ notice: zapFailureText({ code: 'invalid-uri' }) });
     return;
   }
-  setZap({ connecting: true, notice: 'ウォレットに確かめています…' });
+  setWallet({ connecting: true, notice: 'ウォレットに確かめています…' });
   try {
     await checkWalletConnection({ uri });
     saveNwcUri(me, uri);
     uriDraft = '';
-    setZap({ connecting: false, notice: 'ウォレットとつながりました。' });
+    setWallet({ connecting: false, notice: 'ウォレットとつながりました。' });
   } catch (error) {
-    setZap({ connecting: false, notice: zapFailureText(error) });
+    setWallet({ connecting: false, notice: zapFailureText(error) });
   }
+}
+
+// この端末から、ウォレットの接続を外す（ZAP のウォレットのシート）
+export function disconnectWallet() {
+  const me = getState().me?.pubkey ?? null;
+  if (!me) return;
+  forgetNwcUri(me);
+  setWallet({ connecting: false, notice: 'ウォレットの接続を外しました' });
 }
 
 // 送る。ボタンを押した処理の中で、同じ場で呼ぶ（Safari は、操作の外で WebAuthn を開けないため）。
@@ -113,6 +135,7 @@ export function sendZapNow() {
     setZap({ notice: zapFailureText(error) });
     return;
   }
+  const noteId = zap.noteId;
   const uri = loadNwcUri(me);
   passkey.clearKeyCache();
   passkey.unlockForWrite().catch(() => {});
@@ -128,8 +151,12 @@ export function sendZapNow() {
     pay: uri ? (invoice) => payInvoiceWithNwc({ uri, invoice }) : undefined,
   }).then(
     (result) => {
-      if (result.paid) setZap({ status: 'paid', notice: 'ZAP を送りました。' });
-      else setZap({ status: 'invoice', invoice: result.invoice, notice: '請求書をコピーして、ウォレットで払ってください。' });
+      if (result.paid) {
+        recordZap(noteId, sats);
+        setZap({ status: 'paid', notice: 'ZAP を送りました。' });
+      } else {
+        setZap({ status: 'invoice', invoice: result.invoice, notice: '請求書をコピーして、ウォレットで払ってください。' });
+      }
     },
     (error) => {
       // 払えたかどうか分からない（時間切れ・返事の形が違う）ときは、もう一度送れないようにする（二重に払わないため。ウォレットで確かめてから、閉じて開き直す）。
@@ -152,38 +179,38 @@ export async function copyZapInvoice() {
   }
 }
 
-// この端末から、ウォレットの接続を外す（鍵とセキュリティの画面）
-export function disconnectWallet() {
-  const me = getState().me?.pubkey ?? null;
-  if (!me) return;
-  forgetNwcUri(me);
-  const s = getState();
-  update({ ui: { ...s.ui, notice: 'ウォレットの接続を外しました' } });
-}
-
-// 金額の状態：入力された sats と、受け取る人の範囲に入っているか、送れるか。ウォレットは読まない（入力のたびに呼ぶため）
+// 金額の状態：入力された sats と、受け取る人の範囲に入っているか、送れるか。範囲の外は、その一文を出すために使う。
+// ウォレットは読まない（入力のたびに呼ぶため）
 function amountStateOf(state) {
   const zap = state.ui.zap ?? null;
   const sats = parseSats(amountText);
   const msat = sats === null ? null : satsToMsat(sats);
   const inRange = Boolean(quote) && msat !== null && msat >= quote.params.minSendable && msat <= quote.params.maxSendable;
-  return { sats, inRange, canSend: Boolean(zap && zap.status === 'ready' && inRange) };
+  const outOfRange = Boolean(quote) && sats !== null && !inRange;
+  return { sats, inRange, outOfRange, canSend: Boolean(zap && zap.status === 'ready' && inRange) };
 }
 
-// シートの見た目に出す状態（組み直すときに使う）。ウォレットの接続のあるなしと、届ける先のホスト名だけを出す
+// ZAP のシートの見た目に出す状態（組み直すときに使う）
 export function zapViewOf(state) {
   const zap = state.ui.zap ?? null;
-  const me = state.me?.pubkey ?? null;
-  const wallet = me ? nwcStatus(me) : { connected: false, host: null };
   return {
     ...amountStateOf(state),
     text: amountText,
     status: zap?.status ?? 'idle',
     notice: zap?.notice ?? '',
-    range: zap?.range ?? null,
     invoice: zap?.invoice ?? null,
-    connecting: Boolean(zap?.connecting),
+  };
+}
+
+// ZAP のウォレットのシートの見た目に出す状態。つながっているかと、ウォレットのリレーのホスト名だけ（秘密は入れない）
+export function walletViewOf(state) {
+  const me = state.me?.pubkey ?? null;
+  const wallet = me ? nwcStatus(me) : { connected: false, host: null };
+  const panel = state.ui.wallet ?? null;
+  return {
     connected: wallet.connected,
     host: wallet.host,
+    connecting: Boolean(panel?.connecting),
+    notice: panel?.notice ?? '',
   };
 }
