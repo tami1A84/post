@@ -14,6 +14,7 @@ import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
 import * as keys from './keys.js';
 import { pageScrollY } from './scroll-lock.js';
+import { rememberTarget } from './after-signin.js';
 
 const app = document.getElementById('app');
 const scrollMemory = new Map(); // 経路 → 離れたときのスクロール位置（戻ったときに、そこへ戻す）
@@ -41,7 +42,10 @@ function guard(route) {
   if (route.name === 'root' || route.name === 'notFound') return signedIn ? '#/box/inbox' : '#/welcome';
   if (route.name === 'welcome') return signedIn ? '#/box/inbox' : null;
   if (['mailboxes', 'box', 'person', 'note', 'keys'].includes(route.name)) {
-    return signedIn ? null : '#/welcome';
+    if (signedIn) return null;
+    // 連絡先からのメンションなどは、サインインのあとに開く（after-signin.js）
+    rememberTarget(location.hash);
+    return '#/welcome';
   }
   return null;
 }

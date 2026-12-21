@@ -6,6 +6,7 @@ import { parseBackup } from './backup.js';
 import { replaceHash } from './history.js';
 import { openImport } from './keys.js';
 import { startSession } from './actions.js';
+import { takeTarget } from './after-signin.js';
 
 export const TEXT = {
   unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
@@ -23,11 +24,11 @@ function patchSignin(patch) {
   update({ signin: { ...getState().signin, ...patch } });
 }
 
-// 鍵が決まったら、一覧（受信）へ。初回の画面は履歴に残さない
+// 鍵が決まったら、一覧（受信）へ。サインインの前に開かれた場所（連絡先からのメンションなど）があれば、そこへ。初回の画面は履歴に残さない
 function enter(keyInfo) {
   patchSignin({ busy: false, notice: '', choice: null });
   startSession(keyInfo.pubkey);
-  replaceHash('#/box/inbox', 'none');
+  replaceHash(takeTarget(), 'none');
 }
 
 function describe(error, fallback) {
