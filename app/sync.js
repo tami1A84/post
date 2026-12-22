@@ -57,8 +57,17 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
     .map(parseAddress)
     .filter((ref) => ref?.kind === 30030)
     .slice(0, MAX_EMOJI_SET_REFS);
+  // セットは、書いた人の書き込み用リレーにある。ご自身のセットは、ご自身の読みと書きのリレー（絵文字アプリは書き込み用へ送る）、
+  // ほかの人のセットは、その人の書き込み用リレー（上位のものだけ）からも読む
+  const setAuthors = unique(setRefs.map((ref) => ref.pubkey));
+  const otherSetAuthors = setAuthors.filter((pubkey) => pubkey !== me);
+  const setAuthorLists = otherSetAuthors.length ? await relayLists(otherSetAuthors) : new Map();
+  const setUrls = unique([
+    ...ownUrls,
+    ...otherSetAuthors.flatMap((pubkey) => writeUrlsOf({ write: (setAuthorLists.get(pubkey)?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR) })),
+  ]);
   const setResult = setRefs.length
-    ? await query(readUrls, [{ kinds: [30030], authors: unique(setRefs.map((ref) => ref.pubkey)), '#d': unique(setRefs.map((ref) => ref.d)) }])
+    ? await query(setUrls, [{ kinds: [30030], authors: setAuthors, '#d': unique(setRefs.map((ref) => ref.d)) }])
     : { events: [], reached: 0 };
   const wantedSets = new Set(setRefs.map((ref) => `30030:${ref.pubkey}:${ref.d}`));
   const emojiSets = setResult.events.filter((event) => event.kind === 30030 && wantedSets.has(addressOf(event)));

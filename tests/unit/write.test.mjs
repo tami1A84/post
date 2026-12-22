@@ -60,7 +60,8 @@ test('カスタム絵文字のリアクション（NIP-30）：content は :名�
   ]);
   assert.equal(buildReactionTemplate({ target, content: ':party:', emoji: { ...emoji, url: 'http://img.example/party.png' }, now: NOW }), null, 'https 以外の画像は送らない');
   assert.equal(buildReactionTemplate({ target, content: ':other:', emoji, now: NOW }), null, 'content と名前が違えば送らない');
-  assert.equal(buildReactionTemplate({ target, content: ':a b:', emoji: { shortcode: 'a b', url: emoji.url }, now: NOW }), null, '名前は英数字と _ だけ');
+  assert.equal(buildReactionTemplate({ target, content: ':a b:', emoji: { shortcode: 'a b', url: emoji.url }, now: NOW }), null, '名前は英数字と _ と - だけ');
+  assert.equal(buildReactionTemplate({ target, content: ':blob-cat:', emoji: { shortcode: 'blob-cat', url: emoji.url }, now: NOW })?.tags.at(-1)?.[1], 'blob-cat', '- を含む名前も送れる');
 });
 
 test('投稿のカスタム絵文字（NIP-30）：本文の :名前: のうち、一覧にあって https の画像があるものだけ emoji タグを付ける。同じ名前は一つ', () => {

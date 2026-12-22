@@ -35,7 +35,7 @@ export function placedBoxes(boxes, id, position) {
 // リアクションの絵文字。ハート（+）は ♡ として表示する（foundation.voice）
 export const HEART = '+';
 // 内容が :名前: の形（NIP-30）。切ると別の絵文字に見えるので、symbolOf は切らずに出す
-const SHORTCODE = /^:([A-Za-z0-9_]{1,64}):$/;
+const SHORTCODE = /^:([A-Za-z0-9_-]{1,64}):$/;
 export function symbolOf(content) {
   if (content === HEART || !content) return '♡';
   if (SHORTCODE.test(content)) return content;
@@ -51,7 +51,7 @@ export function customEmojiOf(event) {
 }
 
 // NIP-30：本文の中の :名前:。emoji タグに同じ名前と https の画像があるものだけ、画像の区間にする（ほかは文字）
-const SHORTCODE_IN_TEXT = /:([A-Za-z0-9_]{1,64}):/g;
+const SHORTCODE_IN_TEXT = /:([A-Za-z0-9_-]{1,64}):/g;
 export function emojiSegmentsOf(text, tags = []) {
   const source = String(text ?? '');
   const urls = new Map();

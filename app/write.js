@@ -47,7 +47,7 @@ function resolveMentions(text, mentions) {
 
 // 本文の :名前: のうち、一覧（emojis。ご自身のカスタム絵文字）にあって https の画像があるものを、emoji タグ（NIP-30）にする。同じ名前は一つ。
 // 一覧にない :名前: は、文字のまま（タグを付けない）
-const SHORTCODE_IN_TEXT = /:([A-Za-z0-9_]{1,64}):/g;
+const SHORTCODE_IN_TEXT = /:([A-Za-z0-9_-]{1,64}):/g;
 function emojiTagsOf(content, emojis) {
   const known = new Map();
   for (const emoji of emojis ?? []) {
