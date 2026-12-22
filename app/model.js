@@ -124,6 +124,13 @@ const EMPTY_PROFILE = Object.freeze({ name: '', display_name: '', picture: '', n
 const profileMemo = new WeakMap();
 
 // 相手の名前など（kind:0 を読んだ結果。読めないときは空）。ご自身の kind:0 は、同期で state.profile に入る（profiles には入らない）
+// 写真を読み込んでよいのは、自分と、フォローしている人（kind:3）だけ。ほかの人は頭文字の円（foundation.family）。
+// 知らない人の写真を読み込むと、写真のサーバーに「開いた」ことが伝わりうるため
+export function pictureOf(state, pubkey) {
+  if (pubkey !== state.me?.pubkey && !state.follows?.has(pubkey)) return '';
+  return profileOf(state, pubkey).picture;
+}
+
 export function profileOf(state, pubkey) {
   const event = (pubkey === state.me?.pubkey ? state.profile : null) ?? state.profiles.get(pubkey);
   if (!event) return EMPTY_PROFILE;

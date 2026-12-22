@@ -8,7 +8,7 @@ import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
 import { closeCompose, keepDraft, noteEmojiUse, sendPhoto, sendPost } from '../actions.js';
 import { ACCEPT, uploadErrorText } from '../upload.js';
-import { customEmojisOf, insertShortcode, nameOf, profileOf, rankCustomEmojis } from '../model.js';
+import { customEmojisOf, insertShortcode, nameOf, pictureOf, profileOf, rankCustomEmojis } from '../model.js';
 import { glyphNode, headOf } from './rows.js';
 import { openSheet } from './sheets.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
@@ -136,7 +136,7 @@ function showSuggest(state) {
           onpointerdown: (event) => event.preventDefault(),
           onclick: () => insertMention(pubkey, name),
         },
-        avatar({ picture: profileOf(state, pubkey).picture, name, size: 'suggest' }),
+        avatar({ picture: pictureOf(state, pubkey), name, size: 'suggest' }),
         el('span', { class: 'suggest__name', text: name }),
       ),
     ),
