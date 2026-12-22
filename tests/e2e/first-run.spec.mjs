@@ -32,7 +32,7 @@ test.describe('はじめて使うとき', () => {
     await page.goto('/');
     await existingButton(page).click();
     const sheet = page.getByRole('dialog', { name: '既存のキーではじめる' });
-    await expect(sheet.getByRole('button', { name: 'このiPhoneのパスキーで入る', exact: true })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'パスキーでサインイン', exact: true })).toBeVisible();
     await expect(sheet.getByText('バックアップのファイルで入る', { exact: true })).toBeVisible();
     await expect(sheet.getByRole('button', { name: '秘密鍵を取り込む', exact: true })).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'やめる', exact: true })).toBeVisible();
@@ -106,10 +106,13 @@ test.describe('はじめて使うとき', () => {
     await forgetThisDevice(page);
     await page.reload();
     await existingButton(page).click();
-    await page.getByRole('button', { name: 'このiPhoneのパスキーで入る', exact: true }).click();
-    // この端末にないアカウント：確認してから開く
-    await page.getByRole('dialog', { name: 'この端末にないアカウントです' }).getByRole('button', { name: 'このパスキーで開く', exact: true }).click();
-    await page.getByRole('dialog', { name: 'このパスキーで開きますか' }).getByRole('button', { name: '開く', exact: true }).click();
+    await page.getByRole('button', { name: 'パスキーでサインイン', exact: true }).click();
+    // この端末にない鍵：「このパスキーの鍵で始める」は、確認してから開く（4つのアプリで同じ）
+    const sheet = page.getByRole('dialog', { name: '既存のキーではじめる' });
+    await expect(sheet.getByText('この端末には、このパスキーの鍵の情報がありません。', { exact: true })).toBeVisible();
+    await sheet.getByRole('button', { name: 'このパスキーの鍵で始める', exact: true }).click();
+    await expect(sheet.getByText('以前、別の鍵を取り込んで使っていた場合は、別のアカウントになります。', { exact: true })).toBeVisible();
+    await sheet.getByRole('button', { name: '始める', exact: true }).click();
     await expect(inboxHeading(page)).toBeVisible();
     expect(await accountNpub(page)).toBe(before);
   });

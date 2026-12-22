@@ -1,4 +1,5 @@
-// 初回の画面（flow.signin）。アプリアイコン、名前、1文の説明、主ボタン、テキストボタン。この2つ以外は置かない。
+// 初回の画面（flow.signin）。アプリアイコン、名前、主ボタン、テキストボタン。この2つ以外は置かない。説明文も置かない。
+// 形・ボタンの順・言葉は、@twig の4つのアプリで共通（flow.signin の「4つのアプリで共通」）。
 // 状態のお知らせ（使えない場所、https でないとき）は、ボタンの上に一行で出す。
 import { el } from '../dom.js';
 import { canCreateHere } from '../passkey.js';
@@ -35,7 +36,6 @@ export function welcomeView(state) {
       { class: 'welcome__hero' },
       el('img', { class: 'welcome__icon', src: 'icons/icon-192.png', alt: '', width: '112', height: '112' }),
       el('h1', { class: 'welcome__title', text: 'ポスト' }),
-      el('p', { class: 'welcome__lede', text: 'フォローしている人の投稿と、あなた宛ての返信を受け取ります。' }),
     ),
     slot,
   );
