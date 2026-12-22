@@ -14,6 +14,7 @@ import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
 import * as keys from './keys.js';
 import { pageScrollY } from './scroll-lock.js';
+import { followVisualViewport } from './keyboard.js';
 import { rememberTarget } from './after-signin.js';
 
 const app = document.getElementById('app');
@@ -174,6 +175,9 @@ function start() {
     },
     { passive: true },
   );
+
+  // キーボードが出ても、シートを見えている場所に収め、入力欄を見える位置に戻す（共通部品、foundation.family）
+  followVisualViewport();
 
   const remembered = rememberedMe();
   if (remembered) void startSession(remembered.pubkey);

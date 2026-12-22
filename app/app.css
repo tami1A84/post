@@ -1023,13 +1023,14 @@ a.sheet__item {
 
 /* ── 新規ポスト（pattern.compose）と、シート（下から出る <dialog>） ── */
 
+/* キーボードが出たら、keyboard.js が --sheet-keyboard（下端を上げる分）と --sheet-visible（使える高さ）を入れる。新規ポストは compose.js が合わせる */
 dialog.sheet {
   position: fixed;
-  inset: auto 0 0 0;
+  inset: auto 0 var(--sheet-keyboard, 0) 0;
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  max-height: calc(100dvh - 2.75rem);
+  max-height: min(calc(100dvh - 2.75rem), var(--sheet-visible, 100dvh));
   margin: 0;
   padding: 0;
   border: 0;
