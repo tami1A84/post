@@ -129,13 +129,14 @@ test('リアクションの集計と、自分のリアクション（取り消�
   assert.equal(reactionsTo(state, target.id).length, 2);
 });
 
-test('カスタム絵文字の一覧：ご自身の kind:10030 の emoji タグ（先）と、その a タグが指すセットの emoji タグ。名前は先のもの、https の画像だけ', () => {
+test('カスタム絵文字の一覧：ご自身の kind:10030 の emoji タグ（先）と、その a タグが指すセットの emoji タグ。名前は先のもの（- を含む名前も読む）、https の画像だけ', () => {
   const pubkey = ALICE.pubkey;
   const list = signed(ALICE, {
     kind: 10030,
     tags: [
       ['emoji', 'party', 'https://img.example/party.png'],
-      ['emoji', 'bad-name', 'https://img.example/bad.png'],
+      ['emoji', 'bad name', 'https://img.example/bad.png'],
+      ['emoji', 'blob-cat', 'https://img.example/blob-cat.png'],
       ['emoji', 'plain', 'http://img.example/plain.png'],
       ['a', `30030:${pubkey}:cats`],
       ['a', `30030:${pubkey}:missing`],
@@ -154,6 +155,7 @@ test('カスタム絵文字の一覧：ご自身の kind:10030 の emoji タグ�
   const state = { emojiEvent: list, emojiSets: new Map([[`30030:${pubkey}:cats`, cats]]) };
   assert.deepEqual(customEmojisOf(state), [
     { shortcode: 'party', url: 'https://img.example/party.png' },
+    { shortcode: 'blob-cat', url: 'https://img.example/blob-cat.png' },
     { shortcode: 'cat', url: 'https://img.example/cat.png' },
   ]);
   assert.deepEqual(customEmojisOf({ emojiEvent: null, emojiSets: new Map() }), []);

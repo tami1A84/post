@@ -118,6 +118,34 @@ test('カスタム絵文字の一覧（kind:10030）が指すセットは、ご�
   assert.ok(setReads[0].urls.some((url) => url.includes('read.example')), 'ご自身の読み先から読む');
 });
 
+test('カスタム絵文字のセットは、ご自身の書き込み用リレーと、ほかの人のセットはその人の書き込み用リレーからも読む', async () => {
+  const mine = signed(ALICE, { kind: 30030, tags: [['d', 'mine'], ['emoji', 'blob-cat', 'https://img.example/blob-cat.png']], created_at: TIME });
+  const theirs = signed(BOB, { kind: 30030, tags: [['d', 'shared'], ['emoji', 'dog', 'https://img.example/dog.png']], created_at: TIME });
+  const list = signed(ALICE, { kind: 10030, tags: [['a', `30030:${ALICE.pubkey}:mine`], ['a', `30030:${BOB.pubkey}:shared`]], created_at: TIME });
+  const setReads = [];
+  const listAsks = [];
+  const query = async (urls, filters) => {
+    if (filters.some((filter) => filter.kinds?.includes(10030))) return { events: [list], reached: 1 };
+    if (filters.some((filter) => filter.kinds?.includes(30030))) {
+      setReads.push({ urls, filters });
+      return { events: [mine, theirs], reached: 1 };
+    }
+    return { events: [], reached: 1 };
+  };
+  const lists = async (pubkeys) => {
+    listAsks.push(pubkeys);
+    return new Map(pubkeys.filter((pubkey) => pubkey === BOB.pubkey).map((pubkey) => [pubkey, { read: [], write: ['wss://bob-write.example'] }]));
+  };
+  const result = await syncAccount(ALICE.pubkey, { query, relays, relayLists: lists, now: () => TIME + 200 });
+  assert.deepEqual(result.emojiSets.map((event) => event.id).sort(), [mine.id, theirs.id].sort());
+  assert.equal(setReads.length, 1);
+  const urls = setReads[0].urls;
+  assert.ok(urls.some((url) => url.includes('write.example') && !url.includes('bob')), 'ご自身の書き込み用リレー（絵文字アプリが送る先）から読む');
+  assert.ok(urls.some((url) => url.includes('read.example')), 'ご自身の読み込み用リレーからも読む');
+  assert.ok(urls.some((url) => url.includes('bob-write.example')), 'ほかの人のセットは、その人の書き込み用リレーから読む');
+  assert.deepEqual(listAsks[0], [BOB.pubkey], 'リレーの一覧を聞くのは、ほかの人のセットの書いた人だけ');
+});
+
 test('カスタム絵文字のセットに返事がなければ、同期は続き、emojiOk は false（画面から読み直せるように）。返事があれば true', async () => {
   const list = signed(ALICE, { kind: 10030, tags: [['a', `30030:${ALICE.pubkey}:cats`]], created_at: TIME });
   const run = (setReached, ownReached = 1) =>

@@ -79,8 +79,9 @@ export function lastTagValue(event, name) {
   return values.length ? values[values.length - 1] : null;
 }
 
-// NIP-30 のカスタム絵文字の名前（:名前: の中身）。英数字と _ だけ
-export const SHORTCODE_NAME = /^[A-Za-z0-9_]{1,64}$/;
+// NIP-30 のカスタム絵文字の名前（:名前: の中身）。英数字と _ と -。
+// - は NIP-30 の文には無いが、広く使われていて、@twig の絵文字アプリ（tami1A84/emoji）も名前に使える
+export const SHORTCODE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 // 置き換えられるイベントの住所（a タグと同じ形：種類:公開鍵:d）。d タグが無ければ空の d
 export function addressOf(event) {
