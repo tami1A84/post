@@ -211,6 +211,35 @@ test('返事の SHA-256 が送った写真と合わなければ、受け付け�
   assert.equal(calls.length, 2);
 });
 
+test('写真を描き直して置くサーバーは、nip94 の ox が送った写真と合えば受け付ける', async () => {
+  const { fetchFn, calls } = fetchQueue([
+    () => json(200, { url: `${A}/converted.webp`, sha256: 'c'.repeat(64), nip94: [['url', `${A}/converted.webp`], ['ox', PHOTO_SHA], ['x', 'c'.repeat(64)]] }),
+  ]);
+  const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, [A])]).query }));
+  assert.equal(url, `${A}/converted.webp`);
+  assert.equal(calls.length, 1);
+});
+
+test('ox も合わなければ mismatch にする', async () => {
+  const { fetchFn } = fetchQueue([
+    () => json(200, { url: `${A}/converted.webp`, sha256: 'c'.repeat(64), nip94: [['ox', 'd'.repeat(64)]] }),
+  ]);
+  await assert.rejects(
+    uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, [A])]).query })),
+    (error) => error.code === 'mismatch',
+  );
+});
+
+test('理由の決まっていない失敗は、サーバーの X-Reason を文字として添える', async () => {
+  const { fetchFn } = fetchQueue([
+    () => new Response('bad', { status: 400, headers: { 'X-Reason': 'Unsupported\tfile   type' } }),
+  ]);
+  const error = await uploadImage(original(), deps({ fetchFn, query: queryWith([serverList(ALICE.sk, [A])]).query })).catch((e) => e);
+  assert.equal(error.code, 'failed');
+  assert.equal(error.reason, 'Unsupported file type');
+  assert.match(uploadErrorText(error), /サーバーの返事：Unsupported file type/);
+});
+
 test('つながらない送り先は network として、次へ進む', async () => {
   const { fetchFn } = fetchQueue([
     async () => {
