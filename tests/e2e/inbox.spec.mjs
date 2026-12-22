@@ -414,7 +414,9 @@ test.describe('受信のフィルターと表示オプション', () => {
       return text.x - row.x;
     };
     await expect(followsNote(page).locator('img.avatar')).toHaveCount(1);
-    await expect(mention(page).locator('img.avatar')).toHaveCount(1);
+    // フォローしていない人（キャロル）の写真は読み込まず、頭文字の丸（foundation.family）
+    await expect(mention(page).locator('img.avatar')).toHaveCount(0);
+    await expect(mention(page).locator('.avatar--fallback')).toHaveCount(1);
     expect(await textLeft(followsNote(page))).toBeGreaterThan(60);
 
     await page.getByRole('button', { name: 'その他', exact: true }).click();

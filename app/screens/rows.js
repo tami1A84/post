@@ -6,7 +6,7 @@ import { avatarTransitionName, timeLabel } from '../format.js';
 import { rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
-import { customEmojiOf, emojiSegmentsOf, nameOf, profileOf, reactionKeyOf, showPhotos } from '../model.js';
+import { customEmojiOf, emojiSegmentsOf, nameOf, pictureOf, reactionKeyOf, showPhotos } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
 export function noteHref(id, author) {
@@ -159,7 +159,6 @@ function photoSlot(state, props) {
 // 投稿の行（受信・送信済み・VIP・ブックマーク・人の投稿、返信）。row は model.js の行
 export function noteRow(state, row, { swipe = null } = {}) {
   const { event, id, author, unread, pending, addressed, label, mine } = row;
-  const profile = profileOf(state, author);
   const name = mine ? '自分' : nameOf(state, author);
   const parentPubkey = event.tags.find((tag) => tag[0] === 'p' && isHex64(tag[1]) && tag[1] !== author)?.[1] ?? null;
   const replyLine = label === 'reply' && parentPubkey ? `返信先：${authorName(state, parentPubkey)}` : label === 'reply' ? '返信' : null;
@@ -188,7 +187,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
   );
   const children = [
     dot,
-    ...photoSlot(state, { picture: profile.picture, name, transition: avatarTransitionName(id) }),
+    ...photoSlot(state, { picture: pictureOf(state, author), name, transition: avatarTransitionName(id) }),
     content,
   ];
   const classes = ['row', unread ? 'row--unread' : '', pending ? 'row--pending' : ''].filter(Boolean).join(' ');
@@ -234,7 +233,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
     el('span', { class: 'row__reactions' }, ...glyphs.map((glyph) => glyphNode(glyph.key, glyph.custom))),
     quoteNodes.length ? el('span', { class: 'row__quote' }, ...quoteNodes) : null,
   );
-  const firstPicture = first ? profileOf(state, first).picture : '';
+  const firstPicture = first ? pictureOf(state, first) : '';
   const children = [dot, ...photoSlot(state, { picture: firstPicture, name: avatarName }), content];
   const classes = ['row', 'row--reaction', row.unread ? 'row--unread' : ''].filter(Boolean).join(' ');
   const node = href ? el('a', { class: classes, href, 'data-key': row.key }, ...children) : el('div', { class: classes, 'data-key': row.key }, ...children);
@@ -261,12 +260,11 @@ export function draftRow(state, row, onOpen) {
 
 // ミュートの行：名前と「ミュート中」。押すと、解除の確認を出す
 export function muteRow(state, row, onUnmute) {
-  const profile = profileOf(state, row.pubkey);
   const name = nameOf(state, row.pubkey);
   return el(
     'div',
     { class: 'row row--mute' },
-    ...photoSlot(state, { picture: profile.picture, name }),
+    ...photoSlot(state, { picture: pictureOf(state, row.pubkey), name }),
     el('span', { class: 'row__text' }, el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: name })), el('span', { class: 'row__body', text: 'ミュート中' })),
     el('button', { class: 'button button--text', type: 'button', onclick: () => onUnmute(row.pubkey), text: '解除' }),
   );

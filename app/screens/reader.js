@@ -4,7 +4,7 @@
 import { el, icon } from '../dom.js';
 import { avatar, glassCircle, nav } from '../components.js';
 import { getState, touch } from '../store.js';
-import { HEART, nameOf, profileOf, repliesOf, reactionSummary } from '../model.js';
+import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
 import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
 import { isImageUrl, noteIdsOf, previewOf, segmentsOf } from '../content.js';
@@ -106,7 +106,7 @@ function fromNode(state, note, id) {
     el(
       'a',
       { class: 'from__link', href: personHref(note.pubkey) },
-      avatar({ picture: profile.picture, name, size: 'reader', transition: avatarTransitionName(id) }),
+      avatar({ picture: pictureOf(state, note.pubkey), name, size: 'reader', transition: avatarTransitionName(id) }),
       el('span', { class: 'from__text' }, el('span', { class: 'from__name', text: name }), verified ? el('span', { class: 'from__nip05', text: profile.nip05 }) : null),
     ),
     el('time', { class: 'from__time', datetime: new Date(note.created_at * 1000).toISOString(), text: fullTimeLabel(note.created_at) }),

@@ -22,14 +22,25 @@ function savedEvents({ follow = false } = {}) {
 }
 
 test.describe('ブックマーク', () => {
-  test('フォローしていない人の投稿をブックマークすると、その人の名前と写真が出る', async ({ page, context }) => {
+  test('フォローしていない人の投稿をブックマークすると、その人の名前が出る。写真は読み込まず頭文字の丸（foundation.family）', async ({ page, context }) => {
     await connectRelay(page, savedEvents());
     await page.route('https://pics.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
     await useAuthenticator(context, page);
     await importAccount(page);
     await page.goto('/#/box/bookmarks');
     await expect(savedRow(page)).toContainText('ボブ');
-    await expect(savedRow(page).locator('img.avatar')).toHaveAttribute('src', PICTURE);
+    await expect(savedRow(page).locator('.avatar--fallback')).toBeVisible();
+    await expect(savedRow(page).locator('img.avatar')).toHaveCount(0);
+  });
+
+  test('フォローしている人の投稿のブックマークには、その人の写真が出る', async ({ page, context }) => {
+    await connectRelay(page, savedEvents({ follow: true }));
+    await page.route('https://pics.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await expect(page.locator('.status', { hasText: 'アップデート' })).toBeVisible();
+    await page.goto('/#/box/bookmarks');
+    await expect(savedRow(page).locator('img.avatar')).toHaveAttribute('src', PICTURE, { timeout: 15_000 });
   });
 
   test('写真の読み込みに失敗しても、あとで読み直して写真に替わる', async ({ page, context }) => {

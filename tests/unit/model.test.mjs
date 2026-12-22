@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, pictureOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex } from '../../app/bech32.js';
 
@@ -322,4 +322,16 @@ test('カスタム絵文字の並び（よく使う順）：選んだ回数の�
   assert.deepEqual(rankCustomEmojis(emojis, {}).map((emoji) => emoji.shortcode), ['a', 'b', 'c', 'd']);
   assert.deepEqual(rankCustomEmojis(emojis, { c: 2, d: 1, a: 0 }).map((emoji) => emoji.shortcode), ['c', 'd', 'a', 'b']);
   assert.equal(emojis[0].shortcode, 'a', '一覧そのものは変えない');
+});
+
+// 写真：読み込んでよいのは、自分と、フォローしている人だけ（foundation.family。知らない人は頭文字の円）
+test('写真：知らない人の写真は読み込まない。自分とフォローしている人の写真だけ返す', () => {
+  const profileFor = (key) => signed(key, { kind: 0, content: JSON.stringify({ picture: `https://img.example/${key.pubkey.slice(0, 4)}.jpg` }) });
+  const state = {
+    ...stateWith({ follows: [BOB], profiles: [profileFor(BOB), profileFor(CAROL)] }),
+    profile: profileFor(ALICE),
+  };
+  assert.equal(pictureOf(state, ALICE.pubkey), `https://img.example/${ALICE.pubkey.slice(0, 4)}.jpg`);
+  assert.equal(pictureOf(state, BOB.pubkey), `https://img.example/${BOB.pubkey.slice(0, 4)}.jpg`);
+  assert.equal(pictureOf(state, CAROL.pubkey), '');
 });
