@@ -14,6 +14,7 @@ materials:
 
 ## Rules
 
+- 知らない人の写真は自動で読み込まない。読み込むのは自分と、連絡先（kind:3 でフォローしている人）だけ。ほかの人は頭文字の円（`foundation.family`、オーナーの決定、2026-12-22）。
 - 名前の優先順位：`display_name` → `name` → 確認済みアドレスの@より前 → 省略したNostr ID。
 - 名前は1行で収め、末尾を省略する（`text-overflow: ellipsis`）。改行や制御文字は取り除く。
 - アバターは常に円。画像は `object-fit: cover`、`loading="lazy"`、`decoding="async"`。
