@@ -48,6 +48,7 @@ materials:
 - Zap と NWC（連絡先とポストだけ）：`app/lnurl.js`・`app/nwc.js`・`app/nwc-store.js`・`app/zap.js`。
 - 端末の保存（IndexedDB）：連絡先・ポスト `app/cache.js`、メッセージ `src/lib/db.ts`。
 - Service Worker：連絡先・ポスト `sw.js`、メッセージ・リレー `public/sw.js`。
+- キーボードとシート：メッセージ・リレー・カレンダー `src/lib/keyboard.ts`、連絡先・ポスト `app/keyboard.js`（オーナーの指摘、2026-12-22。キーボードが出ると入力欄が見切れていた）。
 - 中身が同じ小さな道具：連絡先とポストの `base64.js`・`local-sign.js`・`nip04.js`・`nip44.js`・`lnurl.js`・`nwc.js`・`secret.js`・`vendor/nostr.js` は1文字も違わない。
   `backup.js`・`publish.js`・`nwc-store.js`（保存の名前の前置きだけ違う）・`dom.js`・`history.js` もほぼ同じ。
   メッセージとリレーの `src/lib/dom.ts`・`vite.config.ts`・`tsconfig.json` も同じ。
@@ -103,6 +104,8 @@ materials:
 - iPhone の Safari（ホーム画面 Web アプリ）が先。`viewport-fit=cover` とセーフエリア、入力欄の文字は16px以上（拡大させない）。
 - シートは `<dialog>` の `showModal()`。画面の下から出し、上の2つの角だけを丸める。シートの外を押したら閉じる。後ろの一覧にスクロールを渡さない（`overscroll-behavior: contain`）。
   キーボードが出たら、シートの下端をキーボードのすぐ上に合わせ、見えている高さ（`visualViewport`）に収める。`alert`・`confirm`・`prompt` は使わない。
+- キーボードが出る途中で、Safari はシートの中や画面を先にずらす。見えている場所（`visualViewport`）が変わるたびと、キーボードが出きったあとに、フォーカスした入力欄がシートの中で見える位置（見出しが張り付いていれば、その下）までスクロールを直す。
+- 角丸の入れ物の中の入力欄に、四角いフォーカスの輪を重ねない。輪を出すときは、入れ物と同じ角丸で内側に描く。
 - アイコンは線のアイコン1組：24の枠、線の太さ1.75、端は丸、色は `currentColor`、SF Symbols は使わない。
   同じ意味のアイコン（戻る・閉じる・追加・検索・コピー・チェック・その他・›）は、4つで同じ形にする。
 - 画面の場所は hash（`#/…`）。サインインの前に開かれた場所（ほかのアプリからのリンクなど）は、サインインのあとに開く。初回の画面は履歴に残さない。
