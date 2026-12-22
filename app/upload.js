@@ -22,12 +22,22 @@ const AUTH_SECONDS = 300;
 
 // 送れなかった理由。文言は uploadErrorText で出す
 export class UploadError extends Error {
-  constructor(code) {
+  constructor(code, reason = '') {
     super(code);
     this.name = 'UploadError';
     this.code = code;
+    // サーバーが X-Reason で返した理由（BUD-01）。他人が書いた文なので、文字として出すだけにする
+    this.reason = reason;
   }
 }
+
+// X-Reason を1行・短くして取る（制御文字は外す）
+const reasonOf = (response) => {
+  const raw = response?.headers?.get?.('X-Reason') ?? '';
+  // eslint-disable-next-line no-control-regex
+  const line = String(raw).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+};
 
 const REASON_OF_STATUS = { 401: 'auth', 402: 'payment', 403: 'refused', 413: 'size', 429: 'busy' };
 
@@ -39,10 +49,17 @@ const TEXT = Object.freeze({
   busy: '送りすぎです。少し待ってから、もう一度送ってください。',
   network: '写真を送れませんでした。電波を確かめて、もう一度送ってください。',
   read: 'この写真は読めませんでした。ほかの写真を選んでください。',
-  failed: '写真を送れませんでした。もう一度送ってください。',
+  mismatch: '写真を送れませんでした。サーバーが置いた写真を、送った写真と確かめられませんでした。',
 });
+const FAILED_TEXT = '写真を送れませんでした。もう一度送ってください。';
 
-export const uploadErrorText = (error) => TEXT[error?.code] ?? TEXT.failed;
+// 文言。理由の決まっていない失敗で、サーバーが理由を返したときは、その理由を添える（原因を確かめるため）
+export const uploadErrorText = (error) => {
+  const text = TEXT[error?.code];
+  if (text) return text;
+  const reason = typeof error?.reason === 'string' ? error.reason : '';
+  return reason ? `写真を送れませんでした（サーバーの返事：${reason}）。もう一度送ってください。` : FAILED_TEXT;
+};
 
 const isHttps = (value) => {
   try {
@@ -94,9 +111,20 @@ export async function fetchServerList(pubkey, { relays = [], query = queryRelays
   return latestServerList(events, pubkey);
 }
 
-// 送り終わった写真の URL（blob descriptor の url）。送った写真の sha256 と合い、https のものだけ使う
+// 返事の nip94 にある、元の写真の SHA-256（["ox", <hash>]）。写真を描き直して置くサーバー
+// （WebP に換えるなど）は、descriptor の sha256 が置いた後のものになり、元の写真のものは ox に入る
+const originalHashOf = (body) => {
+  const tags = Array.isArray(body?.nip94) ? body.nip94 : Array.isArray(body?.nip94?.tags) ? body.nip94.tags : [];
+  const ox = tags.find((tag) => Array.isArray(tag) && tag[0] === 'ox');
+  return typeof ox?.[1] === 'string' ? ox[1].toLowerCase() : null;
+};
+
+// 送り終わった写真の URL（blob descriptor の url）。https のものだけ使う。
+// 送った写真の sha256 と合うもの、または写真を描き直したサーバーが元の写真の sha256（nip94 の ox）を返したものを受け付ける
 export function urlOfDescriptor(body, sha256) {
-  if (body?.sha256 !== sha256) return null;
+  const sameBlob = body?.sha256 === sha256;
+  const converted = !sameBlob && originalHashOf(body) === sha256;
+  if (!sameBlob && !converted) return null;
   const url = body?.url;
   return typeof url === 'string' && isHttps(url) ? url : null;
 }
@@ -201,9 +229,9 @@ async function putTo(server, { blob, type, sha256, authorization, fetchFn }) {
     body: blob,
     referrerPolicy: 'no-referrer',
   });
-  if (!response.ok) throw new UploadError(REASON_OF_STATUS[response.status] ?? 'failed');
+  if (!response.ok) throw new UploadError(REASON_OF_STATUS[response.status] ?? 'failed', reasonOf(response));
   const url = urlOfDescriptor(await readJson(response), sha256);
-  if (!url) throw new UploadError('failed');
+  if (!url) throw new UploadError('mismatch');
   return url;
 }
 
