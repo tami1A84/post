@@ -314,12 +314,12 @@ img {
   white-space: nowrap;
 }
 
-/* ── 初回の画面（flow.signin）：アイコン、名前、一文、ボタン二つ ── */
+/* ── 初回の画面（flow.signin）：4つのアプリで共通の形 ──
+   上の余白の真ん中にアイコンと名前、下にボタン2つ（主ボタン、テキストボタン）。お知らせはボタンの上に1行 */
 
 .welcome {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  display: grid;
+  grid-template-rows: 1fr auto;
   gap: var(--gap-xl);
   min-height: 100dvh;
   box-sizing: border-box;
@@ -327,41 +327,38 @@ img {
 }
 
 .welcome__hero {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-content: center;
+  justify-items: center;
   gap: var(--gap-lg);
   text-align: center;
 }
 
 .welcome__icon {
-  width: 7rem;
-  height: 7rem;
-  border-radius: var(--radius-surface);
+  width: var(--icon-welcome);
+  height: var(--icon-welcome);
+  border-radius: var(--radius-app-icon);
 }
 
 .welcome__title {
   margin: 0;
-  font: var(--text-large-title);
-}
-
-.welcome__lede {
-  margin: 0;
-  max-width: 20rem;
-  font: var(--text-body);
-  color: var(--label-secondary);
+  font: var(--text-welcome);
 }
 
 .welcome__actions {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--gap-md);
+  width: 100%;
+  max-width: 22em;
+  margin: 0 auto;
+}
+
+.welcome__actions .button--text {
+  justify-self: center;
 }
 
 .welcome__notice {
-  margin: 0 0 var(--gap-sm);
+  margin: 0;
   font: var(--text-label);
   color: var(--label-secondary);
   text-align: center;

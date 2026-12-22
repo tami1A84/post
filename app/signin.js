@@ -8,16 +8,20 @@ import { openImport } from './keys.js';
 import { startSession } from './actions.js';
 import { takeTarget } from './after-signin.js';
 
+// 4つのアプリ（連絡先・メッセージ・ポスト・リレー）で同じ言葉。エラーは1文で、句点で終える（flow.signin）
 export const TEXT = {
-  unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
-  insecure: 'パスキーは、https でつないだときだけ使えます',
-  createFailed: 'パスキーを作れませんでした',
-  loginFailed: 'パスキーで確認できませんでした',
-  openFailed: 'パスキーで開けませんでした',
-  failed: 'うまくいきませんでした。もう一度お試しください',
-  backupFormat: 'バックアップのファイルを読めませんでした',
-  backupCredential: 'このバックアップは、このパスキーのものではありません',
-  notHere: 'この場所では、新しいパスキーは作れません',
+  unsupported: 'この端末ではパスキーを使えません。iOS 18以降が必要です。',
+  insecure: 'パスキーは、https でつないだときだけ使えます。',
+  createFailed: '始められませんでした。もう一度お試しください。',
+  loginFailed: 'サインインできませんでした。もう一度お試しください。',
+  openFailed: 'サインインできませんでした。もう一度お試しください。',
+  failed: 'うまくいきませんでした。もう一度お試しください。',
+  backupFormat: 'バックアップのファイルではありません。',
+  backupCredential: 'このパスキーのバックアップではありません。',
+  backupMismatch: 'このバックアップのパスキーで、鍵を開けませんでした。',
+  notHere: 'この場所ではパスキーを作れません。',
+  noKeyInfo: 'この端末には、このパスキーの鍵の情報がありません。',
+  deriveNote: '以前、別の鍵を取り込んで使っていた場合は、別のアカウントになります。',
 };
 
 function patchSignin(patch) {
@@ -31,10 +35,11 @@ function enter(keyInfo) {
   replaceHash(takeTarget(), 'none');
 }
 
+// 自分でやめた（Face ID を閉じた）ときは、何も出さない（4つのアプリで同じ）
 function describe(error, fallback) {
   if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.unsupported;
-  if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return fallback;
-  return TEXT.failed;
+  if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return '';
+  return fallback;
 }
 
 // 処理の枠：処理中は二重に動かさず、失敗は通知に出す。task は、同期の部分でパスキーを呼ぶ
@@ -97,7 +102,7 @@ export function chooseAccount(keyInfo) {
   enter(passkey.useAccount(keyInfo));
 }
 
-// unknown：「このパスキーで開く」を押したら、確認の文を出してから開く
+// unknown：「このパスキーの鍵で始める」を押したら、確認の文を出してから開く
 export function askToOpen() {
   const { choice } = getState().signin;
   if (choice?.kind === 'unknown') patchSignin({ choice: { ...choice, step: 'confirm' }, notice: '' });
@@ -115,7 +120,7 @@ export function openUnknown() {
 export function restoreFromBackup(file) {
   const { choice } = getState().signin;
   if (choice?.kind !== 'unknown') return undefined;
-  return attempt(TEXT.backupFormat, async () => {
+  return attempt(TEXT.failed, async () => {
     const result = parseBackup(await file.text(), choice.credentialId);
     if (result.error === 'credential') return patchSignin({ notice: TEXT.backupCredential });
     if (result.error) return patchSignin({ notice: TEXT.backupFormat });
@@ -125,13 +130,13 @@ export function restoreFromBackup(file) {
 
 // 「既存のキーではじめる」：バックアップのファイルで入る（いつものアカウントに戻す。同じパスキーの別の鍵は外す）
 export function enterWithBackup(file) {
-  return attempt(TEXT.backupFormat, async () => {
+  return attempt(TEXT.backupMismatch, async () => {
     const result = parseBackup(await file.text());
     if (result.error) return patchSignin({ notice: TEXT.backupFormat });
     try {
       enter(await passkey.signInWithBackup(result.keyInfo));
     } catch (error) {
-      if (error?.message === passkey.BACKUP_MISMATCH) return patchSignin({ notice: TEXT.backupCredential });
+      if (error?.message === passkey.BACKUP_MISMATCH) return patchSignin({ notice: TEXT.backupMismatch });
       throw error;
     }
   });

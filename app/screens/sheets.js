@@ -236,9 +236,11 @@ function deleteBody() {
 }
 
 // ---- 初回のサインイン（既存のキー）--------------------------------------------------
+// ボタンの順と言葉は、@twig の4つのアプリで共通（flow.signin の「4つのアプリで共通」）。説明文は置かない。
 
 function signinBody(s, choice) {
   const { busy, notice: message } = s.signin;
+  const title = '既存のキーではじめる';
   if (choice.kind === 'existing') {
     // バックアップのファイルで入る：ほかのアプリ（連絡先など）で取り込んだいつもの鍵に、この端末でも戻す
     const backupFile = el('input', {
@@ -252,12 +254,11 @@ function signinBody(s, choice) {
       },
     });
     return {
-      title: '既存のキーではじめる',
+      title,
       nodes: [
-        text('この端末のパスキーで入るか、バックアップのファイルで入るか、秘密鍵を取り込めます。'),
         notice(message),
         actionsOf(
-          el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: 'このiPhoneのパスキーで入る', onclick: () => signin.signInWithPasskey() }),
+          el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: 'パスキーでサインイン', onclick: () => signin.signInWithPasskey() }),
           el('label', { class: 'button button--quiet file-button' }, 'バックアップのファイルで入る', backupFile),
           el('button', { class: 'button button--quiet', type: 'button', disabled: busy, text: '秘密鍵を取り込む', onclick: () => signin.importFromWelcome() }),
           cancel(),
@@ -267,23 +268,23 @@ function signinBody(s, choice) {
   }
   if (choice.kind === 'ambiguous') {
     return {
-      title: 'アカウントを選ぶ',
+      title,
       nodes: [
-        text('このパスキーで入れるアカウントが、複数あります。'),
+        text('アカウントを選ぶ'),
         ...choice.candidates.map((candidate) => item(shortNpub(candidate.pubkey), () => signin.chooseAccount(candidate))),
         notice(message),
         actionsOf(cancel()),
       ],
     };
   }
-  // unknown：この端末にないパスキー。確認の文を出してから開く
+  // unknown：この端末にないパスキー。「このパスキーの鍵で始める」は、確認の文を出してから
   if (choice.step === 'confirm') {
     return {
-      title: 'このパスキーで開きますか',
+      title,
       nodes: [
-        text('開くと、この端末に新しく入ります。以前、別の鍵を取り込んで使っていた場合は、別のアカウントになります。'),
+        text(signin.TEXT.deriveNote),
         notice(message),
-        actionsOf(el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: '開く', onclick: () => signin.openUnknown() }), cancel()),
+        actionsOf(el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: '始める', onclick: () => signin.openUnknown() }), cancel()),
       ],
     };
   }
@@ -298,13 +299,13 @@ function signinBody(s, choice) {
     },
   });
   return {
-    title: 'この端末にないアカウントです',
+    title,
     nodes: [
-      text('このパスキーのアカウントは、この端末にまだありません。このパスキーで開くか、バックアップのファイルから戻せます。'),
+      text(signin.TEXT.noKeyInfo),
       notice(message),
       actionsOf(
-        el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: 'このパスキーで開く', onclick: () => signin.askToOpen() }),
-        el('label', { class: 'button button--quiet file-button' }, 'バックアップから戻す', file),
+        el('label', { class: 'button button--primary file-button' }, 'バックアップのファイルを選ぶ', file),
+        el('button', { class: 'button button--quiet', type: 'button', disabled: busy, text: 'このパスキーの鍵で始める', onclick: () => signin.askToOpen() }),
         cancel(),
       ),
     ],

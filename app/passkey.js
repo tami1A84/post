@@ -71,8 +71,8 @@ export function useAccount(keyInfo) {
 }
 
 // バックアップのファイルで入る。パスキー（Face ID）で一度署名して、ファイルの鍵とパスキーが合うことを確かめる。
-// 同じパスキーにつながった別の鍵（「このパスキーで開く」で作ったもの）は、この端末の一覧から外す。
-// 外さないと、次の「このiPhoneのパスキーで入る」で、その別の鍵に自動で入ってしまうため（issue #20。メッセージ #7 と同じ）
+// 同じパスキーにつながった別の鍵（「このパスキーの鍵で始める」で作ったもの）は、この端末の一覧から外す。
+// 外さないと、次の「パスキーでサインイン」で、その別の鍵に自動で入ってしまうため（issue #20。メッセージ #7 と同じ）
 export const BACKUP_MISMATCH = 'backup-mismatch';
 export async function signInWithBackup(keyInfo) {
   const check = await nosskey().signEventWithKeyInfo(
