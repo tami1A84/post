@@ -1,0 +1,79 @@
+// 長文記事（NIP-23、kind:30023）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
+import { ARTICLE_KIND } from './content.js';
+import { newest, tagValues } from './events.js';
+import { cleanLine, httpsUrl } from './format.js';
+import { fetchRelayListsFor, parseRelayTags } from './relay-list.js';
+import { normalizeRelayUrl, queryRelays } from './relay.js';
+import { getState, touch } from './store.js';
+import { threadUrls } from './sync.js';
+
+const HINTS = 3; // naddr に書かれたリレーは、この数まで読む
+
+// カードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）。
+// ホーム画面のアプリで普通のリンクを押すと、アプリの中で開くので、x-safari-https: で Safari に渡す
+export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true, origin = globalThis.location?.origin ?? '') {
+  const url = `${origin}/a/${naddr}`;
+  return standalone ? { href: `x-safari-${url}`, rel: 'noopener noreferrer' } : { href: url, target: '_blank', rel: 'noopener noreferrer' };
+}
+
+// 本文の Markdown の記号を、おおまかに落とす（要約がない記事の、頭の文）
+const plain = (markdown) =>
+  String(markdown ?? '')
+    .slice(0, 2000)
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/nostr:[a-z0-9]+/gi, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[#>*_`~|]+/g, ' ');
+
+export function articleOf(event) {
+  const tag = (name) => tagValues(event, name)[0] ?? '';
+  return {
+    title: cleanLine(tag('title'), 200),
+    summary: cleanLine(tag('summary'), 300) || cleanLine(plain(event.content), 160),
+    image: httpsUrl(tag('image')),
+  };
+}
+
+// 住所（作者と d）の合う、いちばん新しい版。どこにもなければ null
+export async function fetchArticle(ref, { urls, query = queryRelays }) {
+  const { events } = await query(urls, [{ kinds: [ARTICLE_KIND], authors: [ref.pubkey], '#d': [ref.identifier] }]);
+  const found = newest(events.filter((event) => event.kind === ARTICLE_KIND && event.pubkey === ref.pubkey && (tagValues(event, 'd')[0] ?? '') === ref.identifier));
+  return found ? articleOf(found) : null;
+}
+
+// 読みに行くリレー：naddr に書かれた場所、書いた人の書き込み用リレー、ご自身の読み先と yabu.me
+export function articleUrls(ref, route, authorList) {
+  const hints = ref.relays.map(normalizeRelayUrl).filter(Boolean).slice(0, HINTS);
+  return [...new Set([...hints, ...threadUrls(route, authorList).map(normalizeRelayUrl)])];
+}
+
+const cache = new Map(); // 住所 → { status: 'loading' | 'done' | 'missing', article }
+
+async function load(ref) {
+  const state = getState();
+  const known = state.relayLists.get(ref.pubkey);
+  const authorList = known ? parseRelayTags(known.tags) : ((await fetchRelayListsFor([ref.pubkey])).get(ref.pubkey) ?? null);
+  return fetchArticle(ref, { urls: articleUrls(ref, state.relays, authorList) });
+}
+
+// いま分かっていること。まだ読んでいなければ、読みに行く（読めたら画面を描き直す）
+export function articleState(ref) {
+  let entry = cache.get(ref.address);
+  if (!entry) {
+    entry = { status: 'loading', article: null };
+    cache.set(ref.address, entry);
+    load(ref)
+      .catch(() => null)
+      .then((article) => {
+        entry.status = article ? 'done' : 'missing';
+        entry.article = article;
+        touch();
+      });
+  }
+  return entry;
+}
+
+export function forgetMissingArticles() {
+  for (const [address, entry] of cache) if (entry.status === 'missing') cache.delete(address);
+}

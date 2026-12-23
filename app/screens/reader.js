@@ -7,9 +7,10 @@ import { getState, touch } from '../store.js';
 import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
 import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
-import { isImageUrl, noteIdsOf, previewOf, segmentsOf } from '../content.js';
+import { articlesOf, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../content.js';
+import { articleLink, articleState, forgetMissingArticles } from '../article.js';
 import { parentRefOf } from '../nip10.js';
-import { glyphNode, noteHref, noteRow, personHref, textNodes } from './rows.js';
+import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
 import { prepareZap, zapTargetOf } from '../zap-flow.js';
 import { checkNip05 } from '../nip05.js';
@@ -44,11 +45,11 @@ function quotedIdsOf(state, note) {
   return noteIdsOf(note.content).filter((id) => id !== note.id && state.notes.has(id));
 }
 
-// 本文の文字と、そのリンク。写真と引用に出したものは文字に出さず、その前後の空白は一つにまとめる
+// 本文の文字と、そのリンク。写真・長文記事のカード・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
 function bodyNodes(state, note) {
   const quoted = new Set(quotedIdsOf(state, note));
   const segments = segmentsOf(note.content);
-  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : photoSrcOf(segment) !== null));
+  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : segment.type === 'article' || photoSrcOf(segment) !== null));
   const nodes = [];
   let shownBefore = false;
   segments.forEach((segment, index) => {
@@ -86,13 +87,42 @@ function bodyNodes(state, note) {
   return nodes;
 }
 
+// 引用の中身。長文記事を指す投稿は、受信の行と同じ印を頭に付ける（記事の参照は文字にしないので、印がないと中身が空に見える）
+function quoteBody(note) {
+  return [...markNodes({ article: rowSummaryOf(note.content).article }), ...textNodes(previewOf(note.content, 90), note.tags)];
+}
+
+// 長文記事のカード：サムネイル、題、要約。押すと Safari で記事を開く（リーダー表示で読めるように）。
+// 記事を読めていないあいだも、読めなかったときも、カードは押せる
+function articleNodes(content) {
+  return articlesOf(content).map((ref) => {
+    const { status, article } = articleState(ref);
+    const title = article?.title || (status === 'loading' ? '長文記事を読んでいます…' : status === 'missing' ? '記事の題を読めませんでした' : '（題のない記事）');
+    const image = article?.image
+      ? el('img', { class: 'article__image', src: article.image, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', onerror: (event) => event.target.remove() })
+      : null;
+    return el(
+      'a',
+      { class: 'article', ...articleLink(ref.naddr) },
+      image,
+      el(
+        'span',
+        { class: 'article__text' },
+        el('span', { class: 'article__kind' }, icon('article'), '長文記事'),
+        el('span', { class: 'article__title', text: title }),
+        article?.summary ? el('span', { class: 'article__summary', text: article.summary }) : null,
+      ),
+    );
+  });
+}
+
 // 返信の先（1件だけ。押すとその投稿を読む）。読めていないあいだは、読んでいる最中だけ一行出す
 function quoteNode(state, note, status) {
   const parentId = parentRefOf(note).replyId;
   if (!parentId) return null;
   const parent = state.notes.get(parentId);
   if (!parent) return status === 'loading' ? el('p', { class: 'quote quote--pending', role: 'status', text: '返信先を読んでいます…' }) : null;
-  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...textNodes(previewOf(parent.content, 90), parent.tags));
+  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...quoteBody(parent));
 }
 
 // 差出人：アバターと名前（押すとその人の投稿の一覧）、確認済みのアドレス（確認できたときだけ）、時刻
@@ -125,7 +155,7 @@ function photoNodes(content) {
 function quotedNodes(state, note) {
   return quotedIdsOf(state, note).map((id) => {
     const quoted = state.notes.get(id);
-    return el('a', { class: 'quote', href: noteHref(quoted.id, quoted.pubkey) ?? undefined }, `${nameOf(state, quoted.pubkey)}：`, ...textNodes(previewOf(quoted.content, 90), quoted.tags));
+    return el('a', { class: 'quote', href: noteHref(quoted.id, quoted.pubkey) ?? undefined }, `${nameOf(state, quoted.pubkey)}：`, ...quoteBody(quoted));
   });
 }
 
@@ -244,6 +274,7 @@ function build(state, id) {
     fromNode(state, note, id),
     body.length ? el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...body) : null,
     ...photoNodes(note.content),
+    ...articleNodes(note.content),
     ...quotedNodes(state, note),
     reactionsNode(state, id),
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
@@ -273,6 +304,7 @@ function build(state, id) {
 export function readerView(state, id) {
   const node = el('section', { class: 'screen screen--plain', 'aria-label': '投稿' });
   threads.set(id, 'loading');
+  forgetMissingArticles(); // 前に読めなかった記事は、開き直したら、もう一度読みに行く
   // 描き終えてから行う（描く途中で状態が変わると、画面を二重に組み直すため）
   queueMicrotask(() => {
     markNoteRead(id);

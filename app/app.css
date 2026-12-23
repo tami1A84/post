@@ -943,8 +943,66 @@ a.sheet__item {
   height: auto;
 }
 
-/* 本文がないとき（写真や引用だけ）も、差出人の線の下に、本文と同じ間を空ける */
+/* 長文記事のカード（サムネイル、題、要約）。影は付けず、引用と同じ面に置く */
+.article {
+  display: block;
+  overflow: hidden;
+  margin: 0 0 var(--gap-lg);
+  border-radius: var(--radius-surface);
+  background: var(--surface-quote);
+  color: var(--label);
+  text-decoration: none;
+}
+
+.article__image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.91;
+  object-fit: cover;
+}
+
+.article__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-xs);
+  padding: var(--gap-md) var(--gap-lg);
+  overflow-wrap: anywhere;
+}
+
+.article__kind {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xs);
+  font: var(--text-label);
+  color: var(--label-secondary);
+}
+
+.article__kind .icon {
+  width: 1em;
+  height: 1em;
+}
+
+.article__title,
+.article__summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+
+.article__title {
+  font: var(--text-headline);
+  -webkit-line-clamp: 2;
+}
+
+.article__summary {
+  font: var(--text-label);
+  color: var(--label-secondary);
+  -webkit-line-clamp: 3;
+}
+
+/* 本文がないとき（写真・記事・引用だけ）も、差出人の線の下に、本文と同じ間を空ける */
 .from + .reader__photo,
+.from + .article,
 .from + .quote {
   margin-top: var(--gap-xl);
 }
