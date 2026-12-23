@@ -17,10 +17,11 @@
     "test": "npm run test:unit && npm run test:e2e"
   },
   "engines": {
-    "node": ">=22"
+    "node": "24.x"
   },
   "dependencies": {
     "nitro": "3.0.261221-rc",
+    "rolldown": "1.5.1",
     "workflow": "5.13.2"
   },
   "devDependencies": {
