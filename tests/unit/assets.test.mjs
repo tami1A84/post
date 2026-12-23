@@ -39,6 +39,7 @@ test('sw.js の骨組みの一覧は、配るファイルと一致する（足�
     'icons/icon-192.png',
     'icons/icon-512.png',
     'icons/icon-maskable-512.png',
+    'icons/art-192.png',
   ]
     .map((path) => path.split('\\').join('/'))
     .sort();

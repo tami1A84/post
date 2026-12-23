@@ -14,7 +14,7 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 
 - トークンの出どころは `.ghost/materials/tokens.css` だけです。色・角丸・余白・時間を直接書かないでください。
 - 4画面の見本は `.ghost/materials/example.screens.html` にあります（ブラウザで開けます）。
-- アプリアイコンの元の絵は `.ghost/materials/app-icon-source.jpg` です。描き直さないでください。
+- アプリアイコンの元の絵は `.ghost/materials/app-icon-source.jpg` です。描き直さないでください。ホーム画面のアイコンは白い地を残さず、`.ghost/materials/app-icon-square.jpg`・`app-icon-maskable.jpg` から `npm run icons` で書き出します。
 - 変更したら `npx @design-intelligence/ghost validate` と `npx @design-intelligence/ghost review` を実行してください。
 - 色は白と黒が基本です。橙（`--seal`）は未読と自分のリアクション、紺（`--stamp`）は本文のリンクと「あなた宛て」の印にだけ使います。
 - 通知（返信・メンション・リアクション）は、別の画面を作らず受信に混ぜます。
