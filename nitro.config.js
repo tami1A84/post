@@ -7,4 +7,7 @@ export default defineConfig({
   modules: ['workflow/nitro'],
   publicAssets: [{ dir: '.public', baseURL: '/' }],
   renderer: false,
+  // 東京（hnd1）で動かす。yabu.me など日本のリレーは、日本の外からの書き込みを受け付けない。初期値はアメリカ（iad1）で、
+  // そこから送ると、予約した投稿が出ない
+  vercel: { functions: { regions: ['hnd1'] } },
 });
