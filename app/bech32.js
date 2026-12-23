@@ -1,5 +1,5 @@
 // NIP-19 の bech32 を、外部ライブラリなしで扱う（BIP-173）。
-// npub・nsec（鍵）、note・nevent（投稿）、nprofile（人）を読み書きする。nevent と nprofile は TLV なので、長さは BIP-173 の 90 字を超えうる。
+// npub・nsec（鍵）、note・nevent（投稿）、nprofile（人）を読み書きする。naddr（長文記事などの住所）は読むだけ。nevent・nprofile・naddr は TLV なので、長さは BIP-173 の 90 字を超えうる。
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -136,7 +136,7 @@ export function nprofileFromHex(pubkey, { relays = [] } = {}) {
   return encodeBech32('nprofile', parts);
 }
 
-// 文字列（npub、note、nevent、nprofile）を読む。戻り値は { type, hex, relays, author, kind }。読めなければ例外を投げる
+// 文字列（npub、note、nevent、nprofile、naddr）を読む。戻り値は { type, hex, relays, author, kind }（naddr は hex が空で、identifier＝d タグの値が付く）。読めなければ例外を投げる
 export function decodeEntity(text) {
   const { hrp, data } = decodeBech32(text);
   const bytes = convertBits(data, 5, 8, false);
@@ -144,8 +144,9 @@ export function decodeEntity(text) {
     if (bytes.length !== 32) throw new Error(`${hrp} の長さが不正です`);
     return { type: hrp, hex: hexOfBytes(bytes), relays: [], author: undefined, kind: undefined };
   }
-  if (hrp !== 'nevent' && hrp !== 'nprofile') throw new Error('知らない形式です');
+  if (hrp !== 'nevent' && hrp !== 'nprofile' && hrp !== 'naddr') throw new Error('知らない形式です');
   const entity = { type: hrp, hex: '', relays: [], author: undefined, kind: undefined };
+  const isAddress = hrp === 'naddr'; // naddr の 0 番は、id ではなく d タグの値（UTF-8。空もある）
   let index = 0;
   while (index < bytes.length) {
     const type = bytes[index];
@@ -153,11 +154,14 @@ export function decodeEntity(text) {
     const value = bytes.slice(index + 2, index + 2 + length);
     if (length === undefined || value.length !== length) throw new Error('TLV の長さが不正です');
     index += 2 + length;
-    if (type === TLV_SPECIAL && !entity.hex && length === 32) entity.hex = hexOfBytes(value);
+    if (type === TLV_SPECIAL && isAddress) entity.identifier ??= new TextDecoder().decode(new Uint8Array(value));
+    else if (type === TLV_SPECIAL && !entity.hex && length === 32) entity.hex = hexOfBytes(value);
     else if (type === TLV_RELAY) entity.relays.push(String.fromCharCode(...value));
     else if (type === TLV_AUTHOR && length === 32 && entity.author === undefined) entity.author = hexOfBytes(value);
     else if (type === TLV_KIND && length === 4) entity.kind = (value[0] << 24) | (value[1] << 16) | (value[2] << 8) | value[3];
   }
-  if (!entity.hex) throw new Error('ID がありません');
+  if (isAddress) {
+    if (entity.identifier === undefined || entity.author === undefined || entity.kind === undefined) throw new Error('naddr の中身が足りません');
+  } else if (!entity.hex) throw new Error('ID がありません');
   return entity;
 }

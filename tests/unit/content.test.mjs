@@ -64,10 +64,10 @@ test('一覧や引用の頭では、写真の URL と、投稿の参照は文字
 });
 
 test('受信の行の頭では、写真・リンク・引用は文字にせず、印として数える', () => {
-  assert.deepEqual(rowSummaryOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), { text: '見て ね', photo: true, link: false, quote: true });
-  assert.deepEqual(rowSummaryOf('読んで https://example.com/a?b=1 です'), { text: '読んで です', photo: false, link: true, quote: false });
-  assert.deepEqual(rowSummaryOf('写真だけ https://img.example/a.jpg https://img.example/b.png'), { text: '写真だけ', photo: true, link: false, quote: false });
-  assert.deepEqual(rowSummaryOf('  文字の\n\n続き  '), { text: '文字の 続き', photo: false, link: false, quote: false });
-  assert.deepEqual(rowSummaryOf(''), { text: '', photo: false, link: false, quote: false });
+  assert.deepEqual(rowSummaryOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), { text: '見て ね', photo: true, link: false, article: false, quote: true });
+  assert.deepEqual(rowSummaryOf('読んで https://example.com/a?b=1 です'), { text: '読んで です', photo: false, link: true, article: false, quote: false });
+  assert.deepEqual(rowSummaryOf('写真だけ https://img.example/a.jpg https://img.example/b.png'), { text: '写真だけ', photo: true, link: false, article: false, quote: false });
+  assert.deepEqual(rowSummaryOf('  文字の\n\n続き  '), { text: '文字の 続き', photo: false, link: false, article: false, quote: false });
+  assert.deepEqual(rowSummaryOf(''), { text: '', photo: false, link: false, article: false, quote: false });
   assert.equal(rowSummaryOf('あいうえお', 3).text, 'あいう');
 });

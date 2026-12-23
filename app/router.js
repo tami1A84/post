@@ -39,7 +39,7 @@ export function parseRoute(hash) {
   if (head === 'e' && parts.length === 2) {
     try {
       const entity = decodeEntity(arg);
-      if (entity.type === 'npub' || entity.type === 'nprofile') return { name: 'notFound' };
+      if (entity.type === 'npub' || entity.type === 'nprofile' || entity.type === 'naddr') return { name: 'notFound' };
       return { name: 'note', id: entity.hex };
     } catch {
       if (isHex64(arg)) return { name: 'note', id: arg };

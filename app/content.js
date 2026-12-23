@@ -1,13 +1,14 @@
 // 投稿の本文を、安全な断片に分ける。HTML にはしない（画面では textContent で組み立てる）。
-// 認めるのは https の URL、nostr: の人・投稿の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
+// 認めるのは https の URL、nostr: の人・投稿・長文記事の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
 import { decodeEntity } from './bech32.js';
 
 // URL は、空白と、山括弧・引用符・全角の句読点と括弧で終わる（日本語の文の中の URL も、そこで切る）
 const TOKEN = /nostr:([a-z0-9]{8,})|(https?:\/\/[^\s<>"'`、。，．！？；：（）「」『』【】〈〉《》]+)|(^|\s)(#[\p{L}\p{N}_]{1,64})/giu;
 const TRAILING = /[)\]}.,!?;:。、）」』】〉》'"]+$/u;
+export const ARTICLE_KIND = 30023; // 長文記事（NIP-23）
 const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|heic)(?:[?#].*)?$/i;
 
-// 戻り値は { type, value, … } の列。type は text・url（href）・mention（pubkey）・note（id）・tag
+// 戻り値は { type, value, … } の列。type は text・url（href）・mention（pubkey）・note（id）・article（naddr・pubkey・identifier・relays）・tag
 export function segmentsOf(text) {
   const source = typeof text === 'string' ? text : '';
   const out = [];
@@ -42,8 +43,13 @@ export function segmentsOf(text) {
       const entity = decodeEntity(match[1]);
       if (entity.type === 'npub' || entity.type === 'nprofile') {
         out.push({ type: 'mention', value: token, pubkey: entity.hex });
-      } else {
+      } else if (entity.type !== 'naddr') {
         out.push({ type: 'note', value: token, id: entity.hex });
+      } else if (entity.kind === ARTICLE_KIND) {
+        out.push({ type: 'article', value: token, naddr: match[1].toLowerCase(), pubkey: entity.author, identifier: entity.identifier, relays: entity.relays });
+      } else {
+        // 長文記事でない naddr（絵文字のセットなど）は、文字のまま
+        out.push({ type: 'text', value: token });
       }
     } catch {
       out.push({ type: 'text', value: token });
@@ -71,10 +77,21 @@ export function noteIdsOf(text) {
   return [...new Set(ids)];
 }
 
-// 引用や一覧の頭。写真の URL と、nostr: の参照は、文字にしない（写真は別に出し、参照は引用で出す）
+// 本文の nostr: が指す長文記事。本文の順に、同じ記事は一度だけ
+export function articlesOf(text) {
+  const found = new Map();
+  for (const segment of segmentsOf(text)) {
+    if (segment.type !== 'article') continue;
+    const address = `${ARTICLE_KIND}:${segment.pubkey}:${segment.identifier}`;
+    if (!found.has(address)) found.set(address, { address, naddr: segment.naddr, pubkey: segment.pubkey, identifier: segment.identifier, relays: segment.relays });
+  }
+  return [...found.values()];
+}
+
+// 引用や一覧の頭。写真の URL と、nostr: の参照は、文字にしない（写真は別に出し、参照は引用やカードで出す）
 export function previewOf(text, max = 160) {
   return segmentsOf(text)
-    .filter((segment) => segment.type !== 'note' && !(segment.type === 'url' && isImageUrl(segment.href)))
+    .filter((segment) => segment.type !== 'note' && segment.type !== 'article' && !(segment.type === 'url' && isImageUrl(segment.href)))
     .map((segment) => segment.value)
     .join('')
     .replace(/\s+/g, ' ')
@@ -82,13 +99,14 @@ export function previewOf(text, max = 160) {
     .slice(0, max);
 }
 
-// 受信の行の頭：文字と、写真・リンク・引用が入っているか。写真・リンク・引用は文字にせず、印（アイコン）で出す。
-// 写真の URL は photo、そのほかの URL は link、nostr: の投稿の参照は quote。印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
+// 受信の行の頭：文字と、写真・リンク・長文記事・引用が入っているか。これらは文字にせず、印（アイコン）で出す。
+// 写真の URL は photo、そのほかの URL は link、nostr: の長文記事の参照は article、投稿の参照は quote。印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
 export function rowSummaryOf(text, max = 160) {
-  const marks = { photo: false, link: false, quote: false };
+  const marks = { photo: false, link: false, article: false, quote: false };
   const words = [];
   for (const segment of segmentsOf(text)) {
     if (segment.type === 'note') marks.quote = true;
+    else if (segment.type === 'article') marks.article = true;
     else if (segment.type === 'url') {
       if (isImageUrl(segment.href)) marks.photo = true;
       else marks.link = true;
