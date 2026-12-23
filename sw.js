@@ -9,6 +9,7 @@ const SHELL = [
   'manifest.webmanifest',
   'app/tokens.css',
   'app/app.css',
+  'app/article.css',
   'app/main.js',
   'app/actions.js',
   'app/after-signin.js',
@@ -87,6 +88,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   const path = url.pathname.replace(/^\/+/, '');
+  // 長文記事のページ（/a/…）は、サーバーが組み立てる。下で扱うと、骨組みの index.html の代わりに保存してしまうので、触らない
+  if (path.startsWith('a/')) return;
   if (request.mode !== 'navigate' && !SHELL.includes(path)) return;
   event.respondWith(respond(request));
 });

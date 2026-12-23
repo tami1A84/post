@@ -9,12 +9,10 @@ import { threadUrls } from './sync.js';
 
 const HINTS = 3; // naddr に書かれたリレーは、この数まで読む
 
-// 記事を開く先。サーバーで本文まで組み立てるページ（Safari のリーダー表示が読める）
-const READER_SITE = 'https://njump.me/';
-
-// カードのリンク。ホーム画面のアプリで https のリンクを押すと、アプリの中のブラウザが開くので、x-safari-https: で Safari に渡す
-export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true) {
-  const url = `${READER_SITE}${naddr}`;
+// カードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）。
+// ホーム画面のアプリで普通のリンクを押すと、アプリの中で開くので、x-safari-https: で Safari に渡す
+export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true, origin = globalThis.location?.origin ?? '') {
+  const url = `${origin}/a/${naddr}`;
   return standalone ? { href: `x-safari-${url}`, rel: 'noopener noreferrer' } : { href: url, target: '_blank', rel: 'noopener noreferrer' };
 }
 
