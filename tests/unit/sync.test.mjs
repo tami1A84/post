@@ -144,6 +144,11 @@ test('カスタム絵文字のセットは、ご自身の書き込み用リレ�
   assert.ok(urls.some((url) => url.includes('read.example')), 'ご自身の読み込み用リレーからも読む');
   assert.ok(urls.some((url) => url.includes('bob-write.example')), 'ほかの人のセットは、その人の書き込み用リレーから読む');
   assert.deepEqual(listAsks[0], [BOB.pubkey], 'リレーの一覧を聞くのは、ほかの人のセットの書いた人だけ');
+  assert.deepEqual(
+    setReads[0].filters.map((filter) => [filter.authors, filter['#d']]),
+    [[[ALICE.pubkey], ['mine']], [[BOB.pubkey], ['shared']]],
+    '書いた人ごとに、その人のセットの d だけを頼む',
+  );
 });
 
 test('カスタム絵文字のセットに返事がなければ、同期は続き、emojiOk は false（画面から読み直せるように）。返事があれば true', async () => {

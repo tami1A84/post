@@ -12,7 +12,7 @@ const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;
 const MAX_MENTION_AUTHORS = 500;
 const MAX_SAVED_AUTHORS = 500;
-const MAX_EMOJI_SET_REFS = 50; // カスタム絵文字の一覧が指すセットは、一覧の a タグから、この数まで読む
+const MAX_EMOJI_SET_REFS = 100; // カスタム絵文字の一覧が指すセットは、一覧の a タグから、この数まで読む（絵文字アプリと同じ）
 
 const unique = (values) => [...new Set(values)];
 const pick = (events, kind, author) => newest(events.filter((event) => event.kind === kind && event.pubkey === author));
@@ -66,9 +66,9 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
     ...ownUrls,
     ...otherSetAuthors.flatMap((pubkey) => writeUrlsOf({ write: (setAuthorLists.get(pubkey)?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR) })),
   ]);
-  const setResult = setRefs.length
-    ? await query(setUrls, [{ kinds: [30030], authors: setAuthors, '#d': unique(setRefs.map((ref) => ref.d)) }])
-    : { events: [], reached: 0 };
+  // 書いた人ごとに条件を分ける（書いた人と d の掛け合わせで、ほかの人の同じ名前のセットまで読んで、件数の上限を使わないように）
+  const setFilters = setAuthors.map((pubkey) => ({ kinds: [30030], authors: [pubkey], '#d': unique(setRefs.filter((ref) => ref.pubkey === pubkey).map((ref) => ref.d)) }));
+  const setResult = setRefs.length ? await query(setUrls, setFilters) : { events: [], reached: 0 };
   const wantedSets = new Set(setRefs.map((ref) => `30030:${ref.pubkey}:${ref.d}`));
   const emojiSets = setResult.events.filter((event) => event.kind === 30030 && wantedSets.has(addressOf(event)));
   // カスタム絵文字を読めたか：ご自身の読み先（一覧）と、一覧が指すセットに、返事があったか。読めなければ、画面から読み直せる

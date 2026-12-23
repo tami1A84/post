@@ -129,6 +129,21 @@ test('リアクションの集計と、自分のリアクション（取り消�
   assert.equal(reactionsTo(state, target.id).length, 2);
 });
 
+test('カスタム絵文字の一覧：大きなセット（200 を超える）でも、一覧の後ろの絵文字まで出す', () => {
+  const pubkey = ALICE.pubkey;
+  const big = signed(ALICE, {
+    kind: 30030,
+    tags: [['d', 'big'], ...Array.from({ length: 250 }, (_, i) => ['emoji', `e${i}`, `https://img.example/e${i}.png`])],
+    created_at: TIME,
+  });
+  const mine = signed(ALICE, { kind: 30030, tags: [['d', 'mine'], ['emoji', 'uo', 'https://img.example/uo.png']], created_at: TIME });
+  const list = signed(ALICE, { kind: 10030, tags: [['a', `30030:${pubkey}:big`], ['a', `30030:${pubkey}:mine`]], created_at: TIME });
+  const state = { emojiEvent: list, emojiSets: new Map([[`30030:${pubkey}:big`, big], [`30030:${pubkey}:mine`, mine]]) };
+  const emojis = customEmojisOf(state);
+  assert.equal(emojis.length, 251);
+  assert.deepEqual(emojis.at(-1), { shortcode: 'uo', url: 'https://img.example/uo.png' }, '後ろのセットの絵文字も出る');
+});
+
 test('カスタム絵文字の一覧：ご自身の kind:10030 の emoji タグ（先）と、その a タグが指すセットの emoji タグ。名前は先のもの（- を含む名前も読む）、https の画像だけ', () => {
   const pubkey = ALICE.pubkey;
   const list = signed(ALICE, {

@@ -82,7 +82,9 @@ export function reactionKeyOf(event) {
 
 // ご自身のカスタム絵文字の一覧（NIP-30）：kind:10030 の emoji タグと、その a タグが指す kind:30030 のセットの emoji タグ。
 // 同じ名前は先に見つけたものを使い、https の画像だけを残す。一覧の順。リアクションを選ぶシートに出す
-export const MAX_CUSTOM_EMOJI = 200;
+// 上限は、壊れた・大きすぎる一覧で画面が止まらないためのもの。登録した絵文字は、ふつうはすべて出す
+// （以前の 200 では、大きなセットを入れると、一覧の後ろの絵文字が出なかった）
+export const MAX_CUSTOM_EMOJI = 3000;
 export function customEmojisOf(state) {
   const found = new Map();
   const take = (event) => {
