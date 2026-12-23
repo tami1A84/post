@@ -1,7 +1,7 @@
 // 画面の骨組み（HTML、CSS、JS、アイコン）だけをキャッシュする。オフラインでも起動できるように（platform.safari）。
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v13';
+const VERSION = 'post-shell-v14';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -62,6 +62,7 @@ const SHELL = [
   'app/vendor/nostr.js',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
+  'icons/art-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
 ];
