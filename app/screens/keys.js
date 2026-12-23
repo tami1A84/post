@@ -6,7 +6,9 @@ import { copyText } from '../actions.js';
 import { shortHex } from '../format.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
-import { openSheet } from './sheets.js';
+import { SCHEDULED_LEAVE_NOTE, openSheet } from './sheets.js';
+import { scheduledCount } from '../model.js';
+import { getState } from '../store.js';
 import { nwcStatus } from '../nwc-store.js';
 import { prepareWallet } from '../zap-flow.js';
 
@@ -27,7 +29,7 @@ function logoutRow() {
     openSheet({
       kind: 'confirm',
       title: 'ログアウトしますか',
-      message: LOGOUT_MESSAGE,
+      message: scheduledCount(getState()) > 0 ? `${LOGOUT_MESSAGE}${SCHEDULED_LEAVE_NOTE}` : LOGOUT_MESSAGE,
       label: 'ログアウト',
       tone: 'quiet',
       run: () => keys.logoutNow(),

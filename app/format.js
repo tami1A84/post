@@ -98,5 +98,26 @@ export function fullTimeLabel(unixSeconds) {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+// 予約の時刻（これから先）：今日・明日なら「明日 9:00」の形、それより先は年月日と時刻
+export function scheduleLabel(unixSeconds, now = Date.now()) {
+  const date = new Date(unixSeconds * 1000);
+  const days = Math.round((startOfDay(date) - startOfDay(new Date(now))) / 86400000);
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (days === 0) return `今日 ${time}`;
+  if (days === 1) return `明日 ${time}`;
+  return fullTimeLabel(unixSeconds);
+}
+
+// <input type="datetime-local"> の値（端末の時刻。2026-12-24T09:00）と、秒の行き来。形が違えば null
+export function toLocalInput(unixSeconds) {
+  const date = new Date(unixSeconds * 1000);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+export function fromLocalInput(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(value ?? ''))) return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : Math.floor(time / 1000);
+}
+
 // 写真の名前（avatar の view-transition-name）。イベントの id の先頭8文字（foundation.motion）
 export const avatarTransitionName = (id) => `avatar-${String(id).slice(0, 8)}`;

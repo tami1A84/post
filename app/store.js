@@ -3,8 +3,9 @@
 // 書き込みの途中の投稿は、一時的な id（pending:…）で notes に入る。保存には入れない。
 import { SHORTCODE_NAME, addressOf, isHex64, isNewer, isWellFormed, tagValues } from './events.js';
 import { parseRelayTags } from './relay-list.js';
+import { ticketTime } from './schedule-rules.js';
 
-export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'bookmarks', 'mutes']);
+export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'scheduled', 'bookmarks', 'mutes']);
 const MAX_NOTES = 400;
 const MAX_REACTIONS = 800;
 const MAX_PROFILES = 1500;
@@ -12,6 +13,7 @@ const MAX_RELAY_LISTS = 1500;
 const MAX_READ = 4000;
 const MAX_EMOJI_SETS = 200;
 const MAX_DRAFTS = 50;
+const MAX_SCHEDULED = 50; // 送る時刻を待っている予約（端末の記録）
 const MAX_EMOJI_USE = 200; // カスタム絵文字の選んだ回数（端末の記録）。多いものから残す
 const MAX_ZAPS = 2000; // 自分が送った ZAP の記録（投稿ごとの合計）。後から送ったものを残す
 
@@ -25,6 +27,7 @@ export function defaultLocal() {
     filter: 'all',
     view: { categories: true, avatars: true },
     drafts: [],
+    scheduled: [], // 予約した投稿（送る時刻まで。schedule-flow.js）
     emojiUse: {}, // カスタム絵文字の名前 → 選んだ回数（よく使う順に並べる）
     zaps: {}, // 自分が送った ZAP（投稿の id → 払いが済んだ sats の合計。この端末の記録）
   };
@@ -172,6 +175,7 @@ export function toRecord(s) {
       filter: s.local.filter,
       view: s.local.view,
       drafts: s.local.drafts,
+      scheduled: s.local.scheduled,
       emojiUse: s.local.emojiUse,
       zaps: s.local.zaps,
     },
@@ -210,14 +214,20 @@ const isString = (value) => typeof value === 'string';
 // 保存から読んだ端末の記録を、形を確かめてから使う（壊れていれば既定の値）
 export function sanitizeLocal(raw) {
   if (!raw || typeof raw !== 'object') return defaultLocal();
-  // 箱は、知っている id だけを一度ずつ残し、足りないものは末尾に表示ありで足す（受信は常に表示）
+  // 箱は、知っている id だけを一度ずつ残し、足りないものは表示ありで足す（受信は常に表示）
   const known = Array.isArray(raw.boxes)
     ? raw.boxes
         .filter((box) => DEFAULT_BOXES.includes(box?.id))
         .filter((box, index, all) => all.findIndex((other) => other.id === box.id) === index)
         .map((box) => ({ id: box.id, visible: box.id === 'inbox' ? true : box.visible !== false }))
     : [];
-  const missing = DEFAULT_BOXES.filter((id) => !known.some((box) => box.id === id)).map((id) => ({ id, visible: true }));
+  // 足りない箱は、既定の並びでひとつ前の箱のすぐ後ろに入れる（あとから増えた「予約」は、下書きの次に出る）
+  const boxes = [...known];
+  DEFAULT_BOXES.forEach((id, index) => {
+    if (boxes.some((box) => box.id === id)) return;
+    const before = boxes.findIndex((box) => box.id === DEFAULT_BOXES[index - 1]);
+    boxes.splice(before + 1, 0, { id, visible: true });
+  });
   const drafts = Array.isArray(raw.drafts)
     ? raw.drafts.filter((d) => d && isString(d.id) && isString(d.text)).slice(0, MAX_DRAFTS)
     : [];
@@ -225,14 +235,25 @@ export function sanitizeLocal(raw) {
     read: new Set(Array.isArray(raw.read) ? raw.read.filter(isString).slice(-MAX_READ) : []),
     baseline: Number.isSafeInteger(raw.baseline) ? raw.baseline : 0,
     vip: Array.isArray(raw.vip) ? raw.vip.filter(isHex64) : [],
-    boxes: [...known, ...missing],
+    boxes,
     lastBox: DEFAULT_BOXES.includes(raw.lastBox) ? raw.lastBox : 'inbox',
     filter: ['all', 'follow', 'addressed', 'reactions'].includes(raw.filter) ? raw.filter : 'all',
     view: { categories: raw.view?.categories !== false, avatars: raw.view?.avatars !== false },
     drafts,
+    scheduled: sanitizeScheduled(raw.scheduled),
     emojiUse: sanitizeEmojiUse(raw.emojiUse),
     zaps: sanitizeZaps(raw.zaps),
   };
+}
+
+// 予約：札と、署名済みの投稿（created_at が札の時刻と同じ）と、送り先がある形のものだけ。
+// state は ok（預けた）・unsure（預けられたか、まだ確かめていない）・missed（時刻を過ぎても出ていない）
+export function sanitizeScheduled(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item && isWellFormed(item.event) && ticketTime(item.ticket) === item.event.created_at && Array.isArray(item.urls) && item.urls.every(isString) && isString(item.draft?.text))
+    .map((item) => ({ ticket: item.ticket, event: item.event, urls: item.urls, draft: item.draft, state: ['ok', 'missed'].includes(item.state) ? item.state : 'unsure' }))
+    .slice(0, MAX_SCHEDULED);
 }
 
 // 選んだ回数（カスタム絵文字の名前 → 回数）。名前の形と、正の整数だけを残す。多すぎれば、回数の多い順に上限まで
@@ -249,4 +270,4 @@ export function sanitizeZaps(raw) {
   return Object.fromEntries(kept.slice(-MAX_ZAPS));
 }
 
-export { MAX_DRAFTS };
+export { MAX_DRAFTS, MAX_SCHEDULED };

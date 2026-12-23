@@ -2,7 +2,7 @@
 // 行は、リンクか、ボタンか、ただの要素のどれか。投稿の本文は、文字として出す（innerHTML は使わない）。
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
-import { avatarTransitionName, timeLabel } from '../format.js';
+import { avatarTransitionName, scheduleLabel, timeLabel } from '../format.js';
 import { rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
@@ -151,6 +151,11 @@ function summaryNodes(summary, tags) {
   return [...markNodes(summary), ...(summary.text ? textNodes(summary.text, tags) : [])];
 }
 
+const bodyOrFallback = (summary, tags) => {
+  const nodes = summaryNodes(summary, tags);
+  return nodes.length ? nodes : ['（本文なし）'];
+};
+
 // 行の写真の欄。「連絡先の写真を表示」がオフのときは、欄ごとなくす（写真も頭文字の丸も出さず、文字は左に詰まる）
 function photoSlot(state, props) {
   return showPhotos(state) ? [avatar(props)] : [];
@@ -254,6 +259,26 @@ export function draftRow(state, row, onOpen) {
       { class: 'row__text' },
       el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: title }), el('time', { class: 'row__time', text: timeLabel(row.at) }), el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron'))),
       el('span', { class: 'row__body', text: headOf(draft.text) || (draft.photoUrl ? '（写真のみ）' : '（本文なし）') }),
+    ),
+  );
+}
+
+// 予約の行（押すと、取り消しなどのシートを開く）。1行目に送る時刻、返信なら「返信先」、下に本文の頭
+export function scheduledRow(state, row, onOpen) {
+  const { draft, event, state: status } = row.item;
+  const late = status === 'missed' ? '送れませんでした' : row.at <= Date.now() / 1000 ? '送信中' : null;
+  return el(
+    'button',
+    { class: 'row row--draft', type: 'button', onclick: () => onOpen(row.item) },
+    el('span', { class: 'dot dot--off', 'aria-hidden': 'true' }),
+    ...(showPhotos(state) ? [el('span', { class: 'avatar avatar--row avatar--fallback', 'aria-hidden': 'true', text: '予' })] : []),
+    el(
+      'span',
+      { class: 'row__text' },
+      el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: scheduleLabel(row.at) }), el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron'))),
+      draft.replyTo ? el('span', { class: 'row__reply', text: `返信先：${authorName(state, draft.replyTo.pubkey)}` }) : null,
+      late ? el('span', { class: 'row__pending', role: 'status', text: late }) : null,
+      el('span', { class: 'row__body' }, ...bodyOrFallback(rowSummaryOf(event.content), event.tags)),
     ),
   );
 }

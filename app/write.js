@@ -189,6 +189,21 @@ export function writeSigned({ template, author, urls }, deps) {
   });
 }
 
+// 予約（schedule.js）のために、送らずに署名だけをする。created_at は送る時刻。署名したものを event で返す
+export function signOnly({ template, author }, deps) {
+  return serialized(async () => {
+    if (!isHex64(author)) return { ok: false, reason: 'no-account' };
+    if (!template) return { ok: false, reason: 'bad-template' };
+    let signed;
+    try {
+      signed = await deps.sign(template);
+    } catch (error) {
+      return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'sign-failed' };
+    }
+    return matchesTemplate(signed, template, author) ? { ok: true, event: signed } : { ok: false, reason: 'bad-signature' };
+  });
+}
+
 // リストの変更（ブックマーク、ミュート）。送る直前に、書き込み用リレーと yabu.me から最新を取り直す
 export function writeList({ kind, author, urls, add = [], remove = [], confirmed = false }, deps) {
   return serialized(async () => {

@@ -26,6 +26,7 @@ import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
 import { customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
+import { settleScheduled } from './schedule-flow.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
@@ -40,7 +41,7 @@ export function clearNotice() {
 }
 
 // 書き込み・読みの道具。テストでは、ネットワークと鍵を差し替える
-const deps = () => ({
+export const deps = () => ({
   sign: (template) => passkey.signWithCurrentKey(template),
   publish: (event, urls) => publishEvent(event, urls),
   query: (urls, filters) => queryRelays(urls, filters),
@@ -48,7 +49,7 @@ const deps = () => ({
 });
 
 // ボタンを押した処理の中で呼ぶ。失敗（取り消し）は、そのあとの署名の結果で伝える
-function unlockNow() {
+export function unlockNow() {
   passkey.unlockForWrite().catch(() => {});
 }
 
@@ -151,6 +152,8 @@ export function refresh() {
       update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
     } finally {
       syncing = null;
+      // 予約した投稿が出たかを、読み直すたびに確かめる
+      if (getState().me?.pubkey === pubkey) void settleScheduled();
     }
   })();
   return syncing;
@@ -308,6 +311,7 @@ export function keepDraft(draft, message) {
   const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);
   update({ local: { ...s.local, drafts }, ui: { ...s.ui, notice: message } });
   saveSoon();
+  return item.id;
 }
 
 export function discardDraft(id) {
@@ -332,6 +336,14 @@ export function closeCompose() {
   update({ ui: { ...getState().ui, compose: null } });
 }
 
+// 書きかけから、投稿（kind:1）の形を作る。at は投稿の時刻（すぐ送るときは今、予約なら送る時刻）
+export function noteTemplateOf(draft, at) {
+  // 送り終わった写真があれば、その URL を本文の末尾に一行で付ける（欄には URL の文字を出さないので、送るときに付ける）
+  const text = draft.photoUrl ? withPhoto(draft.text ?? '', draft.photoUrl) : draft.text;
+  // カスタム絵文字は、送るときの一覧で :名前: に emoji タグを付ける（一覧にない名前は文字のまま）
+  return buildNoteTemplate({ text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, emojis: customEmojisOf(getState()), now: at });
+}
+
 // 送る。公開の確認は出さない（オーナーの決定、2026-12-20）。オフラインのときは下書きに残し、勝手に送らない
 export function sendPost(draft) {
   const s = getState();
@@ -342,10 +354,7 @@ export function sendPost(draft) {
     keepDraft({ ...draft, id: draft.draftId }, 'オフラインのため、下書きに残しました。つながったら、下書きから送れます。');
     return;
   }
-  // 送り終わった写真があれば、その URL を本文の末尾に一行で付ける（欄には URL の文字を出さないので、送るときに付ける）
-  const text = draft.photoUrl ? withPhoto(draft.text ?? '', draft.photoUrl) : draft.text;
-  // カスタム絵文字は、送るときの一覧で :名前: に emoji タグを付ける（一覧にない名前は文字のまま）
-  const template = buildNoteTemplate({ text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, emojis: customEmojisOf(s), now: now() });
+  const template = noteTemplateOf(draft, now());
   if (!template) {
     notice(WRITE_TEXT.empty);
     return;
