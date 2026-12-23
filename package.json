@@ -7,12 +7,21 @@
   "scripts": {
     "sync:tokens": "cp .ghost/materials/tokens.css app/tokens.css",
     "icons": "node scripts/make-icons.mjs",
+    "build": "node scripts/build-public.mjs && nitro build",
+    "dev": "node scripts/build-public.mjs && nitro dev",
     "serve": "node tests/serve.mjs",
     "serve:lan": "HOST=0.0.0.0 PORT=4180 node tests/serve.mjs",
     "vendor": "esbuild scripts/vendor.entry.mjs --bundle --format=esm --target=es2020 --minify --legal-comments=inline --outfile=app/vendor/nostr.js",
     "test:unit": "node --test tests/unit/*.test.mjs",
     "test:e2e": "playwright test",
     "test": "npm run test:unit && npm run test:e2e"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "nitro": "3.0.261221-rc",
+    "workflow": "5.13.2"
   },
   "devDependencies": {
     "@noble/ciphers": "2.5.0",

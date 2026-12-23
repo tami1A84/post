@@ -599,6 +599,13 @@ img {
   text-overflow: ellipsis;
 }
 
+/* 下書きと予約の行は、押せる行（button）。ブラウザの枠と中央寄せを外して、ほかの行と同じ形にする */
+.row--draft {
+  width: 100%;
+  border: 0;
+  text-align: start;
+}
+
 .row--draft .avatar,
 .row--mute .avatar {
   align-self: center;
@@ -1467,6 +1474,12 @@ dialog.sheet.compose--short .compose__dock {
   height: var(--dock-button);
 }
 
+.compose__schedule {
+  width: var(--dock-button);
+  height: var(--dock-button);
+}
+
+.compose__schedule[aria-pressed='true'],
 .compose__emoji-toggle[aria-pressed='true'] {
   background: var(--surface-quote);
 }
@@ -1530,6 +1543,33 @@ dialog.sheet.compose--short .compose__dock {
   height: auto;
   max-height: 28vh;
   object-fit: contain;
+}
+
+/* 送る日時の欄（予約）。写真の欄と同じ面に、名前・日時・やめるを並べる。日時の文字は 16px 相当以上（foundation.type） */
+.compose__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-xs) var(--gap-md);
+  margin: var(--gap-md) 0 0;
+  padding: var(--gap-sm) var(--gap-md);
+  border-radius: var(--radius-surface);
+  background: var(--surface-quote);
+}
+
+.compose__when .compose__attach-text {
+  flex: 0 0 100%;
+}
+
+.compose__when-input {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--gap-xs) 0;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font: var(--text-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .send {

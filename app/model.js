@@ -11,6 +11,7 @@ export const BOXES = Object.freeze({
   vip: Object.freeze({ title: 'VIP', group: 'a', icon: 'star' }),
   sent: Object.freeze({ title: '送信済み', group: 'b', icon: 'send' }),
   drafts: Object.freeze({ title: '下書き', group: 'b', icon: 'file' }),
+  scheduled: Object.freeze({ title: '予約', group: 'b', icon: 'clock' }),
   bookmarks: Object.freeze({ title: 'ブックマーク', group: 'b', icon: 'bookmark' }),
   mutes: Object.freeze({ title: 'ミュート', group: 'b', icon: 'mute' }),
 });
@@ -301,7 +302,7 @@ function startOfToday() {
   return Math.floor(day.getTime() / 1000);
 }
 
-// 箱の中身の行。inbox・vip・sent・drafts・bookmarks・mutes、または person:公開鍵（その人の投稿の一覧）
+// 箱の中身の行。inbox・vip・sent・drafts・scheduled・bookmarks・mutes、または person:公開鍵（その人の投稿の一覧）
 export function boxRows(state, box) {
   const v = context(state);
   if (box === 'inbox') return inboxRows(state);
@@ -309,6 +310,12 @@ export function boxRows(state, box) {
     return [...state.local.drafts]
       .sort((a, b) => b.updated - a.updated)
       .map((draft) => ({ type: 'draft', key: `d:${draft.id}`, draft, at: draft.updated }));
+  }
+  // 予約は、送る時刻の早い順（次に出るものが上）
+  if (box === 'scheduled') {
+    return [...state.local.scheduled]
+      .sort((a, b) => a.event.created_at - b.event.created_at)
+      .map((item) => ({ type: 'scheduled', key: `s:${item.ticket}`, item, at: item.event.created_at }));
   }
   if (box === 'mutes') {
     return [...v.mutes].map((pubkey) => ({ type: 'mute', key: `m:${pubkey}`, pubkey, at: 0 })).sort((a, b) => {
@@ -336,6 +343,10 @@ export function unreadCount(state) {
 
 export function draftCount(state) {
   return state.local.drafts.length;
+}
+
+export function scheduledCount(state) {
+  return state.local.scheduled.length;
 }
 
 // この投稿への返信（会話の順：古い順）。ミュートした人の返信は出さない

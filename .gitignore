@@ -2,3 +2,8 @@ node_modules/
 .scratch/
 test-results/
 playwright-report/
+.public/
+.output/
+.nitro/
+.vercel/
+.workflow-data/

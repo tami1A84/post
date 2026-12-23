@@ -4,15 +4,16 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, symbolOf } from '../model.js';
-import { glyphNode } from './rows.js';
-import { shortNpub } from '../format.js';
+import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, scheduledCount, symbolOf } from '../model.js';
+import { glyphNode, headOf } from './rows.js';
+import { scheduleLabel, shortNpub } from '../format.js';
 import { KIND } from '../write.js';
 import { personHref } from './rows.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
 import * as signin from '../signin.js';
 import { connectWallet, copyZapInvoice, disconnectWallet, sendZapNow, setZapAmount, setZapUri, walletViewOf, zapUriDraftText, zapViewOf } from '../zap-flow.js';
+import { editScheduled, sendScheduledNow } from '../schedule-flow.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
 import {
   changeList,
@@ -42,6 +43,9 @@ const ROOT_ID = 'sheet-root';
 
 let open = null; // { id, dialog, dismiss }
 let importDraft = ''; // 秘密鍵の貼り付け。組み直しても残すが、取り込んだら捨てる
+
+// ログアウトと削除で、端末の予約の記録も消えるため（取り消しの札は、この端末にしかない）
+export const SCHEDULED_LEAVE_NOTE = '予約した投稿はそのまま送られ、取り消せなくなります。';
 
 const token = () => Math.random().toString(36).slice(2, 10);
 
@@ -226,6 +230,7 @@ function deleteBody() {
           ? 'この鍵は、取り込んだものです。この端末から消すと、バックアップのファイルがないと戻せません。先にバックアップを保存してください。'
           : 'この端末から、このアカウントの情報を消します。パスキーは消えないので、同じパスキーでまた開けます。',
       ),
+      scheduledCount(getState()) > 0 ? text(SCHEDULED_LEAVE_NOTE) : null,
       actionsOf(
         el('button', { class: 'button button--primary', type: 'button', text: 'アカウントを削除', onclick: () => void keys.confirmDelete() }),
         wrapped ? el('button', { class: 'button button--quiet', type: 'button', text: 'バックアップを保存', onclick: () => keys.saveAccountBackup() }) : null,
@@ -428,6 +433,8 @@ function uiBody(s, sheet) {
       return confirmListBody(sheet);
     case 'draft-choice':
       return draftChoiceBody(sheet.draft);
+    case 'scheduled':
+      return scheduledBody(s, sheet);
     case 'box-menu':
       return boxMenuBody(sheet.box);
     case 'inbox-filter':
@@ -597,6 +604,34 @@ function draftChoiceBody(draft) {
           },
         }),
         cancel('キャンセル'),
+      ),
+    ],
+  };
+}
+
+// 予約した投稿（予約の一覧の行から）。時刻の前なら取り消して編集、時刻を過ぎて出ていなければ今すぐ送るか、下書きに戻す
+function scheduledBody(s, sheet) {
+  const title = '予約した投稿';
+  const found = s.local.scheduled.find((value) => value.ticket === sheet.ticket);
+  if (!found) return { title, nodes: [text('この予約は、もうありません。'), actionsOf(cancel('閉じる'))] };
+  const { busy = false, message = '' } = sheet;
+  const at = found.event.created_at;
+  const missed = found.state === 'missed';
+  const waiting = !missed && at <= Date.now() / 1000;
+  const lead = missed ? `${scheduleLabel(at)}に送れませんでした。` : waiting ? '送信中です。リレーに出たかを確かめています。' : `${scheduleLabel(at)}に送ります。`;
+  const edit = (label, primary) =>
+    el('button', { class: primary ? 'button button--primary' : 'button button--quiet', type: 'button', disabled: busy, text: label, onclick: () => void editScheduled(found.ticket) });
+  return {
+    title,
+    nodes: [
+      text(lead, 'sheet__text sheet__text--strong'),
+      text(headOf(found.draft.text) || '（写真のみ）'),
+      found.state === 'unsure' && !waiting ? text('予約できたか、まだ確かめられていません。') : null,
+      notice(message),
+      actionsOf(
+        missed ? el('button', { class: 'button button--primary', type: 'button', disabled: busy, text: '今すぐ送る', onclick: () => void sendScheduledNow(found.ticket) }) : null,
+        waiting ? null : edit(missed ? '下書きに戻して編集' : '予約を取り消して編集', !missed),
+        cancel('閉じる'),
       ),
     ],
   };

@@ -1,8 +1,8 @@
 // メールボックス（pattern.mailboxes）：箱を選ぶだけの画面。受信の戻るボタンからここへ来る（いちばん上の親）。
-// 件数を出すのは、受信のあなた宛ての未読と、下書きの数だけ（フォローしている人の未読は数えない）。
+// 件数を出すのは、受信のあなた宛ての未読と、下書き・予約の数だけ（フォローしている人の未読は数えない）。
 import { el, icon } from '../dom.js';
 import { glassCapsule, homeScreenNotice, nav, updateLine } from '../components.js';
-import { BOXES, draftCount, nameOf, unreadCount } from '../model.js';
+import { BOXES, draftCount, nameOf, scheduledCount, unreadCount } from '../model.js';
 import { openCompose } from '../actions.js';
 import { openSheet } from './sheets.js';
 
@@ -17,8 +17,8 @@ function cell(state, id) {
       end.push(el('span', { class: 'seal-dot', 'aria-hidden': 'true' }), el('span', { class: 'cell__count', text: String(count), 'aria-label': `あなた宛ての未読 ${count}件` }));
     }
   }
-  if (id === 'drafts') {
-    const count = draftCount(state);
+  if (id === 'drafts' || id === 'scheduled') {
+    const count = id === 'drafts' ? draftCount(state) : scheduledCount(state);
     if (count > 0) end.push(el('span', { class: 'cell__count', text: String(count) }));
   }
   return el(

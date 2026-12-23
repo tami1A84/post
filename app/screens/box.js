@@ -5,7 +5,7 @@ import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { isBookmarked, markRead, markUnread, openCompose, openMention, setFilter, setMuted, toggleBookmark } from '../actions.js';
-import { draftRow, muteRow, noteRow, reactionRow } from './rows.js';
+import { draftRow, muteRow, noteRow, reactionRow, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { shortNpub } from '../format.js';
@@ -26,6 +26,7 @@ const EMPTY = Object.freeze({
   vip: 'VIPに入れた人の投稿が、ここに出ます',
   sent: '送った投稿が、ここに出ます',
   drafts: '下書きは、ここに残ります',
+  scheduled: '予約した投稿は、送る時刻までここに出ます',
   bookmarks: 'ブックマークした投稿が、ここに出ます',
   mutes: 'ミュートした人は、ここに出ます',
 });
@@ -67,15 +68,16 @@ function rowNodeFor(state, row, { box, isInbox }) {
   if (row.type === 'draft') {
     return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }));
   }
+  if (row.type === 'scheduled') return scheduledRow(state, row, (item) => openSheet({ kind: 'scheduled', ticket: item.ticket }));
   if (row.type === 'mute') return muteRow(state, row, (pubkey) => setMuted(pubkey, false));
   return null;
 }
 
-// 箱の一覧（受信・VIP・送信済み・下書き・ブックマーク・ミュート）
+// 箱の一覧（受信・VIP・送信済み・下書き・予約・ブックマーク・ミュート）
 export function boxView(state, box) {
   const isInbox = box === 'inbox';
   const title = BOXES[box]?.title ?? '';
-  const searchable = box !== 'mutes' && box !== 'drafts';
+  const searchable = box !== 'mutes' && box !== 'drafts' && box !== 'scheduled';
   let search = '';
   let shown = null; // 受信で、今表示している行の鍵（読んでいる位置では、行を入れ替えない）
   let mode = ''; // フィルターと検索の組み。変わったら、行を一から組み直す

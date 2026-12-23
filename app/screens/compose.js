@@ -2,11 +2,14 @@
 // 本文の入力は、この画面の中で持つ（入力のたびに状態を組み直すと、キーボードと文字が乱れるため）。
 // 「@」の候補は、フォローしている人の名前。選ぶと本文に「@名前」を入れ、送るときに nostr:npub と p タグへ変える。
 // 写真は、選んで「写真を送る」を押すと、ご自身のサーバー一覧（kind:10063、Blossom。なければ規定のサーバー）の先頭から送られ、送れたら欄に画像を出す（URL は文字では出さず、送るとき本文の末尾に付く。upload.js）。
+// 時計のボタンで、送る日時の欄を出すと、↑ は「予約」になる（schedule-flow.js）。欄をやめると、すぐ送る ↑ に戻る。
 // 写真を送り終わるまで、送信は押せない。キーボードが出ても、シートは見えている場所（visualViewport）に合わせる。見出し・× ↑ は見えたまま、下端をキーボードの上に置く。
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
 import { closeCompose, keepDraft, noteEmojiUse, sendPhoto, sendPost } from '../actions.js';
+import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
+import { fromLocalInput, toLocalInput } from '../format.js';
 import { ACCEPT, uploadErrorText } from '../upload.js';
 import { customEmojisOf, insertShortcode, nameOf, pictureOf, profileOf, rankCustomEmojis } from '../model.js';
 import { glyphNode, headOf } from './rows.js';
@@ -33,6 +36,11 @@ export function renderCompose(state) {
     openView(compose, state);
   }
   view.notice.textContent = state.ui.notice ?? '';
+  if (view.busy !== Boolean(compose.busy)) {
+    view.busy = Boolean(compose.busy);
+    view.textarea.readOnly = view.busy;
+    refreshSend();
+  }
   syncEmoji(state);
   if (view.query !== null) showSuggest(getState());
 }
@@ -52,7 +60,32 @@ function currentDraft() {
 
 // 送れるのは、写真がないときに本文があるとき。写真があるときは、送り終わったものだけ（送る前・送っているあいだは送れない）
 function refreshSend() {
-  view.send.disabled = view.photo ? !view.photo.url : view.textarea.value.trim() === '';
+  const empty = view.photo ? !view.photo.url : view.textarea.value.trim() === '';
+  const noTime = !view.when.row.hidden && fromLocalInput(view.when.input.value) === null;
+  view.send.disabled = view.busy || empty || noTime;
+}
+
+// 送る日時の欄を出す・しまう。出ているあいだ、↑ は「予約」（時計の印）になる
+function setWhenOpen(open) {
+  const { row, input, toggle } = view.when;
+  if (open && !input.value) {
+    const { min, max } = timeRange();
+    input.min = toLocalInput(min);
+    input.max = toLocalInput(max);
+    input.value = toLocalInput(defaultTime());
+  }
+  row.hidden = !open;
+  toggle.setAttribute('aria-pressed', String(open));
+  view.send.setAttribute('aria-label', open ? '予約' : '送信');
+  view.send.replaceChildren(icon(open ? 'clock' : 'send-up'));
+  refreshSend();
+  view.reveal();
+}
+
+// ↑ を押した。日時の欄が出ていれば予約、なければすぐ送る
+function submit() {
+  if (view.when.row.hidden) sendPost(currentDraft());
+  else void schedulePost(currentDraft(), fromLocalInput(view.when.input.value));
 }
 
 // 欄の高さを、中身に合わせる。欄そのものは縮めない（フォーカスのある欄を縮めると、ブラウザが打っている所へ画面をずらすため）
@@ -216,7 +249,7 @@ function insertEmoji(shortcode) {
 // 「×」：本文か送り終わった写真があれば、保存するかどうかを聞く。なければそのまま閉じる。
 // 写真を送っているあいだは閉じない（送られた写真が、本文にも下書きにも入らないまま残るため）
 function requestClose() {
-  if (view.photo?.busy) return;
+  if (view.photo?.busy || view.busy) return;
   const empty = view.textarea.value.trim() === '' && !view.photo?.url;
   if (empty) {
     closeCompose();
@@ -332,7 +365,7 @@ function openView(compose, state) {
     rows: '3',
   });
   textarea.value = compose.text ?? '';
-  const send = el('button', { class: 'send', type: 'button', 'aria-label': '送信', disabled: true, onclick: () => sendPost(currentDraft()) }, icon('send-up'));
+  const send = el('button', { class: 'send', type: 'button', 'aria-label': '送信', disabled: true, onclick: () => submit() }, icon('send-up'));
   const suggest = el('div', { class: 'suggest', hidden: true });
   // 送れなかったときの知らせ（シートの中に出す。背後の一行は、シートに隠れる）
   const notice = el('p', { class: 'sheet__notice', role: 'status' });
@@ -354,7 +387,21 @@ function openView(compose, state) {
     icon('smile'),
   );
   const emojiPanel = el('div', { class: 'compose__emoji emoji-grid', role: 'group', 'aria-label': 'カスタム絵文字', hidden: true });
-  const dock = el('footer', { class: 'compose__dock' }, addPhoto, emojiToggle, picker);
+  // 予約：押すと、送る日時の欄を本文の下に出す（もう一度押すか「やめる」で、しまう）。日時は、端末の標準の選び方で選ぶ
+  const whenToggle = el(
+    'button',
+    { class: 'glass glass--circle compose__schedule', type: 'button', 'aria-label': '日時を決めて送る', 'aria-pressed': 'false', onclick: () => setWhenOpen(view.when.row.hidden) },
+    icon('clock'),
+  );
+  const whenInput = el('input', { class: 'compose__when-input', type: 'datetime-local', 'aria-label': '送る日時', oninput: () => refreshSend() });
+  const when = el(
+    'div',
+    { class: 'compose__when', hidden: true },
+    el('span', { class: 'compose__attach-text', 'aria-hidden': 'true', text: '送る日時' }),
+    whenInput,
+    el('button', { class: 'button button--text', type: 'button', onclick: () => setWhenOpen(false) }, 'やめる'),
+  );
+  const dock = el('footer', { class: 'compose__dock' }, addPhoto, whenToggle, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
   // 写真の欄。選んだ見本と、送る・取り消す。送り終わったら、画像を出す
@@ -394,6 +441,7 @@ function openView(compose, state) {
         textarea,
         mirror,
         attach,
+        when,
         notice,
       ),
       suggest,
@@ -464,6 +512,8 @@ function openView(compose, state) {
     mentions: [...(compose.mentions ?? [])],
     emojiToggle,
     emojiPanel,
+    when: { row: when, input: whenInput, toggle: whenToggle },
+    busy: false, // 予約しているあいだ（閉じない・書き換えない）
     emojiKey: null, // 一覧の中身（前と同じなら、並べ直さない）
     query: null,
     photo: restoredPhoto(compose.photoUrl), // 選んだ写真 { file, preview, url, busy, error }（url があれば、送り終わった写真）
