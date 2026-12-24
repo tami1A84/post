@@ -69,6 +69,14 @@ img {
   min-height: 1em;
 }
 
+.person-follow {
+  margin: 0 0 var(--gap-md);
+}
+
+.person-follow[hidden] {
+  display: none;
+}
+
 .empty {
   font: var(--text-body);
   color: var(--label-secondary);

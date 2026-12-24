@@ -7,6 +7,7 @@ import { FALLBACK_RELAY, fetchRelayListsFor, readUrlsOf, relaysFor, writeUrlsOf 
 
 const NOTE_WINDOW_SECONDS = 14 * 86400; // フォローしている人の投稿は、直近14日を読む
 const MAX_FOLLOWS = 1000;
+const PERSON_NOTES = 50;
 const MAX_RELAY_GROUPS = 12;
 const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;
@@ -156,6 +157,24 @@ export async function fetchThread(id, { urls, query = queryRelays }) {
     reached,
     notes: events.filter((event) => event.kind === 1),
     reactions: events.filter((event) => event.kind === 7),
+  };
+}
+
+// 一人の投稿と名前（人の投稿の一覧を開いたとき）。フォローしていない人の投稿は同期では読まないので、ここで読む。
+// その人の書き込み用リレー（上位のものだけ）と、ご自身の読み先、yabu.me から、新しいものを読む
+export async function fetchPerson(pubkey, { route, query = queryRelays, relayLists = fetchRelayListsFor } = {}) {
+  const lists = await relayLists([pubkey]);
+  const list = lists.get(pubkey);
+  const urls = unique([...(list?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR).map(normalizeRelayUrl).filter(Boolean), ...readUrlsOf(route)]);
+  const { events, reached } = await query(urls, [
+    { kinds: [1], authors: [pubkey], limit: PERSON_NOTES },
+    { kinds: [0], authors: [pubkey] },
+  ]);
+  return {
+    reached,
+    notes: events.filter((event) => event.kind === 1).sort((a, b) => b.created_at - a.created_at).slice(0, PERSON_NOTES),
+    profiles: events.filter((event) => event.kind === 0),
+    relayLists: list?.event ? [list.event] : [],
   };
 }
 

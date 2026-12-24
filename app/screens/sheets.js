@@ -572,7 +572,7 @@ function reactorsBody(s, id) {
 }
 
 function confirmListBody(sheet) {
-  const kindLabel = sheet.listKind === KIND.mutes ? 'ミュート' : 'ブックマーク';
+  const kindLabel = { [KIND.mutes]: 'ミュート', [KIND.follows]: 'フォロー' }[sheet.listKind] ?? 'ブックマーク';
   return {
     title: `${kindLabel}を変える`,
     nodes: [

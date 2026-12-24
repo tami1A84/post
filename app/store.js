@@ -91,6 +91,7 @@ export const touch = emit;
 
 // 同じ鍵の別の画面へ戻すときに使う。鍵を外すと、残りのものはすべて消す
 export function resetAccount() {
+  shownAuthor = '';
   const keep = { signin: state.signin, keys: state.keys };
   state = Object.freeze({ ...freshState(), ...keep, signin: { ...state.signin, busy: false, notice: '', choice: null } });
   emit();
@@ -100,6 +101,12 @@ export function resetAccount() {
 function replaceable(current, event, kind, pubkey) {
   if (!event || !isWellFormed(event) || event.kind !== kind || event.pubkey !== pubkey) return current;
   return !current || isNewer(event, current) ? event : current;
+}
+
+// いま人の投稿の一覧で開いている人。その人の投稿は、古くても上限で消さない（開いた一覧が空にならないように）
+let shownAuthor = '';
+export function keepAuthor(pubkey) {
+  shownAuthor = pubkey;
 }
 
 // 上限を超えたら、古いものから減らす。keep に当たるもの（pending・ご自身の投稿・ブックマーク）は上限の数に入れず、消さない
@@ -124,7 +131,7 @@ export function absorb(patch) {
   for (const event of patch.notes) if (isWellFormed(event)) s.notes.set(event.id, event);
   // 上限を超えたときに残すもの：送信中、ご自身の投稿（送信済みの一覧に出すため）、ブックマーク（保存の一覧に出すため）。ほかの人の古い投稿から減らす
   const saved = new Set(bookmarksEvent ? tagValues(bookmarksEvent, 'e') : []);
-  cap(s.notes, MAX_NOTES, (key, event) => s.pending.has(key) || event.pubkey === pubkey || saved.has(key));
+  cap(s.notes, MAX_NOTES, (key, event) => s.pending.has(key) || event.pubkey === pubkey || event.pubkey === shownAuthor || saved.has(key));
   for (const event of patch.reactions) if (isWellFormed(event)) s.reactions.set(event.id, event);
   cap(s.reactions, MAX_REACTIONS);
   for (const event of patch.profiles) {
@@ -152,7 +159,7 @@ export function absorb(patch) {
   update({ profile, followEvent, follows, mutesEvent, bookmarksEvent, emojiEvent, relayEvent, relays });
 }
 
-function followsOf(event) {
+export function followsOf(event) {
   return new Set(event ? tagValues(event, 'p').filter(isHex64) : []);
 }
 

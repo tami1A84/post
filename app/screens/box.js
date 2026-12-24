@@ -4,7 +4,7 @@ import { el, icon } from '../dom.js';
 import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
-import { isBookmarked, markRead, markUnread, openCompose, openMention, setFilter, setMuted, toggleBookmark } from '../actions.js';
+import { isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setMuted, toggleBookmark } from '../actions.js';
 import { draftRow, muteRow, noteRow, reactionRow, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
@@ -177,12 +177,36 @@ export function boxView(state, box) {
   };
 }
 
-// 人の投稿の一覧（その人の名前、VIP・ミュートは「…」から）
+// 人の投稿の一覧（その人の名前とフォロー。VIP・ミュートは「…」から）。開いたら、その人の投稿をリレーから読む
 export function personView(state, pubkey) {
   const heading = el('h1', { class: 'large-title' });
   const subline = el('p', { class: 'status', text: shortNpub(pubkey) });
-  const empty = el('p', { class: 'empty', hidden: true, text: 'この人の投稿は、まだ端末にありません。' });
+  const status = el('p', { class: 'status', role: 'status' });
+  const empty = el('p', { class: 'empty', hidden: true });
   const list = el('div', { class: 'rows' });
+  let loading = true;
+  let failed = false;
+  let writing = false;
+
+  const follow = el('button', { class: 'button person-follow', type: 'button', hidden: state.me?.pubkey === pubkey });
+  const send = (next) => {
+    writing = true;
+    const done = setFollowing(pubkey, next); // Face ID は、押した処理の中で準備する
+    paint(getState());
+    void done.finally(() => {
+      writing = false;
+      paint(getState());
+    });
+  };
+  follow.addEventListener('click', () => {
+    if (!getState().follows.has(pubkey)) {
+      send(true);
+      return;
+    }
+    // 外すときは確かめる（連絡先アプリと同じ）
+    openSheet({ kind: 'confirm', title: 'フォロー', message: `${nameOf(getState(), pubkey)}のフォローを外しますか？`, label: 'フォローを外す', run: () => send(false) });
+  });
+
   const node = el(
     'section',
     { class: 'screen screen--plain', 'aria-label': 'この人の投稿' },
@@ -191,17 +215,38 @@ export function personView(state, pubkey) {
       title: '',
       end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'person-menu', pubkey }) }),
     }),
-    el('main', { class: 'page' }, heading, subline, empty, list),
+    el('main', { class: 'page' }, heading, subline, follow, status, empty, list),
     // この人の一覧から書く新規ポストは、この人へのメンションを入れて開く（「メール」で人から新規メールを書くのと同じ）
     el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openMention(pubkey) })),
   );
   const paint = (s) => {
     heading.textContent = nameOf(s, pubkey);
+    const following = s.follows.has(pubkey);
+    follow.className = `button person-follow ${following ? 'button--quiet' : 'button--primary'}`;
+    follow.textContent = writing ? '送っています…' : following ? 'フォロー中' : 'フォロー';
+    follow.disabled = writing;
+    status.textContent = loading ? 'リレーから読んでいます…' : failed ? 'リレーから読めませんでした' : '';
     const rows = filterRows(s, boxRows(s, `person:${pubkey}`), {});
     list.replaceChildren(...rows.map((row) => noteRow(s, row)));
     setReadingOrder(readingIds(rows));
-    empty.hidden = rows.length > 0;
+    empty.hidden = loading || rows.length > 0;
+    empty.textContent = failed ? 'この人の投稿は、まだ端末にありません。' : 'この人の投稿は、見つかりませんでした。';
   };
   paint(state);
-  return { node, update: paint };
+  let alive = true;
+  // 画面を組み立て終わってから読む
+  queueMicrotask(() => {
+    void loadPerson(pubkey).then((ok) => {
+      loading = false;
+      failed = !ok;
+      if (alive) paint(getState());
+    });
+  });
+  return {
+    node,
+    update: paint,
+    destroy: () => {
+      alive = false;
+    },
+  };
 }

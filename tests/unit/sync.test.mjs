@@ -1,7 +1,7 @@
 // 同期：リアクションの対象（投稿）で、まだ持っていないものを、ご自身の書き込み用リレーから id で取る
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncAccount } from '../../app/sync.js';
+import { fetchPerson, syncAccount } from '../../app/sync.js';
 import { queryRelays } from '../../app/relay.js';
 import { ALICE, BOB, replyingRelay, signed } from './helpers.mjs';
 
@@ -169,4 +169,22 @@ test('カスタム絵文字のセットに返事がなければ、同期は続�
   assert.ok(failed.reached > 0, '同期そのものは続く（ほかの読みは返事をしている）');
   assert.equal((await run(1)).emojiOk, true);
   assert.equal((await run(0, 0)).emojiOk, false, 'ご自身の読み先からも返事がなければ、一覧は読めていない');
+});
+
+test('人の投稿の一覧：その人の書き込み用リレーと yabu.me から、投稿と名前を読む', async () => {
+  const note = signed(BOB, { kind: 1, content: 'こんにちは', created_at: TIME });
+  const profile = signed(BOB, { kind: 0, content: '{"name":"bob"}', created_at: TIME });
+  let asked = null;
+  const person = await fetchPerson(BOB.pubkey, {
+    route: { read: [], write: [] },
+    relayLists: async () => new Map([[BOB.pubkey, { write: ['wss://bob.example'], event: null }]]),
+    query: async (urls, filters) => {
+      asked = { urls, filters };
+      return { events: [note, profile], reached: 1 };
+    },
+  });
+  assert.deepEqual(asked.urls, ['wss://bob.example/', 'wss://yabu.me/']);
+  assert.deepEqual(asked.filters[0], { kinds: [1], authors: [BOB.pubkey], limit: 50 });
+  assert.deepEqual(person.notes, [note]);
+  assert.deepEqual(person.profiles, [profile]);
 });
