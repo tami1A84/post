@@ -1,5 +1,6 @@
-// 長文記事（NIP-23、kind:30023）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
-import { ARTICLE_KIND } from './content.js';
+// nostr: の naddr が指すもの（長文記事、カレンダーの予定など）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
+import { ARTICLE_KIND, EVENT_KINDS } from './content.js';
+import { eventOf } from './calendar-event.js';
 import { newest, tagValues } from './events.js';
 import { cleanLine, httpsUrl } from './format.js';
 import { fetchRelayListsFor, parseRelayTags } from './relay-list.js';
@@ -9,11 +10,22 @@ import { threadUrls } from './sync.js';
 
 const HINTS = 3; // naddr に書かれたリレーは、この数まで読む
 
-// カードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）。
+// 予定を開く先（@twig のカレンダー。#/e/<naddr> で1件を開ける）
+const CALENDAR_ORIGIN = 'https://calendar.atwig.xyz';
+
 // ホーム画面のアプリで普通のリンクを押すと、アプリの中で開くので、x-safari-https: で Safari に渡す
-export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true, origin = globalThis.location?.origin ?? '') {
-  const url = `${origin}/a/${naddr}`;
+function safariLink(url, standalone) {
   return standalone ? { href: `x-safari-${url}`, rel: 'noopener noreferrer' } : { href: url, target: '_blank', rel: 'noopener noreferrer' };
+}
+
+// 長文記事のカードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）
+export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true, origin = globalThis.location?.origin ?? '') {
+  return safariLink(`${origin}/a/${naddr}`, standalone);
+}
+
+// 予定のカードのリンク
+export function eventLink(naddr, standalone = globalThis.navigator?.standalone === true) {
+  return safariLink(`${CALENDAR_ORIGIN}/#/e/${naddr}`, standalone);
 }
 
 // 本文の Markdown の記号を、おおまかに落とす（要約がない記事の、頭の文）
@@ -35,11 +47,20 @@ export function articleOf(event) {
   };
 }
 
-// 住所（作者と d）の合う、いちばん新しい版。どこにもなければ null
-export async function fetchArticle(ref, { urls, query = queryRelays }) {
-  const { events } = await query(urls, [{ kinds: [ARTICLE_KIND], authors: [ref.pubkey], '#d': [ref.identifier] }]);
-  const found = newest(events.filter((event) => event.kind === ARTICLE_KIND && event.pubkey === ref.pubkey && (tagValues(event, 'd')[0] ?? '') === ref.identifier));
-  return found ? articleOf(found) : null;
+// 長文記事と予定のほかは、題だけを出す
+const namedOf = (event) => ({ title: cleanLine(tagValues(event, 'title')[0] ?? '', 200) || cleanLine(tagValues(event, 'name')[0] ?? '', 200) });
+const readerOf = (kind) => (kind === ARTICLE_KIND ? articleOf : EVENT_KINDS.includes(kind) ? eventOf : namedOf);
+
+// 住所（種類・作者・d）の合う、いちばん新しい版。どこにもなければ null
+export async function fetchCard(ref, { urls, query = queryRelays }) {
+  const kind = ref.kind ?? ARTICLE_KIND;
+  const filter = { kinds: [kind], authors: [ref.pubkey] };
+  // 30000 より前の種類は d タグを持たないので、d では絞らない
+  const byD = kind >= 30000;
+  if (byD) filter['#d'] = [ref.identifier];
+  const { events } = await query(urls, [filter]);
+  const found = newest(events.filter((event) => event.kind === kind && event.pubkey === ref.pubkey && (!byD || (tagValues(event, 'd')[0] ?? '') === ref.identifier)));
+  return found ? readerOf(kind)(found) : null;
 }
 
 // 読みに行くリレー：naddr に書かれた場所、書いた人の書き込み用リレー、ご自身の読み先と yabu.me
@@ -48,32 +69,32 @@ export function articleUrls(ref, route, authorList) {
   return [...new Set([...hints, ...threadUrls(route, authorList).map(normalizeRelayUrl)])];
 }
 
-const cache = new Map(); // 住所 → { status: 'loading' | 'done' | 'missing', article }
+const cache = new Map(); // 住所 → { status: 'loading' | 'done' | 'missing', data }
 
 async function load(ref) {
   const state = getState();
   const known = state.relayLists.get(ref.pubkey);
   const authorList = known ? parseRelayTags(known.tags) : ((await fetchRelayListsFor([ref.pubkey])).get(ref.pubkey) ?? null);
-  return fetchArticle(ref, { urls: articleUrls(ref, state.relays, authorList) });
+  return fetchCard(ref, { urls: articleUrls(ref, state.relays, authorList) });
 }
 
 // いま分かっていること。まだ読んでいなければ、読みに行く（読めたら画面を描き直す）
-export function articleState(ref) {
+export function cardState(ref) {
   let entry = cache.get(ref.address);
   if (!entry) {
-    entry = { status: 'loading', article: null };
+    entry = { status: 'loading', data: null };
     cache.set(ref.address, entry);
     load(ref)
       .catch(() => null)
-      .then((article) => {
-        entry.status = article ? 'done' : 'missing';
-        entry.article = article;
+      .then((data) => {
+        entry.status = data ? 'done' : 'missing';
+        entry.data = data;
         touch();
       });
   }
   return entry;
 }
 
-export function forgetMissingArticles() {
+export function forgetMissingCards() {
   for (const [address, entry] of cache) if (entry.status === 'missing') cache.delete(address);
 }

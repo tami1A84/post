@@ -136,13 +136,14 @@ export function glyphNode(key, custom) {
   return el('img', { class: 'emoji-img', src: custom.url, alt: key, width: 18, height: 18, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
 }
 
-// 行の頭の印：写真・リンク・長文記事・引用。文字では出さず、同じ灰色の線のアイコンで出す。
+// 行の頭の印：写真・リンク・長文記事・予定・引用（予定と長文記事のほかの naddr は、リンクの印）。文字では出さず、同じ灰色の線のアイコンで出す。
 // 文字は2行で切れるので、印は本文の頭に置く（オーナーの指示、2026-12-20）
-export function markNodes({ photo, link, article, quote }) {
+export function markNodes({ photo, link, article, event, ref, quote }) {
   const marks = [];
   if (photo) marks.push(['image', '写真']);
-  if (link) marks.push(['link', 'リンク']);
+  if (link || ref) marks.push(['link', 'リンク']);
   if (article) marks.push(['article', '長文記事']);
+  if (event) marks.push(['calendar', '予定']);
   if (quote) marks.push(['quote', '引用']);
   return marks.map(([name, label]) => el('span', { class: 'row__attach', role: 'img', 'aria-label': label }, icon(name)));
 }
