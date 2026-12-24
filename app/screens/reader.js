@@ -6,9 +6,9 @@ import { avatar, glassCircle, nav } from '../components.js';
 import { getState, touch } from '../store.js';
 import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
-import { avatarTransitionName, fullTimeLabel, httpsUrl } from '../format.js';
-import { articlesOf, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../content.js';
-import { articleLink, articleState, forgetMissingArticles } from '../article.js';
+import { avatarTransitionName, cleanLine, fullTimeLabel, httpsUrl } from '../format.js';
+import { cardsOf, isCardSegment, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../content.js';
+import { articleLink, cardState, eventLink, forgetMissingCards } from '../article.js';
 import { parentRefOf } from '../nip10.js';
 import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
@@ -44,11 +44,11 @@ function quotedIdsOf(state, note) {
   return noteIdsOf(note.content).filter((id) => id !== note.id && state.notes.has(id));
 }
 
-// 本文の文字と、そのリンク。写真・長文記事のカード・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
+// 本文の文字と、そのリンク。写真・カード（長文記事、予定など）・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
 function bodyNodes(state, note) {
   const quoted = new Set(quotedIdsOf(state, note));
   const segments = segmentsOf(note.content);
-  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : segment.type === 'article' || photoSrcOf(segment) !== null));
+  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : isCardSegment(segment) || photoSrcOf(segment) !== null));
   const nodes = [];
   let shownBefore = false;
   segments.forEach((segment, index) => {
@@ -86,33 +86,73 @@ function bodyNodes(state, note) {
   return nodes;
 }
 
-// 引用の中身。長文記事を指す投稿は、受信の行と同じ印を頭に付ける（記事の参照は文字にしないので、印がないと中身が空に見える）
+// 引用の中身。長文記事や予定などを指す投稿は、受信の行と同じ印を頭に付ける（参照は文字にしないので、印がないと中身が空に見える）
 function quoteBody(note) {
-  return [...markNodes({ article: rowSummaryOf(note.content).article }), ...textNodes(previewOf(note.content, 90), note.tags)];
+  const { article, event, ref } = rowSummaryOf(note.content);
+  return [...markNodes({ article, event, ref }), ...textNodes(previewOf(note.content, 90), note.tags)];
 }
+
+const KIND_NAMES = new Map([
+  [30030, '絵文字のセット'],
+  [30311, 'ライブ配信'],
+  [31924, 'カレンダー'],
+  [34550, 'コミュニティ'],
+]);
+
+const kindLine = (name, label) => el('span', { class: 'article__kind' }, icon(name), label);
+const cardTitle = (status, title, loading, missing, none) => el('span', { class: 'article__title', text: title || (status === 'loading' ? loading : status === 'missing' ? missing : none) });
+const cardLine = (text) => (text ? el('span', { class: 'article__summary', text }) : null);
 
 // 長文記事のカード：サムネイル、題、要約。押すと Safari で記事を開く（リーダー表示で読めるように）。
 // 記事を読めていないあいだも、読めなかったときも、カードは押せる
-function articleNodes(content) {
-  return articlesOf(content).map((ref) => {
-    const { status, article } = articleState(ref);
-    const title = article?.title || (status === 'loading' ? '長文記事を読んでいます…' : status === 'missing' ? '記事の題を読めませんでした' : '（題のない記事）');
-    const image = article?.image
-      ? el('img', { class: 'article__image', src: article.image, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', onerror: (event) => event.target.remove() })
-      : null;
-    return el(
-      'a',
-      { class: 'article', ...articleLink(ref.naddr) },
-      image,
-      el(
-        'span',
-        { class: 'article__text' },
-        el('span', { class: 'article__kind' }, icon('article'), '長文記事'),
-        el('span', { class: 'article__title', text: title }),
-        article?.summary ? el('span', { class: 'article__summary', text: article.summary }) : null,
-      ),
-    );
-  });
+function articleCard(ref, { status, data }) {
+  const image = data?.image
+    ? el('img', { class: 'article__image', src: data.image, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', onerror: (event) => event.target.remove() })
+    : null;
+  return el(
+    'a',
+    { class: 'article', ...articleLink(ref.naddr) },
+    image,
+    el('span', { class: 'article__text' }, kindLine('article', '長文記事'), cardTitle(status, data?.title, '長文記事を読んでいます…', '記事の題を読めませんでした', '（題のない記事）'), cardLine(data?.summary)),
+  );
+}
+
+// 予定のカード：題、日時、場所。押すとカレンダーでその予定を開く。読めていなくても押せる
+function eventCard(ref, { status, data }) {
+  return el(
+    'a',
+    { class: 'article', ...eventLink(ref.naddr) },
+    el(
+      'span',
+      { class: 'article__text' },
+      kindLine('calendar', '予定'),
+      cardTitle(status, data?.title, '予定を読んでいます…', '予定を読めませんでした', '（題のない予定）'),
+      cardLine(data?.when),
+      cardLine(data?.location),
+    ),
+  );
+}
+
+// そのほかの naddr：種類と題だけ。このアプリから開く先はないので、押せない
+function addressCard(ref, { status, data }) {
+  const known = KIND_NAMES.get(ref.kind);
+  return el(
+    'div',
+    { class: 'article' },
+    el(
+      'span',
+      { class: 'article__text' },
+      kindLine('link', known ?? 'このアプリで表示できない内容'),
+      cardTitle(status, data?.title || (ref.kind === 30030 ? cleanLine(ref.identifier, 80) : ''), '読んでいます…', '題を読めませんでした', '（題のない内容）'),
+    ),
+  );
+}
+
+const CARDS = { article: articleCard, event: eventCard, address: addressCard };
+
+// 本文の naddr は、本文の下にカードで出す
+function cardNodes(content) {
+  return cardsOf(content).map((ref) => CARDS[ref.type](ref, cardState(ref)));
 }
 
 // 返信の先（1件だけ。押すとその投稿を読む）。読めていないあいだは、読んでいる最中だけ一行出す
@@ -273,7 +313,7 @@ function build(state, id) {
     fromNode(state, note, id),
     body.length ? el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...body) : null,
     ...photoNodes(note.content),
-    ...articleNodes(note.content),
+    ...cardNodes(note.content),
     ...quotedNodes(state, note),
     reactionsNode(state, id),
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
@@ -287,7 +327,7 @@ function build(state, id) {
 export function readerView(state, id) {
   const node = el('section', { class: 'screen screen--plain', 'aria-label': '投稿' });
   threads.set(id, 'loading');
-  forgetMissingArticles(); // 前に読めなかった記事は、開き直したら、もう一度読みに行く
+  forgetMissingCards(); // 前に読めなかったカードは、開き直したら、もう一度読みに行く
   // 描き終えてから行う（描く途中で状態が変わると、画面を二重に組み直すため）
   queueMicrotask(() => {
     markNoteRead(id);
