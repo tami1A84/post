@@ -1,7 +1,7 @@
 // ZAP（flow.zap、issue #23・#27）：投稿の「…」のメニューの ₿ から、金額を入れて送る。送るたびに Face ID で確かめる。
 // 払い方は、ウォレット（NWC）がつながっていれば、アプリの中で払う。つながっていなければ、請求書をコピーして、ほかのウォレットで払う。
 // ウォレットの接続は、鍵とセキュリティの「ウォレット」で行う（ZAP のシートには出さない）。
-// 払いが済んだ ZAP は、読む画面のリアクションの行に「₿ 100」と出す（読み上げは「自分が送った ZAP 100 sats」。この端末の記録）。
+// 払いが済んだ ZAP は、読む画面のリアクションの行に「₿100」と出す（読み上げは「自分が送った ZAP ₿100」。この端末の記録）。
 // 依頼（kind 9734）は公開のリレーに出さない。署名して、受け取る人の窓口（LNURL-pay）に渡すだけ。払いの依頼は、ウォレットのリレーにだけ届く。
 import { expect, test } from '@playwright/test';
 import { publicKeyOf } from '../../app/local-sign.js';
@@ -97,7 +97,7 @@ const noteMenu = (page) => page.getByRole('dialog', { name: '投稿', exact: tru
 const openNoteMenu = (page) => page.getByRole('button', { name: 'その他の操作', exact: true }).click();
 const zapButton = (page) => noteMenu(page).getByRole('button', { name: 'ZAP', exact: true });
 const zapSheet = (page) => page.getByRole('dialog', { name: 'ZAP', exact: true });
-const amountField = (sheet) => sheet.getByLabel('金額（sats）', { exact: true });
+const amountField = (sheet) => sheet.getByLabel('金額（₿）', { exact: true });
 const sendButton = (sheet) => sheet.getByRole('button', { name: '送る', exact: true });
 const keysWalletRow = (page) => page.getByRole('button', { name: 'ウォレット' });
 const walletSheet = (page) => page.getByRole('dialog', { name: 'ウォレット', exact: true });
@@ -241,7 +241,7 @@ test('ZAP：ウォレットをつないで、アプリの中で払う。依頼�
   await expect(reactionLine(page)).toContainText('100');
   await expect(reactionLine(page)).not.toContainText('sats');
   await expect(reactionLine(page)).not.toContainText('送った');
-  await expect(reactionLine(page)).toHaveAccessibleName(/自分が送った ZAP 100 sats/);
+  await expect(reactionLine(page)).toHaveAccessibleName(/自分が送った ZAP ₿100/);
   await settleScreen(page);
   await page.screenshot({ path: testInfo.outputPath('06-reader-zap-recorded.png') });
 
@@ -253,7 +253,7 @@ test('ZAP：ウォレットをつないで、アプリの中で払う。依頼�
   await expect(reactionLine(page)).toContainText('100');
   await expect(reactionLine(page)).not.toContainText('sats');
   await expect(reactionLine(page)).not.toContainText('送った');
-  await expect(reactionLine(page)).toHaveAccessibleName(/自分が送った ZAP 100 sats/);
+  await expect(reactionLine(page)).toHaveAccessibleName(/自分が送った ZAP ₿100/);
   expect(errors).toEqual([]);
 });
 
@@ -277,7 +277,7 @@ test('ZAP：リアクションがなくても、払い終えた分は ₿ の数
   // リアクションがなくても、払った分の行は出す。見えるのは ₿ の数だけで、読み上げの名前には「自分が送った」と入る
   await expect(reactionLine(page)).toContainText('21');
   await expect(reactionLine(page)).not.toContainText('sats');
-  await expect(page.getByRole('img', { name: '自分が送った ZAP 21 sats', exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: '自分が送った ZAP ₿21', exact: true })).toBeVisible();
   await settleScreen(page);
   await page.screenshot({ path: testInfo.outputPath('07-reader-zap-only.png') });
   expect(errors).toEqual([]);
@@ -426,7 +426,7 @@ test('ZAP：金額の欄は数字だけを受け、範囲の外では一文だ�
   await expect(sendButton(sheet)).toBeEnabled();
   await expect(sheet.getByText(OUT_OF_RANGE_TEXT)).toBeHidden();
 
-  // 受け取れる上限（100,000,000 sats）より大きいと、一文を出し、「送る」は押せない
+  // 受け取れる上限（₿100,000,000）より大きいと、一文を出し、「送る」は押せない
   await amountField(sheet).fill('999999999');
   await expect(sheet.getByText(OUT_OF_RANGE_TEXT)).toBeVisible();
   await expect(sendButton(sheet)).toBeDisabled();

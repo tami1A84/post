@@ -333,7 +333,7 @@ function zapBody(s, sheet) {
   const note = s.notes.get(sheet.id);
   const who = note ? nameOf(s, note.pubkey, { fallback: shortNpub(note.pubkey) }) : '';
 
-  const amount = el('input', { class: 'zap-amount', type: 'text', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '金額（sats）' });
+  const amount = el('input', { class: 'zap-amount', type: 'text', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': '金額（₿）' });
   amount.value = view.text;
   // 範囲の外のときだけ出す（説明文は置かない）。出したり隠したりするだけで、組み直さない
   const limit = el('p', { class: 'sheet__notice', 'aria-live': 'polite', text: OUT_OF_RANGE_TEXT });
@@ -359,7 +359,7 @@ function zapBody(s, sheet) {
     title: 'ZAP',
     nodes: [
       who ? text(`宛先：${who}`) : null,
-      text('金額（sats）', 'sheet__text sheet__text--strong'),
+      text('金額（₿）', 'sheet__text sheet__text--strong'),
       amount,
       limit,
       invoice,
