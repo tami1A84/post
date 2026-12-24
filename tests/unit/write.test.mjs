@@ -9,7 +9,8 @@ import {
   writeList,
   writeSigned,
 } from '../../app/write.js';
-import { npubFromHex } from '../../app/bech32.js';
+import { decodeEntity, neventFromHex, npubFromHex } from '../../app/bech32.js';
+import { noteIdsOf, previewOf } from '../../app/content.js';
 import { ALICE, BOB, CAROL, signed } from './helpers.mjs';
 
 const NOW = 1_700_000_100;
@@ -37,6 +38,22 @@ test('返信は NIP-10 のタグ（root と reply）、引用は q タグ', () =
   assert.deepEqual(template.tags.filter((tag) => tag[0] === 'e'), [['e', ID_A, '', 'root']]);
   assert.ok(template.tags.some((tag) => tag[0] === 'p' && tag[1] === BOB.pubkey));
   assert.ok(template.tags.some((tag) => tag[0] === 'q' && tag[1] === ID_C));
+});
+
+test('引用は、本文の末尾の nostr:nevent と q タグ（NIP-18）。本文が同じ投稿を指していれば足さない', () => {
+  const quote = { id: ID_C, pubkey: BOB.pubkey, kind: 1 };
+  const template = buildNoteTemplate({ text: 'これ、いいね\n', quote, now: NOW });
+  const [body, ref] = template.content.split('\n');
+  assert.equal(body, 'これ、いいね');
+  const entity = decodeEntity(ref.slice('nostr:'.length));
+  assert.deepEqual([entity.type, entity.hex, entity.author, entity.kind], ['nevent', ID_C, BOB.pubkey, 1]);
+  assert.deepEqual(noteIdsOf(template.content), [ID_C], '読む画面は、本文の参照から引用を出す');
+  assert.equal(previewOf(template.content), 'これ、いいね', '一覧や引用の頭には、参照の文字を出さない');
+  assert.deepEqual(template.tags, [['q', ID_C, '', BOB.pubkey]]);
+
+  const written = `見て nostr:${neventFromHex(ID_C)}`;
+  assert.equal(buildNoteTemplate({ text: written, quote, now: NOW }).content, written);
+  assert.equal(buildNoteTemplate({ text: '   ', quote, now: NOW }), null, '引用だけでは送らない');
 });
 
 test('リアクション：対象の投稿（e）、投稿者（p）、種類（k）。既定はハート（+）', () => {

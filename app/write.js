@@ -6,7 +6,8 @@
 // このファイルは、鍵にもネットワークにも直接は触れない（テストでは deps を差し替える）。
 import { SHORTCODE_NAME, isHex64, isValidEvent, newest, tagValues } from './events.js';
 import { httpsUrl } from './format.js';
-import { npubFromHex } from './bech32.js';
+import { neventFromHex, npubFromHex } from './bech32.js';
+import { noteIdsOf } from './content.js';
 import { replyTagsFor } from './nip10.js';
 
 export const KIND = Object.freeze({ note: 1, reaction: 7, deletion: 5, mutes: 10000, bookmarks: 10003 });
@@ -65,14 +66,24 @@ function emojiTagsOf(content, emojis) {
   return tags;
 }
 
-// 投稿（kind:1）の下書き。返信なら NIP-10 のタグ、引用なら q タグ。本文が空なら null
+// 引用（NIP-18）：本文の末尾に nostr:nevent を一行で付ける。引用は本文の参照から出すので、q タグだけでは、このアプリでもほかのアプリでも引用に見えない。
+// 同じ投稿を本文がもう指しているときは、足さない
+function withQuote(content, quote) {
+  if (noteIdsOf(content).includes(quote.id)) return content;
+  const author = isHex64(quote.pubkey) ? quote.pubkey : undefined;
+  return `${content.trimEnd()}\nnostr:${neventFromHex(quote.id, { author, kind: quote.kind ?? KIND.note })}`;
+}
+
+// 投稿（kind:1）の下書き。返信なら NIP-10 のタグ、引用なら本文の nostr:nevent と q タグ。本文が空なら null
 export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions = [], emojis = [], now }) {
   const raw = String(text ?? '');
   if (raw.trim() === '') return null;
-  const { content, pubkeys } = resolveMentions(raw, mentions);
+  const { content: body, pubkeys } = resolveMentions(raw, mentions);
+  const quoted = quote && isHex64(quote.id) ? quote : null;
+  const content = quoted ? withQuote(body, quoted) : body;
   const tags = [];
   if (replyTo) tags.push(...replyTagsFor(replyTo));
-  if (quote && isHex64(quote.id)) tags.push(['q', quote.id]);
+  if (quoted) tags.push(isHex64(quoted.pubkey) ? ['q', quoted.id, '', quoted.pubkey] : ['q', quoted.id]);
   for (const pubkey of pubkeys) tags.push(['p', pubkey]);
   tags.push(...emojiTagsOf(content, emojis));
   return { kind: KIND.note, created_at: now, tags: dedupe(tags), content };
