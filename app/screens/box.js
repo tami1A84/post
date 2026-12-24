@@ -1,10 +1,11 @@
 // 箱の一覧（pattern.inbox）と、人の投稿の一覧。受信は、フィルター・検索・「新しい投稿」の知らせを持つ。
 // 検索の入力では、画面全体を組み直さない（入力欄の文字と、キーボードの位置を保つため。行だけを組み直す）。
 import { el, icon } from '../dom.js';
+import { npubFromHex } from '../bech32.js';
 import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
-import { isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setMuted, toggleBookmark } from '../actions.js';
+import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setMuted, toggleBookmark } from '../actions.js';
 import { draftRow, muteRow, noteRow, reactionRow, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
@@ -180,7 +181,13 @@ export function boxView(state, box) {
 // 人の投稿の一覧（その人の名前とフォロー。VIP・ミュートは「…」から）。開いたら、その人の投稿をリレーから読む
 export function personView(state, pubkey) {
   const heading = el('h1', { class: 'large-title' });
-  const subline = el('p', { class: 'status', text: shortNpub(pubkey) });
+  // 省略した Nostr ID。押すと、全部（npub）をコピーする
+  const subline = el(
+    'button',
+    { class: 'person-id', type: 'button', 'aria-label': 'Nostr IDをコピー', onclick: () => void copyText(npubFromHex(pubkey)) },
+    el('span', { text: shortNpub(pubkey) }),
+    icon('copy'),
+  );
   const status = el('p', { class: 'status', role: 'status' });
   const empty = el('p', { class: 'empty', hidden: true });
   const list = el('div', { class: 'rows' });

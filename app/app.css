@@ -69,6 +69,20 @@ img {
   min-height: 1em;
 }
 
+.person-id {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  min-height: var(--hit-min);
+  padding: 0;
+  margin: 0 0 var(--gap-sm);
+  border: 0;
+  background: transparent;
+  font: var(--text-label);
+  color: var(--label-secondary);
+  cursor: pointer;
+}
+
 .person-follow {
   margin: 0 0 var(--gap-md);
 }
