@@ -7,6 +7,7 @@ import { getState, update } from '../store.js';
 import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, scheduledCount, symbolOf } from '../model.js';
 import { glyphNode, headOf } from './rows.js';
 import { scheduleLabel, shortNpub } from '../format.js';
+import { cardState, invitationLink } from '../article.js';
 import { KIND } from '../write.js';
 import { personHref } from './rows.js';
 import * as keys from '../keys.js';
@@ -404,6 +405,8 @@ function uiBody(s, sheet) {
       return zapBody(s, sheet);
     case 'wallet':
       return walletBody(s);
+    case 'event':
+      return eventBody(sheet.ref);
     case 'note-menu':
       return noteMenuBody(s, sheet.id);
     case 'react':
@@ -452,6 +455,26 @@ function uiBody(s, sheet) {
     default:
       return { title: '', nodes: [] };
   }
+}
+
+// 投稿の中の予定：題、日時、場所、説明（pattern.reader）
+function eventBody(ref) {
+  const { status, data } = cardState(ref);
+  if (!data) {
+    const message = status === 'loading' ? '予定を読んでいます…' : '予定を読めませんでした。';
+    return { title: '予定', nodes: [text(message), actionsOf(cancel('閉じる'))] };
+  }
+  // 開いたあとで招待状と分かったときは、招待状のアプリへ
+  const link = data.invitation ? el('a', { class: 'button button--primary', ...invitationLink(ref.naddr), text: '招待状を開く' }) : null;
+  return {
+    title: data.title || '予定',
+    nodes: [
+      data.when ? text(data.when) : null,
+      data.location ? text(data.location) : null,
+      data.description ? text(data.description, 'sheet__text sheet__text--lines') : null,
+      actionsOf(link, cancel('閉じる')),
+    ],
+  };
 }
 
 // ZAP（₿）：「…」のメニューの「リアクションを選ぶ」の下（オーナーの依頼、2026-12-24）。

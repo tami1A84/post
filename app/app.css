@@ -976,6 +976,16 @@ a.sheet__item {
   text-decoration: none;
 }
 
+/* 予定のカード（押すとシートを開くので、ボタン） */
+.article--button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .article__image {
   display: block;
   width: 100%;
@@ -1194,6 +1204,12 @@ dialog.sheet[open] {
 
 .sheet__text--strong {
   color: var(--label);
+}
+
+/* 予定の説明（改行を残す） */
+.sheet__text--lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .sheet__notice {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { articleLink, articleOf, articleUrls, eventLink, fetchCard } from '../../app/article.js';
+import { articleLink, articleOf, articleUrls, fetchCard, invitationLink } from '../../app/article.js';
 import { decodeEntity, npubFromHex } from '../../app/bech32.js';
 import { eventOf } from '../../app/calendar-event.js';
 import { cardsOf, previewOf, rowSummaryOf, segmentsOf } from '../../app/content.js';
@@ -46,12 +46,17 @@ test('予定のカードの中身：題、日時（この端末の時刻）、�
     title: '忘年会',
     when: '2026年12月24日(木) 18:00〜20:00',
     location: '渋谷',
+    description: '',
+    invitation: false,
   });
+  const invitation = eventOf({ kind: 31923, content: '一行目\r\n\n\n\n二行目\u202e', tags: [['summary', 'ひとこと'], ['L', 'xyz.atwig.invitation'], ['l', 'paper', 'xyz.atwig.invitation']] });
+  assert.equal(invitation.invitation, true);
+  assert.equal(invitation.description, 'ひとこと\n\n一行目\n\n二行目');
   assert.equal(eventOf(event(31923, [['start', unix(2026, 11, 31, 23, 0)], ['end', unix(2027, 0, 1, 1, 0)]])).when, '2026年12月31日(木) 23:00〜2027年1月1日(金) 1:00');
   assert.equal(eventOf(event(31923, [['start', unix(2026, 11, 24, 9, 5)]])).when, '2026年12月24日(木) 9:05');
   assert.equal(eventOf(event(31922, [['start', '2026-12-24'], ['end', '2026-12-25']])).when, '2026年12月24日(木) 終日');
   assert.equal(eventOf(event(31922, [['start', '2026-12-24'], ['end', '2026-12-27']])).when, '2026年12月24日(木)〜12月26日(土) 終日');
-  assert.deepEqual(eventOf(event(31922, [['name', '古い形'], ['start', '2026-02-30']])), { title: '古い形', when: '', location: '' });
+  assert.deepEqual(eventOf(event(31922, [['name', '古い形'], ['start', '2026-02-30']])), { title: '古い形', when: '', location: '', description: '', invitation: false });
 });
 
 test('予定は、種類と作者と d の合う版を読む。そのほかは題だけ', async () => {
@@ -95,7 +100,7 @@ test('読みに行くリレー：naddr の場所は wss を3つまで', () => {
 });
 
 test('カードのリンク：ホーム画面のアプリからは Safari に渡す', () => {
-  assert.deepEqual(eventLink('naddr1abc', true), { href: 'x-safari-https://calendar.atwig.xyz/#/e/naddr1abc', rel: 'noopener noreferrer' });
+  assert.deepEqual(invitationLink('naddr1abc', true), { href: 'x-safari-https://invitation.atwig.xyz/#/i/naddr1abc', rel: 'noopener noreferrer' });
   assert.deepEqual(articleLink('naddr1abc', false, 'https://post.example'), { href: 'https://post.example/a/naddr1abc', target: '_blank', rel: 'noopener noreferrer' });
   assert.deepEqual(articleLink('naddr1abc', true, 'https://post.example'), { href: 'x-safari-https://post.example/a/naddr1abc', rel: 'noopener noreferrer' });
 });

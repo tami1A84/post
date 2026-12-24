@@ -6,6 +6,21 @@ import { cleanLine } from './format.js';
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const pad = (n) => String(n).padStart(2, '0');
 
+// 招待状のアプリ（@twig）で作った予定の目印（NIP-32 のラベルの名前空間）
+const INVITATION_LABEL = 'xyz.atwig.invitation';
+const BODY_MAX = 2000;
+
+// 説明：改行は残し、行ごとに整える（制御文字と、表示をずらす文字を除く）
+const bodyText = (value) =>
+  String(value ?? '')
+    .slice(0, BODY_MAX * 2)
+    .split(/\r\n|\r|\n/)
+    .map((line) => cleanLine(line, BODY_MAX))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, BODY_MAX);
+
 // 'YYYY-MM-DD' を、この端末の日付にする。実在しない日は null
 function dayOf(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -47,5 +62,7 @@ export function eventOf(event) {
     title: cleanLine(tag('title'), 200) || cleanLine(tag('name'), 200),
     when: event.kind === 31922 ? allDayText(tag('start'), tag('end')) : timedText(tag('start'), tag('end')),
     location: cleanLine(tag('location'), 200),
+    description: bodyText([tag('summary'), event.content].filter(Boolean).join('\n\n')),
+    invitation: tagValues(event, 'L').includes(INVITATION_LABEL),
   };
 }

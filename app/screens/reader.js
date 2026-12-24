@@ -8,7 +8,7 @@ import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from 
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
 import { avatarTransitionName, cleanLine, fullTimeLabel, httpsUrl } from '../format.js';
 import { cardsOf, isCardSegment, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../content.js';
-import { articleLink, cardState, eventLink, forgetMissingCards } from '../article.js';
+import { articleLink, cardState, forgetMissingCards, invitationLink } from '../article.js';
 import { parentRefOf } from '../nip10.js';
 import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
@@ -117,20 +117,21 @@ function articleCard(ref, { status, data }) {
   );
 }
 
-// 予定のカード：題、日時、場所。押すとカレンダーでその予定を開く。読めていなくても押せる
+// 予定のカード：題、日時、場所。押すと、このアプリのシートで中身を見る。
+// 招待状（招待状のアプリで作った予定）は、招待状のアプリで開く。読めていないあいだは招待状か分からないので、シートを開く
 function eventCard(ref, { status, data }) {
-  return el(
-    'a',
-    { class: 'article', ...eventLink(ref.naddr) },
-    el(
-      'span',
-      { class: 'article__text' },
-      kindLine('calendar', '予定'),
-      cardTitle(status, data?.title, '予定を読んでいます…', '予定を読めませんでした', '（題のない予定）'),
-      cardLine(data?.when),
-      cardLine(data?.location),
-    ),
+  const invitation = data?.invitation === true;
+  const inside = el(
+    'span',
+    { class: 'article__text' },
+    kindLine('calendar', invitation ? '招待状' : '予定'),
+    cardTitle(status, data?.title, '予定を読んでいます…', '予定を読めませんでした', '（題のない予定）'),
+    cardLine(data?.when),
+    cardLine(data?.location),
   );
+  return invitation
+    ? el('a', { class: 'article', ...invitationLink(ref.naddr) }, inside)
+    : el('button', { class: 'article article--button', type: 'button', onclick: () => openSheet({ kind: 'event', ref }) }, inside);
 }
 
 // そのほかの naddr：種類と題だけ。このアプリから開く先はないので、押せない

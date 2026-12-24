@@ -10,8 +10,8 @@ import { threadUrls } from './sync.js';
 
 const HINTS = 3; // naddr に書かれたリレーは、この数まで読む
 
-// 予定を開く先（@twig のカレンダー。#/e/<naddr> で1件を開ける）
-const CALENDAR_ORIGIN = 'https://calendar.atwig.xyz';
+// 招待状を開く先（@twig の招待状。サインインの前でも中身が見られる）
+const INVITATION_ORIGIN = 'https://invitation.atwig.xyz';
 
 // ホーム画面のアプリで普通のリンクを押すと、アプリの中で開くので、x-safari-https: で Safari に渡す
 function safariLink(url, standalone) {
@@ -23,9 +23,9 @@ export function articleLink(naddr, standalone = globalThis.navigator?.standalone
   return safariLink(`${origin}/a/${naddr}`, standalone);
 }
 
-// 予定のカードのリンク
-export function eventLink(naddr, standalone = globalThis.navigator?.standalone === true) {
-  return safariLink(`${CALENDAR_ORIGIN}/#/e/${naddr}`, standalone);
+// 招待状のカードのリンク
+export function invitationLink(naddr, standalone = globalThis.navigator?.standalone === true) {
+  return safariLink(`${INVITATION_ORIGIN}/#/i/${naddr}`, standalone);
 }
 
 // 本文の Markdown の記号を、おおまかに落とす（要約がない記事の、頭の文）
