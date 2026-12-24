@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { articleLink, articleOf, articleUrls, fetchCard, icsLink, invitationLink } from '../../app/article.js';
+import { articleLink, articleOf, articleUrls, fetchCard, invitationLink } from '../../app/article.js';
 import { decodeEntity, npubFromHex } from '../../app/bech32.js';
 import { eventOf } from '../../app/calendar-event.js';
 import { cardsOf, previewOf, rowSummaryOf, segmentsOf } from '../../app/content.js';
@@ -101,7 +101,6 @@ test('読みに行くリレー：naddr の場所は wss を3つまで', () => {
 
 test('カードのリンク：ホーム画面のアプリからは Safari に渡す', () => {
   assert.deepEqual(invitationLink('naddr1abc', true), { href: 'x-safari-https://invitation.atwig.xyz/#/i/naddr1abc', rel: 'noopener noreferrer' });
-  assert.deepEqual(icsLink('naddr1abc', false), { href: 'https://calendar.atwig.xyz/ics/naddr1abc.ics', target: '_blank', rel: 'noopener noreferrer' });
   assert.deepEqual(articleLink('naddr1abc', false, 'https://post.example'), { href: 'https://post.example/a/naddr1abc', target: '_blank', rel: 'noopener noreferrer' });
   assert.deepEqual(articleLink('naddr1abc', true, 'https://post.example'), { href: 'x-safari-https://post.example/a/naddr1abc', rel: 'noopener noreferrer' });
 });

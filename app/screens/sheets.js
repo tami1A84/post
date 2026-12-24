@@ -7,7 +7,7 @@ import { getState, update } from '../store.js';
 import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, scheduledCount, symbolOf } from '../model.js';
 import { glyphNode, headOf } from './rows.js';
 import { scheduleLabel, shortNpub } from '../format.js';
-import { cardState, icsLink, invitationLink } from '../article.js';
+import { cardState, invitationLink } from '../article.js';
 import { KIND } from '../write.js';
 import { personHref } from './rows.js';
 import * as keys from '../keys.js';
@@ -457,7 +457,7 @@ function uiBody(s, sheet) {
   }
 }
 
-// 投稿の中の予定：題、日時、場所、説明と、iPhone のカレンダーへの追加（pattern.reader）
+// 投稿の中の予定：題、日時、場所、説明（pattern.reader）
 function eventBody(ref) {
   const { status, data } = cardState(ref);
   if (!data) {
@@ -465,9 +465,7 @@ function eventBody(ref) {
     return { title: '予定', nodes: [text(message), actionsOf(cancel('閉じる'))] };
   }
   // 開いたあとで招待状と分かったときは、招待状のアプリへ
-  const link = data.invitation
-    ? el('a', { class: 'button button--primary', ...invitationLink(ref.naddr), text: '招待状を開く' })
-    : el('a', { class: 'button button--primary', ...icsLink(ref.naddr), text: 'iPhoneのカレンダーに追加' });
+  const link = data.invitation ? el('a', { class: 'button button--primary', ...invitationLink(ref.naddr), text: '招待状を開く' }) : null;
   return {
     title: data.title || '予定',
     nodes: [
