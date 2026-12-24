@@ -12,7 +12,6 @@ import { articleLink, articleState, forgetMissingArticles } from '../article.js'
 import { parentRefOf } from '../nip10.js';
 import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
-import { prepareZap, zapTargetOf } from '../zap-flow.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
 
@@ -280,23 +279,7 @@ function build(state, id) {
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
     repliesNode(state, id),
   );
-  // ZAP（₿）：受け取る人がライトニングアドレスを設定しているときだけ押せる。ないときは薄く、押せない（flow.zap）
-  const zapTarget = zapTargetOf(state, id);
-  const zap = el(
-    'button',
-    {
-      class: 'toolbar__button',
-      type: 'button',
-      'aria-label': zapTarget ? 'ZAP' : 'ZAP（受け取れません）',
-      disabled: !zapTarget,
-      onclick: () => {
-        prepareZap(id);
-        openSheet({ kind: 'zap', id });
-      },
-    },
-    icon('bitcoin'),
-  );
-  const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), zap, reply), compose);
+  const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), reply), compose);
   return [head, main, dock];
 }
 

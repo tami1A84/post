@@ -12,7 +12,7 @@ import { personHref } from './rows.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
 import * as signin from '../signin.js';
-import { connectWallet, copyZapInvoice, disconnectWallet, sendZapNow, setZapAmount, setZapUri, walletViewOf, zapUriDraftText, zapViewOf } from '../zap-flow.js';
+import { connectWallet, copyZapInvoice, disconnectWallet, prepareZap, sendZapNow, setZapAmount, setZapUri, walletViewOf, zapTargetOf, zapUriDraftText, zapViewOf } from '../zap-flow.js';
 import { editScheduled, sendScheduledNow } from '../schedule-flow.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
 import {
@@ -454,12 +454,29 @@ function uiBody(s, sheet) {
   }
 }
 
+// ZAP（₿）：「…」のメニューの「リアクションを選ぶ」の下（オーナーの依頼、2026-12-24）。
+// 受け取る人がライトニングアドレスを設定しているときだけ押せる。ないときは薄く、押せない（flow.zap）
+function zapItem(s, id) {
+  const target = zapTargetOf(s, id);
+  const open = () => {
+    prepareZap(id);
+    openSheet({ kind: 'zap', id });
+  };
+  return el(
+    'button',
+    { class: 'sheet__item sheet__item--zap', type: 'button', 'aria-label': target ? 'ZAP' : 'ZAP（受け取れません）', disabled: !target, onclick: open },
+    'ZAP',
+    icon('bitcoin'),
+  );
+}
+
 function noteMenuBody(s, id) {
   const note = s.notes.get(id);
   if (!note) return { title: '投稿', nodes: [text('投稿を読めませんでした。'), actionsOf(cancel('閉じる'))] };
   const mine = note.pubkey === s.me?.pubkey;
   const items = [
     item('リアクションを選ぶ', () => openSheet({ kind: 'react', id })),
+    zapItem(s, id),
     item('引用して投稿', () => {
       dismissSheet();
       openCompose({ quote: note });

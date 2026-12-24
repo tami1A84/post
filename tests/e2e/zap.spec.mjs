@@ -1,4 +1,4 @@
-// ZAP（flow.zap、issue #23・#27）：投稿の ₿ から、金額を入れて送る。送るたびに Face ID で確かめる。
+// ZAP（flow.zap、issue #23・#27）：投稿の「…」のメニューの ₿ から、金額を入れて送る。送るたびに Face ID で確かめる。
 // 払い方は、ウォレット（NWC）がつながっていれば、アプリの中で払う。つながっていなければ、請求書をコピーして、ほかのウォレットで払う。
 // ウォレットの接続は、鍵とセキュリティの「ウォレット」で行う（ZAP のシートには出さない）。
 // 払いが済んだ ZAP は、読む画面のリアクションの行に「₿ 100」と出す（読み上げは「自分が送った ZAP 100 sats」。この端末の記録）。
@@ -93,7 +93,9 @@ async function enter(page, context, { wallet = null, cheered = true } = {}) {
 }
 
 const followsNote = (page) => page.getByRole('link', { name: /フォローの投稿です/ });
-const zapButton = (page) => page.getByRole('button', { name: 'ZAP', exact: true });
+const noteMenu = (page) => page.getByRole('dialog', { name: '投稿', exact: true });
+const openNoteMenu = (page) => page.getByRole('button', { name: 'その他の操作', exact: true }).click();
+const zapButton = (page) => noteMenu(page).getByRole('button', { name: 'ZAP', exact: true });
 const zapSheet = (page) => page.getByRole('dialog', { name: 'ZAP', exact: true });
 const amountField = (sheet) => sheet.getByLabel('金額（sats）', { exact: true });
 const sendButton = (sheet) => sheet.getByRole('button', { name: '送る', exact: true });
@@ -176,9 +178,14 @@ test('ZAP：ウォレットをつないで、アプリの中で払う。依頼�
 
   // ライトニングアドレスのある人の投稿では、₿ が押せる。もとからある 🎉 の隣に、送った分は出していない
   await openFollowsNote(page);
-  await expect(zapButton(page)).toBeEnabled();
   await expect(reactionLine(page)).toContainText('🎉 1');
   await expect(reactionLine(page)).not.toHaveAccessibleName(/自分が送った/);
+  // ZAP は下のツールバーにはなく、「…」のメニューの「リアクションを選ぶ」のすぐ下にある
+  await expect(page.locator('.toolbar').getByRole('button', { name: /^ZAP/ })).toHaveCount(0);
+  await openNoteMenu(page);
+  await expect(noteMenu(page).locator('.sheet__item').nth(0)).toHaveText('リアクションを選ぶ');
+  await expect(noteMenu(page).locator('.sheet__item').nth(1)).toHaveText('ZAP');
+  await expect(zapButton(page)).toBeEnabled();
   await settleScreen(page);
   await page.screenshot({ path: testInfo.outputPath('04-reader-zap-enabled.png') });
 
@@ -257,6 +264,7 @@ test('ZAP：リアクションがなくても、払い終えた分は ₿ の数
   const { errors } = await enter(page, context, { wallet, cheered: false });
   await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`post.nwc.${ME.pubkey}`, NWC_URI]);
   await openFollowsNote(page);
+  await openNoteMenu(page);
   await expect(zapButton(page)).toBeEnabled();
   await expect(reactionLine(page)).toHaveCount(0);
   await zapButton(page).click();
@@ -281,6 +289,7 @@ test('ZAP：ウォレットがないときは、請求書を見せてコピー�
   await routeLightning(page, requests);
   const { errors, faceIds } = await enter(page, context);
   await followsNote(page).click();
+  await openNoteMenu(page);
   await zapButton(page).click();
   const sheet = zapSheet(page);
   // つながっているウォレットはないので、ZAP のシートにはウォレットの欄を出さない（接続は鍵とセキュリティで行う）
@@ -304,6 +313,7 @@ test('ZAP：ウォレットがないときは、請求書を見せてコピー�
   // 請求書を出したあとは「送る」が押せない（二重に請求しないため）。閉じて開き直すと、金額は空に戻り、もう一度 Face ID を求める
   await expect(sendButton(sheet)).toBeDisabled();
   await sheet.getByRole('button', { name: 'やめる', exact: true }).click();
+  await openNoteMenu(page);
   await zapButton(page).click();
   await expect(amountField(sheet)).toHaveValue('');
   await amountField(sheet).fill('21');
@@ -325,10 +335,11 @@ test('ZAP：ウォレットがないときは、請求書を見せてコピー�
 test('ZAP：ライトニングアドレスのない人の投稿では、₿ は押せず、送る画面も開かない', async ({ page, context }, testInfo) => {
   const { errors } = await enter(page, context);
   await page.getByRole('link', { name: /あなたへのメンションです/ }).click();
-  await expect(page.getByRole('button', { name: 'ZAP（受け取れません）', exact: true })).toBeDisabled();
+  await openNoteMenu(page);
+  await expect(noteMenu(page).getByRole('button', { name: 'ZAP（受け取れません）', exact: true })).toBeDisabled();
   await settleScreen(page);
   await page.screenshot({ path: testInfo.outputPath('10-reader-zap-disabled.png') });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(zapSheet(page)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -339,6 +350,7 @@ test('ZAP：ウォレットが断ったときは、理由を伝え、同じ金�
   const { errors, faceIds } = await enter(page, context, { wallet });
   await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`post.nwc.${ME.pubkey}`, NWC_URI]);
   await followsNote(page).click();
+  await openNoteMenu(page);
   await zapButton(page).click();
   const sheet = zapSheet(page);
   await amountField(sheet).fill('100');
@@ -363,6 +375,7 @@ test('ZAP：送っている間は、閉じられない。払いの結果は、�
   const { errors } = await enter(page, context, { wallet });
   await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`post.nwc.${ME.pubkey}`, NWC_URI]);
   await followsNote(page).click();
+  await openNoteMenu(page);
   await zapButton(page).click();
   const sheet = zapSheet(page);
   await amountField(sheet).fill('100');
@@ -382,6 +395,7 @@ test('ZAP：NIP-44 だけのウォレットでも払える。依頼は NIP-44 �
   const { errors } = await enter(page, context, { wallet });
   await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`post.nwc.${ME.pubkey}`, NWC_URI]);
   await followsNote(page).click();
+  await openNoteMenu(page);
   await zapButton(page).click();
   const sheet = zapSheet(page);
   await amountField(sheet).fill('100');
@@ -399,6 +413,7 @@ test('ZAP：金額の欄は数字だけを受け、範囲の外では一文だ�
   await routeLightning(page, []);
   const { errors } = await enter(page, context);
   await followsNote(page).click();
+  await openNoteMenu(page);
   await zapButton(page).click();
   const sheet = zapSheet(page);
   await expect(sheet.getByText('受け取れるのは')).toHaveCount(0);
