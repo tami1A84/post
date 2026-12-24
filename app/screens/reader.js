@@ -12,7 +12,6 @@ import { articleLink, articleState, forgetMissingArticles } from '../article.js'
 import { parentRefOf } from '../nip10.js';
 import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
 import { openSheet } from './sheets.js';
-import { prepareZap, zapTargetOf } from '../zap-flow.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
 
@@ -162,7 +161,7 @@ function quotedNodes(state, note) {
 const satsText = (value) => value.toLocaleString('ja-JP');
 
 // リアクションの一行（「♡ 12　🎉 3」）。押すと、誰がしたかのシート。
-// 自分が送った ZAP（払いが済んだ分の合計。この端末の記録）は、行の終わりに「₿ 100」と出す。読み上げは「自分が送った ZAP 100 sats」（見えている数字だけでは、何の数か分からないため）。
+// 自分が送った ZAP（払いが済んだ分の合計。この端末の記録）は、行の終わりに「₿100」と出す（金額の書き方は BIP 177：sats とは書かず、整数の前に ₿）。読み上げは「自分が送った ZAP ₿100」（見えている数字だけでは、何の数か分からないため）。
 // 橙にはしない（1行に橙は1か所。自分のハートが橙になるため）。リアクションがなくても、送っていれば行は出す（押しても、リアクションのシートは開かない）
 function reactionsNode(state, id) {
   const summary = reactionSummary(state, id);
@@ -176,10 +175,10 @@ function reactionsNode(state, id) {
   if (sats > 0) {
     if (items.length) items.push('　');
     // 見えるのは ₿ と数字だけ。読み上げの名前は、この枠に付ける（アイコンは読み上げから外れるため）
-    items.push(el('span', { role: 'img', 'aria-label': `自分が送った ZAP ${satsText(sats)} sats` }, icon('bitcoin', 'reactions__zap'), ` ${satsText(sats)}`));
+    items.push(el('span', { role: 'img', 'aria-label': `自分が送った ZAP ₿${satsText(sats)}` }, icon('bitcoin', 'reactions__zap'), satsText(sats)));
   }
   if (summary.total === 0) return el('div', { class: 'reactions' }, ...items);
-  const label = sats > 0 ? `リアクション ${summary.total}件を見る。自分が送った ZAP ${satsText(sats)} sats` : `リアクション ${summary.total}件を見る`;
+  const label = sats > 0 ? `リアクション ${summary.total}件を見る。自分が送った ZAP ₿${satsText(sats)}` : `リアクション ${summary.total}件を見る`;
   return el('button', { class: 'reactions', type: 'button', 'aria-label': label, onclick: () => openSheet({ kind: 'reactors', id }) }, ...items);
 }
 
@@ -280,23 +279,7 @@ function build(state, id) {
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
     repliesNode(state, id),
   );
-  // ZAP（₿）：受け取る人がライトニングアドレスを設定しているときだけ押せる。ないときは薄く、押せない（flow.zap）
-  const zapTarget = zapTargetOf(state, id);
-  const zap = el(
-    'button',
-    {
-      class: 'toolbar__button',
-      type: 'button',
-      'aria-label': zapTarget ? 'ZAP' : 'ZAP（受け取れません）',
-      disabled: !zapTarget,
-      onclick: () => {
-        prepareZap(id);
-        openSheet({ kind: 'zap', id });
-      },
-    },
-    icon('bitcoin'),
-  );
-  const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), zap, reply), compose);
+  const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), reply), compose);
   return [head, main, dock];
 }
 

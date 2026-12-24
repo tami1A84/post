@@ -1061,8 +1061,12 @@ a.sheet__item {
   user-select: none;
 }
 
-/* ── ZAP（flow.zap）。受け取れない人の ₿ は薄く、押せない ── */
-.toolbar__button:disabled {
+/* ── ZAP（flow.zap）。「…」のメニューの行：右に ₿。受け取れない人の行は薄く、押せない ── */
+.sheet__item--zap {
+  justify-content: space-between;
+}
+
+.sheet__item--zap:disabled {
   opacity: 0.35;
 }
 
