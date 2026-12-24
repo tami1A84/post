@@ -1,11 +1,11 @@
 // 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ミュート）、
 // 端末だけの記録（既読・下書き・VIP・箱の並び・フィルター）。
 // 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
-import { absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
+import { absorb, followsOf, fromRecord, getState, keepAuthor, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
 import * as passkey from './passkey.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
 import { forgetNwcUri } from './nwc-store.js';
-import { fetchNotesByIds, fetchThread, syncAccount, threadUrls } from './sync.js';
+import { fetchNotesByIds, fetchPerson, fetchThread, syncAccount, threadUrls } from './sync.js';
 import {
   HEART,
   KIND,
@@ -19,7 +19,7 @@ import {
 } from './write.js';
 import { publishEvent } from './publish.js';
 import { queryRelays } from './relay.js';
-import { parseRelayTags, readUrlsOf, writeUrlsOf } from './relay-list.js';
+import { parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
 import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
@@ -191,6 +191,23 @@ export async function loadThread(id) {
   });
   saveSoon();
   return { found: Boolean(found || note) };
+}
+
+// 人の投稿の一覧を開いたとき：その人の投稿と名前を読む（端末に入れる）。どのリレーからも読めなければ false
+export async function loadPerson(pubkey) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  keepAuthor(pubkey);
+  try {
+    const person = await fetchPerson(pubkey, { route: s.relays });
+    if (getState().me?.pubkey !== me) return true;
+    if (person.reached === 0) return false;
+    absorb({ own: {}, notes: person.notes, reactions: [], profiles: person.profiles, relayLists: person.relayLists });
+    saveSoon();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- 既読・箱・絞り込み（端末だけ）-------------------------------------------------
@@ -457,11 +474,27 @@ export function deleteNote(id) {
   );
 }
 
-// ---- 書き込み：ブックマーク・ミュート（一覧の差分）------------------------------------
+// ---- 書き込み：ブックマーク・ミュート・フォロー（一覧の差分）--------------------------
 
 function setListEvent(kind, event) {
-  if (kind === KIND.bookmarks) update({ bookmarksEvent: event });
+  if (kind === KIND.follows) update({ followEvent: event, follows: followsOf(event) });
+  else if (kind === KIND.bookmarks) update({ bookmarksEvent: event });
   else update({ mutesEvent: event });
+}
+
+// 一覧の読み先と送り先。フォローは、消すと取り返せないので、書くたびにご自身のリレーの一覧を取り直す
+async function listTargets(kind, s) {
+  if (kind !== KIND.follows) return { urls: writeUrlsOf(s.relays) };
+  const fresh = await relaysFor(s.me.pubkey);
+  const route = fresh.source === 'fallback' && s.relays.write.length ? s.relays : fresh;
+  const urls = writeUrlsOf(route);
+  return {
+    urls,
+    readUrls: [...new Set([...urls, ...readUrlsOf(route)])],
+    known: s.followEvent,
+    // 読み終わって0人のときだけ、最初の一覧を作れる。それ以外は、読み直して見つからなければ書かない（連絡先アプリと同じ）
+    expectExisting: !(s.sync.status === 'done' && s.follows.size === 0),
+  };
 }
 
 // 一覧を変える。2人以上減る・0になるときは、確認のシートを出す（write.js の planListChange）
@@ -470,7 +503,8 @@ export function changeList({ kind, add = [], remove = [], confirmed = false }) {
   const me = s.me?.pubkey;
   if (!me) return undefined;
   unlockNow();
-  return writeList({ kind, author: me, urls: writeUrlsOf(s.relays), add, remove, confirmed }, deps()).then((result) => {
+  return listTargets(kind, s).then((targets) => writeList({ kind, author: me, ...targets, add, remove, confirmed }, deps())).then((result) => {
+    if (getState().me?.pubkey !== me) return;
     if (result.reason === 'confirm') {
       update({ ui: { ...getState().ui, sheet: { kind: 'confirm-list', listKind: kind, add, remove, before: result.before, after: result.after } } });
       return;
@@ -479,10 +513,13 @@ export function changeList({ kind, add = [], remove = [], confirmed = false }) {
       notice(reasonText(result));
       return;
     }
-    if (result.changed) {
-      setListEvent(kind, result.event);
+    // 変えるところがなかったときも、読み直した一覧を画面に入れる（ほかの端末でフォローしていたときなど）
+    const event = result.changed ? result.event : result.latest;
+    if (event) {
+      setListEvent(kind, event);
       saveSoon();
     }
+    if (result.created && kind === KIND.follows) notice('フォローしている人の一覧は公開されます');
     touch();
   });
 }
@@ -504,6 +541,11 @@ export function isMuted(pubkey) {
 
 export function setMuted(pubkey, muted, { confirmed = false } = {}) {
   return changeList({ kind: KIND.mutes, add: muted ? [pubkey] : [], remove: muted ? [] : [pubkey], confirmed });
+}
+
+export function setFollowing(pubkey, follow) {
+  if (!isHex64(pubkey) || pubkey === getState().me?.pubkey) return Promise.resolve();
+  return changeList({ kind: KIND.follows, add: follow ? [pubkey] : [], remove: follow ? [] : [pubkey] });
 }
 
 // ---- 共有とコピー（ボタンを押したときだけ）-----------------------------------------

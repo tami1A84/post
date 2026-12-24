@@ -204,3 +204,61 @@ test('最新の一覧が読めなければ、書き込まない', async () => {
   );
   assert.equal(result.reason, 'no-read');
 });
+
+// フォロー（kind:3）の書き込み。送ったものを sent に残す
+function followDeps({ events = [], reached = 1 }, sent = []) {
+  return {
+    query: async () => ({ events, reached }),
+    sign: async (template) => signed(ALICE, template),
+    publish: async (event) => {
+      sent.push(event);
+      return { accepted: ['wss://r.example'], rejected: [] };
+    },
+    now: () => NOW,
+  };
+}
+const follow = (extra, deps) => writeList({ kind: KIND.follows, author: ALICE.pubkey, urls: ['wss://r.example'], ...extra }, deps);
+
+test('フォロー：最新の一覧に足し、content と、p タグの余分な項目と、ほかのタグは残す', async () => {
+  const tags = [['p', CAROL.pubkey, 'wss://c.example', 'きゃろる'], ['t', 'x']];
+  const latest = signed(ALICE, { kind: 3, tags, content: '{"wss://r.example":{}}', created_at: NOW + 50 });
+  const sent = [];
+  const result = await follow({ add: [BOB.pubkey] }, followDeps({ events: [latest] }, sent));
+  assert.equal(result.ok, true);
+  assert.deepEqual(sent[0].tags, [...tags, ['p', BOB.pubkey]]);
+  assert.equal(sent[0].content, latest.content);
+  assert.equal(sent[0].created_at, latest.created_at + 1, '端末の時計が遅れていても、元より新しくする');
+});
+
+test('フォローを外す：その人の p タグだけを消す。0人になるときは確認する', async () => {
+  const two = signed(ALICE, { kind: 3, tags: [['p', BOB.pubkey], ['p', CAROL.pubkey]], created_at: NOW - 5 });
+  const sent = [];
+  await follow({ remove: [BOB.pubkey] }, followDeps({ events: [two] }, sent));
+  assert.deepEqual(sent[0].tags, [['p', CAROL.pubkey]]);
+  const one = signed(ALICE, { kind: 3, tags: [['p', BOB.pubkey]], created_at: NOW - 5 });
+  const result = await follow({ remove: [BOB.pubkey] }, followDeps({ events: [one] }, sent));
+  assert.equal(result.reason, 'confirm');
+  assert.equal(sent.length, 1);
+});
+
+test('フォロー：あるはずの一覧が見つからない・読んだ一覧が古いときは、送らない', async () => {
+  const sent = [];
+  const missing = await follow({ add: [BOB.pubkey], expectExisting: true }, followDeps({}, sent));
+  assert.equal(missing.reason, 'no-latest');
+  const old = signed(ALICE, { kind: 3, tags: [['p', CAROL.pubkey]], created_at: NOW - 100 });
+  const known = signed(ALICE, { kind: 3, tags: [['p', CAROL.pubkey], ['p', ALICE.pubkey]], created_at: NOW - 5 });
+  const stale = await follow({ add: [BOB.pubkey], known }, followDeps({ events: [old] }, sent));
+  assert.equal(stale.reason, 'no-read');
+  assert.equal(sent.length, 0);
+});
+
+test('フォロー：読み終わって0人のときは最初の一覧を作り、もうフォローしていれば送らず一覧を返す', async () => {
+  const sent = [];
+  const first = await follow({ add: [BOB.pubkey] }, followDeps({}, sent));
+  assert.equal(first.created, true);
+  assert.deepEqual(sent[0].tags, [['p', BOB.pubkey]]);
+  const same = await follow({ add: [BOB.pubkey] }, followDeps({ events: [sent[0]] }, sent));
+  assert.equal(same.changed, false);
+  assert.equal(same.latest.id, sent[0].id);
+  assert.equal(sent.length, 1);
+});
