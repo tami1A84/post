@@ -1,7 +1,8 @@
 // 画面の骨組み（HTML、CSS、JS、アイコン）だけをキャッシュする。オフラインでも起動できるように（platform.safari）。
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
+// 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v17';
+const VERSION = 'post-shell-v18';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -38,6 +39,7 @@ const SHELL = [
   'app/nwc-store.js',
   'app/origin.js',
   'app/passkey.js',
+  'app/pictures.js',
   'app/publish.js',
   'app/relay.js',
   'app/relay-list.js',
@@ -70,6 +72,23 @@ const SHELL = [
   'icons/icon-maskable-512.png',
 ];
 
+// ── 人の写真（共通部品 pictures） ──
+// ページが PICTURES に入れた写真は、ネットワークより先に出す。入っていなければ普通に取りに行く。
+// activate で古いキャッシュを消すときは、PICTURES を残す。
+const PICTURES = 'twig-pictures-v1';
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || request.destination !== 'image') return;
+  if (new URL(request.url).origin === self.location.origin) return;
+  event.respondWith(
+    caches
+      .open(PICTURES)
+      .then((cache) => cache.match(request.url, { ignoreVary: true }))
+      .catch(() => undefined)
+      .then((hit) => hit || fetch(request)),
+  );
+});
+
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL)));
   self.skipWaiting();
@@ -79,7 +98,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION && key !== PICTURES).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

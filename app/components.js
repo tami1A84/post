@@ -2,6 +2,7 @@
 import { el, icon } from './dom.js';
 import { avatarTransitionName, httpsUrl, initialOf, timeLabel } from './format.js';
 import { goBack } from './history.js';
+import { dropPicture, keepPicture } from './pictures.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -17,9 +18,12 @@ export function avatar({ picture, name, size = 'row', transition = '' }, attempt
   if (!src) return fallback;
   const img = el('img', { class: `avatar avatar--${size}`, src, alt: '', loading: 'lazy', decoding: 'async' });
   img.referrerPolicy = 'no-referrer';
+  // 表示できた写真（自分とフォローしている人だけが来る。model.js の pictureOf）は端末に残し、次はすぐ出す
+  img.addEventListener('load', () => void keepPicture(src), { once: true });
   img.addEventListener(
     'error',
     () => {
+      void dropPicture(src);
       img.replaceWith(fallback);
       const delay = RETRY_DELAYS_MS[attempt];
       if (delay === undefined) return;
