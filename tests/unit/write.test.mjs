@@ -115,16 +115,16 @@ test('リストの変更：差分だけを当て、知らないタグと内容�
 
 test('リストが変わらないなら、送らない', () => {
   const latest = { content: '', tags: [['p', BOB.pubkey]] };
-  const plan = planListChange({ kind: KIND.mutes, latest, add: [BOB.pubkey], now: NOW });
+  const plan = planListChange({ kind: KIND.follows, latest, add: [BOB.pubkey], now: NOW });
   assert.equal(plan.changed, false);
   assert.equal(plan.template, undefined);
 });
 
 test('2人以上減るとき、または1人以上が0になるときは、確認を求める', () => {
   const latest = { content: '', tags: [['p', ALICE.pubkey], ['p', BOB.pubkey], ['p', CAROL.pubkey]] };
-  assert.equal(planListChange({ kind: KIND.mutes, latest, remove: [ALICE.pubkey, BOB.pubkey], now: NOW }).reason, 'confirm');
-  assert.equal(planListChange({ kind: KIND.mutes, latest: { content: '', tags: [['p', ALICE.pubkey]] }, remove: [ALICE.pubkey], now: NOW }).reason, 'confirm');
-  const confirmed = planListChange({ kind: KIND.mutes, latest, remove: [ALICE.pubkey, BOB.pubkey], now: NOW, confirmed: true });
+  assert.equal(planListChange({ kind: KIND.follows, latest, remove: [ALICE.pubkey, BOB.pubkey], now: NOW }).reason, 'confirm');
+  assert.equal(planListChange({ kind: KIND.follows, latest: { content: '', tags: [['p', ALICE.pubkey]] }, remove: [ALICE.pubkey], now: NOW }).reason, 'confirm');
+  const confirmed = planListChange({ kind: KIND.follows, latest, remove: [ALICE.pubkey, BOB.pubkey], now: NOW, confirmed: true });
   assert.equal(confirmed.ok, true);
   assert.equal(confirmed.after, 1);
 });
@@ -199,7 +199,7 @@ test('リストの書き込み：送る直前に最新を読み、差分を当�
 
 test('最新の一覧が読めなければ、書き込まない', async () => {
   const result = await writeList(
-    { kind: KIND.mutes, author: ALICE.pubkey, urls: ['wss://r.example'], add: [BOB.pubkey] },
+    { kind: KIND.follows, author: ALICE.pubkey, urls: ['wss://r.example'], add: [BOB.pubkey] },
     { query: async () => ({ events: [], reached: 0 }), sign: async () => null, publish: async () => ({ accepted: [], rejected: [] }), now: () => NOW },
   );
   assert.equal(result.reason, 'no-read');

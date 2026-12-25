@@ -13,7 +13,7 @@ export const BOXES = Object.freeze({
   drafts: Object.freeze({ title: '下書き', group: 'b', icon: 'file' }),
   scheduled: Object.freeze({ title: '予約', group: 'b', icon: 'clock' }),
   bookmarks: Object.freeze({ title: 'ブックマーク', group: 'b', icon: 'bookmark' }),
-  mutes: Object.freeze({ title: 'ミュート', group: 'b', icon: 'mute' }),
+  mutes: Object.freeze({ title: 'ブロック', group: 'b', icon: 'mute' }),
 });
 export const BOX_IDS = Object.freeze(Object.keys(BOXES));
 
@@ -152,12 +152,12 @@ export function nameOf(state, pubkey, { verified = false, fallback } = {}) {
 const hexTags = (event, name) => (event ? tagValues(event, name).filter(isHex64) : []);
 const addressedTo = (event, me) => event.tags.some((tag) => tag[0] === 'p' && tag[1] === me);
 
-// 画面が使う集合（自分、フォロー、ミュート、VIP、ブックマーク）と、既読の記録
+// 画面が使う集合（自分、フォロー、ブロック、VIP、ブックマーク）と、既読の記録
 export function context(state) {
   return {
     me: state.me?.pubkey ?? '',
     follows: state.follows,
-    mutes: new Set(hexTags(state.mutesEvent, 'p')),
+    blocks: new Set([...hexTags(state.mutesEvent, 'p'), ...(state.hiddenBlocks ?? [])]),
     vip: new Set(state.local.vip),
     bookmarks: new Set(hexTags(state.bookmarksEvent, 'e')),
     read: state.local.read,
@@ -207,10 +207,10 @@ export function reactionsTo(state, targetId) {
 }
 
 // 受信のリアクションの行：自分の投稿への、他の人のリアクションを、投稿ごとに1行にまとめる
-function reactionRows(state, { me, mutes }) {
+function reactionRows(state, { me, blocks }) {
   const groups = new Map();
   for (const event of state.reactions.values()) {
-    if (event.pubkey === me || mutes.has(event.pubkey) || !addressedTo(event, me)) continue;
+    if (event.pubkey === me || blocks.has(event.pubkey) || !addressedTo(event, me)) continue;
     const targetId = lastTagValue(event, 'e');
     if (!isHex64(targetId)) continue;
     if (!groups.has(targetId)) groups.set(targetId, []);
@@ -237,12 +237,12 @@ function reactionRows(state, { me, mutes }) {
 
 const byNewest = (a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
-// 受信の行（すべて）：フォローしている人の投稿、あなた宛ての投稿、リアクション、ご自身の投稿（「すべてのイベント」に出す。オーナーの指示、2026-12-20）。ミュートは出さない
+// 受信の行（すべて）：フォローしている人の投稿、あなた宛ての投稿、リアクション、ご自身の投稿（「すべてのイベント」に出す。オーナーの指示、2026-12-20）。ブロックした人は出さない
 export function inboxRows(state) {
   const v = context(state);
   const rows = [];
   for (const event of state.notes.values()) {
-    if (v.mutes.has(event.pubkey)) continue;
+    if (v.blocks.has(event.pubkey)) continue;
     const mine = event.pubkey === v.me;
     const addressed = addressedTo(event, v.me);
     if (!mine && !addressed && !v.follows.has(event.pubkey)) continue;
@@ -320,7 +320,7 @@ export function boxRows(state, box) {
       .map((item) => ({ type: 'scheduled', key: `s:${item.ticket}`, item, at: item.event.created_at }));
   }
   if (box === 'mutes') {
-    return [...v.mutes].map((pubkey) => ({ type: 'mute', key: `m:${pubkey}`, pubkey, at: 0 })).sort((a, b) => {
+    return [...v.blocks].map((pubkey) => ({ type: 'mute', key: `m:${pubkey}`, pubkey, at: 0 })).sort((a, b) => {
       const x = nameOf(state, a.pubkey);
       const y = nameOf(state, b.pubkey);
       return x < y ? -1 : x > y ? 1 : 0;
@@ -328,7 +328,7 @@ export function boxRows(state, box) {
   }
   const notes = [...state.notes.values()];
   let picked;
-  if (box === 'vip') picked = notes.filter((e) => v.vip.has(e.pubkey) && !v.mutes.has(e.pubkey) && e.pubkey !== v.me);
+  if (box === 'vip') picked = notes.filter((e) => v.vip.has(e.pubkey) && !v.blocks.has(e.pubkey) && e.pubkey !== v.me);
   else if (box === 'sent') picked = notes.filter((e) => e.pubkey === v.me);
   else if (box === 'bookmarks') picked = notes.filter((e) => v.bookmarks.has(e.id));
   else if (box.startsWith('person:')) {
@@ -351,12 +351,12 @@ export function scheduledCount(state) {
   return state.local.scheduled.length;
 }
 
-// この投稿への返信（会話の順：古い順）。ミュートした人の返信は出さない
+// この投稿への返信（会話の順：古い順）。ブロックした人の返信は出さない
 export function repliesOf(state, id) {
   const v = context(state);
   const replies = [];
   for (const event of state.notes.values()) {
-    if (v.mutes.has(event.pubkey)) continue;
+    if (v.blocks.has(event.pubkey)) continue;
     if (parentRefOf(event).replyId === id) replies.push(noteRow(state, event, v.me));
   }
   return replies.sort((a, b) => a.at - b.at);
@@ -370,7 +370,7 @@ export function reactionSummary(state, id) {
   const people = [];
   let mine = null;
   for (const event of reactionsTo(state, id)) {
-    if (v.mutes.has(event.pubkey)) continue;
+    if (v.blocks.has(event.pubkey)) continue;
     if (event.pubkey === v.me) mine = event;
     const key = reactionKeyOf(event);
     if (!glyphs.has(key)) glyphs.set(key, customEmojiOf(event));

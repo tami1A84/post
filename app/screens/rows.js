@@ -285,14 +285,14 @@ export function scheduledRow(state, row, onOpen) {
   );
 }
 
-// ミュートの行：名前と「ミュート中」。押すと、解除の確認を出す
-export function muteRow(state, row, onUnmute) {
+// ブロックの行：名前と「ブロック中」。押すと、解除の確認を出す
+export function blockRow(state, row, onUnblock) {
   const name = nameOf(state, row.pubkey);
   return el(
     'div',
     { class: 'row row--mute' },
     ...photoSlot(state, { picture: pictureOf(state, row.pubkey), name }),
-    el('span', { class: 'row__text' }, el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: name })), el('span', { class: 'row__body', text: 'ミュート中' })),
-    el('button', { class: 'button button--text', type: 'button', onclick: () => onUnmute(row.pubkey), text: '解除' }),
+    el('span', { class: 'row__text' }, el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: name })), el('span', { class: 'row__body', text: 'ブロック中' })),
+    el('button', { class: 'button button--text', type: 'button', onclick: () => onUnblock(row.pubkey), text: '解除' }),
   );
 }

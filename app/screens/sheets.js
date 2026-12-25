@@ -30,13 +30,13 @@ import {
   react,
   refresh,
   setBoxVisible,
-  setMuted,
+  setBlocked,
   setNarrow,
   setUnreadOnly,
   setView,
   shareNote,
   toggleVip,
-  isMuted,
+  isBlocked,
 } from '../actions.js';
 
 const EMOJI = Object.freeze([HEART, '👍', '😂', '🎉', '🙏', '😮', '😢', '👀']);
@@ -515,9 +515,9 @@ function noteMenuBody(s, id) {
   ];
   if (!mine) {
     items.push(
-      item(`${nameOf(s, note.pubkey)}さんをミュート`, () => {
+      item(`${nameOf(s, note.pubkey)}さんをブロック`, () => {
         dismissSheet();
-        void setMuted(note.pubkey, true);
+        void setBlocked(note.pubkey, true);
       }),
     );
   } else {
@@ -577,7 +577,7 @@ function reactButton(id, { content, emoji }) {
 
 function reactorsBody(s, id) {
   const v = context(s);
-  const people = reactionsTo(s, id).filter((event) => !v.mutes.has(event.pubkey));
+  const people = reactionsTo(s, id).filter((event) => !v.blocks.has(event.pubkey));
   const rows = people.map((event) => {
     const name = nameOf(s, event.pubkey);
     return el(
@@ -595,7 +595,7 @@ function reactorsBody(s, id) {
 }
 
 function confirmListBody(sheet) {
-  const kindLabel = { [KIND.mutes]: 'ミュート', [KIND.follows]: 'フォロー' }[sheet.listKind] ?? 'ブックマーク';
+  const kindLabel = sheet.listKind === KIND.follows ? 'フォロー' : 'ブックマーク';
   return {
     title: `${kindLabel}を変える`,
     nodes: [
@@ -871,7 +871,7 @@ function boxGripKey(event, id) {
 function personMenuBody(s, pubkey) {
   const v = context(s);
   const vip = v.vip.has(pubkey);
-  const muted = isMuted(pubkey);
+  const blocked = isBlocked(pubkey);
   return {
     title: nameOf(s, pubkey),
     nodes: [
@@ -879,9 +879,9 @@ function personMenuBody(s, pubkey) {
         dismissSheet();
         toggleVip(pubkey);
       }),
-      item(muted ? 'ミュートを解除' : 'ミュートする', () => {
+      item(blocked ? 'ブロックを解除' : 'ブロックする', () => {
         dismissSheet();
-        void setMuted(pubkey, !muted);
+        void setBlocked(pubkey, !blocked);
       }),
       actionsOf(cancel('閉じる')),
     ],
