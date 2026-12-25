@@ -176,6 +176,26 @@ test.describe('受信', () => {
     await expect(page.locator('a.quote')).toContainText('引用される投稿です');
   });
 
+  test('読む画面：写真が3枚の投稿は、ひとつの面に並び、大きい1枚の横に小さい2枚が収まる。どれも押せる', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const urls = ['a', 'b', 'c'].map((name) => `https://img.example/${name}.png`);
+    const note = signed(BOB.sk, { content: `三枚の写真 ${urls.join(' ')}`, created_at: Math.floor(Date.now() / 1000) - 200 });
+    await connectRelay(page, [...events, note]);
+    await page.route('https://img.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await page.getByRole('link', { name: /三枚の写真/ }).click();
+    const items = page.locator('.photos a');
+    await expect(items).toHaveCount(3);
+    await expect(page.locator('.reader__photo')).toHaveCount(0);
+    for (const [index, url] of urls.entries()) await expect(items.nth(index)).toHaveAttribute('href', url);
+    const [large, top, bottom] = await items.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    expect(large.width).toBeGreaterThan(top.width * 1.9);
+    expect(top.left).toBeGreaterThan(large.right);
+    expect(bottom.top).toBeGreaterThan(top.bottom);
+    expect(Math.abs(bottom.bottom - large.bottom)).toBeLessThan(1);
+  });
+
   test('読む画面：手元になく読めない投稿の参照は、本文にリンクのまま出る', async ({ page, context }) => {
     const { events } = eventsForInbox();
     const now = Math.floor(Date.now() / 1000);

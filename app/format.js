@@ -121,3 +121,11 @@ export function fromLocalInput(value) {
 
 // 写真の名前（avatar の view-transition-name）。イベントの id の先頭8文字（foundation.motion）
 export const avatarTransitionName = (id) => `avatar-${String(id).slice(0, 8)}`;
+
+// 2枚以上の写真の並べ方。写真ごとのマスの大きさ（half：2列、third：3列、large：2×2の大きいマス）。
+// どの枚数でも、行の右に空きを作らず、写真を隠さない。3枚は、大きい1枚と小さい2枚。4枚は2列を2行。あとは3列にし、余る分だけ、先頭を2列にする
+export function photoCells(count) {
+  if (count === 3) return ['large', 'third', 'third'];
+  const halves = [0, 4, 2][count % 3];
+  return Array.from({ length: count }, (_, index) => (index < halves ? 'half' : 'third'));
+}

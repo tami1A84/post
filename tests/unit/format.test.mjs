@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { avatarTransitionName, displayName, httpsUrl, initialOf, parseProfile, shortHex, shortNpub, timeLabel } from '../../app/format.js';
+import { avatarTransitionName, displayName, httpsUrl, initialOf, parseProfile, photoCells, shortHex, shortNpub, timeLabel } from '../../app/format.js';
 import { signed, ALICE } from './helpers.mjs';
 
 test('名前は、表示名、名前、確認済みのアドレス、省略した npub の順', () => {
@@ -70,4 +70,18 @@ test('16進の省略は、先頭8文字と末尾4文字。短いものは、そ�
   assert.equal(shortHex('0123456789abcdef'.repeat(4)), '01234567…cdef');
   assert.equal(shortHex('abc'), 'abc');
   assert.equal(shortHex(undefined), '');
+});
+
+test('2枚以上の写真の並べ方は、どの枚数でも、全部の写真を出し、行に空きを作らない', () => {
+  assert.deepEqual(photoCells(2), ['half', 'half']);
+  assert.deepEqual(photoCells(3), ['large', 'third', 'third']);
+  assert.deepEqual(photoCells(4), ['half', 'half', 'half', 'half']);
+  assert.deepEqual(photoCells(5), ['half', 'half', 'third', 'third', 'third']);
+  const columns = { half: 3, third: 2, large: 8 }; // 6列のうち、使うマスの数（large は4列を2行）
+  for (let count = 2; count <= 30; count += 1) {
+    const cells = photoCells(count);
+    assert.equal(cells.length, count);
+    assert.equal(cells.reduce((sum, cell) => sum + columns[cell], 0) % 6, 0, `${count}枚`);
+    assert.equal(cells.filter((cell) => cell === 'half').length % 2, 0, `${count}枚`);
+  }
 });

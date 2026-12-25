@@ -6,7 +6,7 @@ import { avatar, glassCircle, nav } from '../components.js';
 import { getState, touch } from '../store.js';
 import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
-import { avatarTransitionName, cleanLine, fullTimeLabel, httpsUrl } from '../format.js';
+import { avatarTransitionName, cleanLine, fullTimeLabel, httpsUrl, photoCells } from '../format.js';
 import { cardsOf, isCardSegment, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../content.js';
 import { articleLink, cardState, forgetMissingCards, invitationLink } from '../article.js';
 import { parentRefOf } from '../nip10.js';
@@ -183,12 +183,31 @@ function fromNode(state, note, id) {
   );
 }
 
-// 本文に写真の URL があれば、本文の下に幅いっぱいで出す（https だけ。押すと全画面で開く）
+const photoImage = (src, onload) => el('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', onload });
+
+const widePhotos = new Set(); // 縦長でないと分かった写真（組み直しても、並びの形が変わらないように覚えておく）
+
+// 本文に写真の URL があれば、本文の下に出す（https だけ。押すと全画面で開く）。
+// 1枚は幅いっぱいで全体を、2枚以上は、角丸のひとつの面に、細いすき間で並べる（並べ方は photoCells）。
+// 2枚のマスは縦長。縦長でない写真が混ざっていたら、読めたときに正方形へ替える
 function photoNodes(content) {
-  return segmentsOf(content)
-    .map(photoSrcOf)
-    .filter(Boolean)
-    .map((src) => el('a', { class: 'reader__photo', href: src, target: '_blank', rel: 'noopener noreferrer' }, el('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' })));
+  const photos = segmentsOf(content).map(photoSrcOf).filter(Boolean);
+  if (photos.length === 0) return [];
+  if (photos.length === 1) return photos.map((src) => el('a', { class: 'reader__photo', href: src, target: '_blank', rel: 'noopener noreferrer' }, photoImage(src)));
+  const tall = photos.length === 2 && !photos.some((src) => widePhotos.has(src));
+  const grid = el('div', { class: tall ? 'photos photos--tall' : 'photos' });
+  const noteShape = (src) => (event) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (naturalWidth < naturalHeight) return;
+    widePhotos.add(src);
+    grid.classList.remove('photos--tall');
+  };
+  photoCells(photos.length).forEach((cell, index) => {
+    const src = photos[index];
+    const label = `写真 ${photos.length}枚のうち${index + 1}枚目`;
+    grid.append(el('a', { class: `photos__item photos__item--${cell}`, href: src, target: '_blank', rel: 'noopener noreferrer', 'aria-label': label }, photoImage(src, noteShape(src))));
+  });
+  return [grid];
 }
 
 // 本文の参照のうち手元にある投稿は、引用として本文の下に出す（押すと、その投稿を読む画面へ）

@@ -965,6 +965,51 @@ a.sheet__item {
   height: auto;
 }
 
+/* 2枚以上の写真。角丸のひとつの面に、細いすき間で並べる（6列。マスは半分か3分の1）。マスは正方形で、はみ出す分は切り、全体は押して見る */
+.photos {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--gap-xs);
+  margin: 0 0 var(--gap-lg);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+}
+
+.photos__item {
+  position: relative;
+  grid-column: span 2;
+  aspect-ratio: 1;
+  background: var(--surface-quote);
+}
+
+.photos__item--half {
+  grid-column: span 3;
+}
+
+.photos__item--large {
+  grid-column: span 4;
+  grid-row: span 2;
+}
+
+/* 2枚とも縦長のとき（iPhone の縦の写真と同じ 3:4） */
+.photos--tall .photos__item {
+  aspect-ratio: 3 / 4;
+}
+
+/* 写真の大きさで、マスの大きさを変えない（読み込みの途中で、並びが崩れないように） */
+.photos__item img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 面の端で切れないよう、フォーカスの線は内側に出す */
+.photos__item:focus-visible {
+  outline-offset: -2px;
+}
+
 /* 長文記事のカード（サムネイル、題、要約）。影は付けず、引用と同じ面に置く */
 .article {
   display: block;
@@ -1034,6 +1079,7 @@ a.sheet__item {
 
 /* 本文がないとき（写真・記事・引用だけ）も、差出人の線の下に、本文と同じ間を空ける */
 .from + .reader__photo,
+.from + .photos,
 .from + .article,
 .from + .quote {
   margin-top: var(--gap-xl);
