@@ -1,5 +1,5 @@
 // 書き込み（flow.publish）：投稿と返信（kind:1）、リアクション（kind:7）とその取り消し（kind:5）、削除（kind:5）、
-// ブックマーク（kind:10003）、ミュート（kind:10000）、フォロー（kind:3）。
+// ブックマーク（kind:10003）、ブロック（kind:10000。@twig のアプリで共通。blocks.js）、フォロー（kind:3）。
 // 頼まれたものだけを、頼まれたとおりに送る。リストは、送る直前に最新を取り直し、差分だけを当てる（最新が丸ごと置き換わるため）。
 // 送る先は、ご自身の書き込み用リレーと yabu.me（インデクサーには送らない）。
 // 署名は deps.sign（鍵の操作）で行い、署名の結果が作った下書きと同じかを確かめてから送る。
@@ -9,14 +9,16 @@ import { httpsUrl } from './format.js';
 import { neventFromHex, npubFromHex } from './bech32.js';
 import { noteIdsOf } from './content.js';
 import { replyTagsFor } from './nip10.js';
+import { BLOCKS_KIND, changeBlocks, parsePrivate } from './blocks.js';
 
-export const KIND = Object.freeze({ note: 1, reaction: 7, deletion: 5, follows: 3, mutes: 10000, bookmarks: 10003 });
+export const KIND = Object.freeze({ note: 1, reaction: 7, deletion: 5, follows: 3, blocks: BLOCKS_KIND, bookmarks: 10003 });
 export const HEART = '+';
 
 export const TEXT = Object.freeze({
   'no-account': 'アカウントに入ってから、もう一度お試しください',
   'no-read': 'リレーから最新を読めなかったので、書き込みませんでした。少し待ってから、もう一度お試しください',
   'no-latest': 'リレーに今の一覧が見つからなかったので、書き込みませんでした。開き直してから、もう一度お試しください',
+  'no-open': '一覧の、自分だけに見える部分を開けなかったので、書き込みませんでした',
   'bad-template': '送る内容の形が合わなかったので、送りませんでした',
   'bad-signature': '送る内容を確かめられなかったので、送りませんでした',
   'sign-cancelled': 'Face IDの確認が取り消されました',
@@ -128,7 +130,7 @@ export function buildDeletionTemplate({ ids, kinds = [], now }) {
   return { kind: KIND.deletion, created_at: now, tags, content: '' };
 }
 
-// ブックマーク（e）、ミュートとフォロー（p）の一覧を変える。最新の一覧に差分だけを当てる。content（暗号化された項目やリレーの案内）と、知らないタグは残す。
+// ブックマーク（e）とフォロー（p）の一覧を変える。最新の一覧に差分だけを当てる。content（暗号化された項目やリレーの案内）と、知らないタグは残す。
 // 2つ以上減るとき、1つ以上が0になるときは、送る前に人数を確かめる（confirmed が true なら送る）
 export function planListChange({ kind, latest, add = [], remove = [], now, confirmed = false }) {
   const tag = kind === KIND.bookmarks ? 'e' : 'p';
@@ -217,14 +219,14 @@ export function signOnly({ template, author }, deps) {
   });
 }
 
-// リストの変更（ブックマーク、ミュート、フォロー）。送る直前に、書き込み用リレーと yabu.me から最新を取り直す。
+// リストの変更（ブックマーク、フォロー）。送る直前に、書き込み用リレーと yabu.me から最新を取り直す。
 //   readUrls：最新を読むリレー（省けば送り先と同じ）。
 //   known：端末が知っている最新の一覧。読み直したものがこれより古ければ、書かない（新しい変更を消さないため）。
 //   expectExisting：一覧があるはずのとき true。読み直して見つからなければ書かない。
 export function writeList({ kind, author, urls, readUrls = urls, add = [], remove = [], confirmed = false, known = null, expectExisting = false }, deps) {
   return serialized(async () => {
     if (!isHex64(author)) return { ok: false, reason: 'no-account' };
-    if (kind !== KIND.mutes && kind !== KIND.bookmarks && kind !== KIND.follows) return { ok: false, reason: 'bad-template' };
+    if (kind !== KIND.bookmarks && kind !== KIND.follows) return { ok: false, reason: 'bad-template' };
     if (!urls.length) return { ok: false, reason: 'rejected' };
     const { events, reached } = await deps.query(readUrls, [{ kinds: [kind], authors: [author] }]);
     if (reached === 0) return { ok: false, reason: 'no-read' };
@@ -236,5 +238,40 @@ export function writeList({ kind, author, urls, readUrls = urls, add = [], remov
     if (!plan.changed) return { ok: true, changed: false, latest };
     const sent = await signAndPublish(plan.template, { author, urls }, deps);
     return sent.ok ? { ...sent, changed: true, created: latest === null, before: plan.before, after: plan.after } : sent;
+  });
+}
+
+// ブロックの一覧（kind:10000）の変更。ブロックした人は、暗号化して自分だけに見える部分に入れる（オーナーの決定、2026-12-25）。
+// 送る直前に最新を取り直し、差分だけを当てる。どのリレーからも読めない・端末が知っている版（known）より古い版しか返らない・
+// 暗号化された部分を開けないときは、書かない（ほかのアプリで入れた人を消さないため）。
+// deps.open と deps.seal は、自分宛ての復号と暗号化。戻り値の plain は、暗号化した部分の中身（端末に残して、開き直さないため）。
+export function writeBlocks({ author, urls, readUrls = urls, add = [], remove = [], known = null }, deps) {
+  return serialized(async () => {
+    if (!isHex64(author)) return { ok: false, reason: 'no-account' };
+    if (!urls.length) return { ok: false, reason: 'rejected' };
+    const { events, reached } = await deps.query(readUrls, [{ kinds: [KIND.blocks], authors: [author] }]);
+    if (reached === 0) return { ok: false, reason: 'no-read' };
+    const latest = newest(events.filter((event) => event.kind === KIND.blocks && event.pubkey === author));
+    if (known && (latest === null || isNewer(known, latest))) return { ok: false, reason: 'no-read' };
+    if (latest === null && reached * 2 <= readUrls.length) return { ok: false, reason: 'no-read' };
+    let priv = [];
+    if (latest?.content.trim()) {
+      try {
+        priv = parsePrivate(await deps.open(latest.content));
+      } catch (error) {
+        return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'no-open' };
+      }
+    }
+    const draft = changeBlocks(latest, priv, { add, remove }, deps.now());
+    if (!draft) return { ok: true, changed: false, latest, plain: priv.length ? JSON.stringify(priv) : '' };
+    const { plain, ...template } = draft;
+    let content;
+    try {
+      content = plain ? await deps.seal(plain) : '';
+    } catch (error) {
+      return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'sign-failed' };
+    }
+    const sent = await signAndPublish({ ...template, content }, { author, urls }, deps);
+    return sent.ok ? { ...sent, changed: true, plain } : sent;
   });
 }

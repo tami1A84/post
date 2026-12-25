@@ -38,8 +38,9 @@ export function groupFollowsByRelay(follows, lists) {
 }
 
 // 一回の同期。戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）。
+// blocked は、ブロックの一覧の暗号化された部分の人（名前を読むため）。
 // bookmarkedAuthors は、ブックマークした投稿のうち端末にあるものの書いた人（その人の名前と写真を読み直す）
-export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors = [], now = () => Math.floor(Date.now() / 1000), query = queryRelays, relays = relaysFor, relayLists = fetchRelayListsFor } = {}) {
+export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors = [], blocked = [], now = () => Math.floor(Date.now() / 1000), query = queryRelays, relays = relaysFor, relayLists = fetchRelayListsFor } = {}) {
   const own = await relays(me);
   const readUrls = readUrlsOf(own);
   const ownUrls = unique([...readUrls, ...writeUrlsOf(own)]);
@@ -106,10 +107,11 @@ export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors 
     ? await query(unique([...readUrls, FALLBACK_RELAY]), [{ kinds: [0], authors: savedAuthors }])
     : { events: [], reached: 0 };
 
-  // 受信に出てくる人（返信やメンションの相手）と、ミュートの人の名前
+  // 受信に出てくる人（返信やメンションの相手）と、ブロックした人の名前
   const nameAuthors = unique([
     ...addressed.events.map((event) => event.pubkey),
     ...tagValues(mutes ?? { tags: [] }, 'p'),
+    ...blocked,
   ])
     .filter((pubkey) => isHex64(pubkey) && pubkey !== me)
     .slice(0, MAX_MENTION_AUTHORS);

@@ -36,12 +36,12 @@ function stateWith({ follows = [], notes = [], reactions = [], mutes = [], vip =
 
 const TIME = 1_700_000_000;
 
-test('受信：フォローしている人の投稿、あなた宛ての投稿（誰からでも）、ご自身の投稿。知らない人とミュートした人は出さない', () => {
+test('受信：フォローしている人の投稿、あなた宛ての投稿（誰からでも）、ご自身の投稿。知らない人とブロックした人は出さない', () => {
   const followed = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
   const stranger = signed(CAROL, { content: '知らない人の投稿', created_at: TIME + 1 });
   const mention = signed(CAROL, { content: '@あなた', tags: [['p', ALICE.pubkey]], created_at: TIME + 2 });
   const own = signed(ALICE, { content: '自分の投稿', created_at: TIME + 3 });
-  const muted = signed(DAVE, { content: 'ミュート', created_at: TIME + 4 });
+  const muted = signed(DAVE, { content: 'ブロック', created_at: TIME + 4 });
   const state = stateWith({
     follows: [BOB, DAVE],
     notes: [followed, stranger, mention, own, muted],
@@ -185,7 +185,7 @@ test('カスタム絵文字の反応：:名前: は切らずに出し、画像�
   assert.equal(reactionKeyOf(withoutImage), ':party:');
 });
 
-test('返信は古い順。ミュートした人の返信は出さない', () => {
+test('返信は古い順。ブロックした人の返信は出さない', () => {
   const parent = signed(ALICE, { content: '親', created_at: TIME });
   const first = signed(BOB, { content: '一つ目', tags: [['e', parent.id, '', 'reply']], created_at: TIME + 1 });
   const second = signed(CAROL, { content: '二つ目', tags: [['e', parent.id, '', 'reply']], created_at: TIME + 2 });
@@ -193,7 +193,7 @@ test('返信は古い順。ミュートした人の返信は出さない', () =>
   assert.deepEqual(repliesOf(state, parent.id).map((row) => row.id), [first.id]);
 });
 
-test('箱の中身：下書き・ミュート・人の投稿', () => {
+test('箱の中身：下書き・ブロック・人の投稿', () => {
   const note = signed(BOB, { content: 'この人の投稿', created_at: TIME });
   const state = stateWith({
     notes: [note],
@@ -351,4 +351,11 @@ test('写真：知らない人の写真は読み込まない。自分とフォ�
   assert.equal(pictureOf(state, ALICE.pubkey), `https://img.example/${ALICE.pubkey.slice(0, 4)}.jpg`);
   assert.equal(pictureOf(state, BOB.pubkey), `https://img.example/${BOB.pubkey.slice(0, 4)}.jpg`);
   assert.equal(pictureOf(state, CAROL.pubkey), '');
+});
+
+test('暗号化した部分の人も、公開の部分の人と同じように隠し、ブロックの箱に出す', () => {
+  const hidden = signed(CAROL, { content: 'かくれる', tags: [['p', ALICE.pubkey]], created_at: TIME + 2 });
+  const state = { ...stateWith({ follows: [CAROL], notes: [hidden], mutes: [BOB] }), hiddenBlocks: [CAROL.pubkey] };
+  assert.deepEqual(boxRows(state, 'inbox'), []);
+  assert.deepEqual(boxRows(state, 'mutes').map((row) => row.pubkey).sort(), [BOB.pubkey, CAROL.pubkey].sort());
 });

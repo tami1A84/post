@@ -1,4 +1,4 @@
-// 書き込み：リアクションと取り消し、返信、新規ポスト、ミュート、ブックマーク（最後の一件の確認）、オフラインの下書き。
+// 書き込み：リアクションと取り消し、返信、新規ポスト、ブロック、ブックマーク（最後の一件の確認）、オフラインの下書き。
 // 送られた EVENT は、リレーの published で見る（署名は relay-mock が確かめる。受け付けられたものだけ OK になる）。
 import { expect, test } from '@playwright/test';
 import { BOB, ME, connectRelay, enterInbox, eventsForInbox, importAccount } from '../support/app-helpers.mjs';
@@ -440,18 +440,19 @@ test.describe('書き込み', () => {
     await expect(page.getByRole('dialog', { name: '投稿の前に' })).toHaveCount(0);
   });
 
-  test('人の画面からミュートすると、ミュートの一覧（kind 10000）が送られ、ミュートの箱に出る', async ({ page, context }) => {
+  test('人の画面からブロックすると、ブロックの一覧（kind 10000）が、自分だけに見える形で送られ、ブロックの箱に出る', async ({ page, context }) => {
     const { relay } = await enterInbox(page, context);
     await followsNote(page).click();
     await page.locator('.from__link').click();
     await expect(page.getByRole('heading', { name: 'ボブ', exact: true, level: 1 })).toBeVisible();
     await page.getByRole('button', { name: 'その他', exact: true }).click();
-    await page.getByRole('dialog', { name: 'ボブ', exact: true }).getByRole('button', { name: 'ミュートする', exact: true }).click();
+    await page.getByRole('dialog', { name: 'ボブ', exact: true }).getByRole('button', { name: 'ブロックする', exact: true }).click();
 
     await expect.poll(() => published(relay, 10000).length).toBe(1);
     const [mutes] = published(relay, 10000);
     expect(mutes.pubkey).toBe(ME.pubkey);
-    expect(mutes.tags).toEqual(expect.arrayContaining([['p', BOB.pubkey]]));
+    expect(JSON.stringify(mutes)).not.toContain(BOB.pubkey);
+    expect(mutes.content).not.toBe('');
 
     await page.goto('/#/box/mutes');
     await expect(page.locator('.row--mute', { hasText: 'ボブ' })).toBeVisible();

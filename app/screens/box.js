@@ -5,8 +5,8 @@ import { npubFromHex } from '../bech32.js';
 import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
-import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setMuted, toggleBookmark } from '../actions.js';
-import { draftRow, muteRow, noteRow, reactionRow, scheduledRow } from './rows.js';
+import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
+import { blockRow, draftRow, noteRow, reactionRow, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { shortNpub } from '../format.js';
@@ -29,7 +29,7 @@ const EMPTY = Object.freeze({
   drafts: '下書きは、ここに残ります',
   scheduled: '予約した投稿は、送る時刻までここに出ます',
   bookmarks: 'ブックマークした投稿が、ここに出ます',
-  mutes: 'ミュートした人は、ここに出ます',
+  mutes: 'ブロックした人は、ここに出ます',
 });
 
 const SCROLLED_AT = 24; // これより下にいるとき、一覧の組み直しを止める
@@ -70,11 +70,11 @@ function rowNodeFor(state, row, { box, isInbox }) {
     return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }));
   }
   if (row.type === 'scheduled') return scheduledRow(state, row, (item) => openSheet({ kind: 'scheduled', ticket: item.ticket }));
-  if (row.type === 'mute') return muteRow(state, row, (pubkey) => setMuted(pubkey, false));
+  if (row.type === 'mute') return blockRow(state, row, (pubkey) => setBlocked(pubkey, false));
   return null;
 }
 
-// 箱の一覧（受信・VIP・送信済み・下書き・予約・ブックマーク・ミュート）
+// 箱の一覧（受信・VIP・送信済み・下書き・予約・ブックマーク・ブロック）
 export function boxView(state, box) {
   const isInbox = box === 'inbox';
   const title = BOXES[box]?.title ?? '';
@@ -178,7 +178,7 @@ export function boxView(state, box) {
   };
 }
 
-// 人の投稿の一覧（その人の名前とフォロー。VIP・ミュートは「…」から）。開いたら、その人の投稿をリレーから読む
+// 人の投稿の一覧（その人の名前とフォロー。VIP・ブロックは「…」から）。開いたら、その人の投稿をリレーから読む
 export function personView(state, pubkey) {
   const heading = el('h1', { class: 'large-title' });
   // 省略した Nostr ID。押すと、全部（npub）をコピーする

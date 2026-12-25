@@ -1,4 +1,4 @@
-// 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ミュート）、
+// 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ブロック）、
 // 端末だけの記録（既読・下書き・VIP・箱の並び・フィルター）。
 // 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
 import { absorb, followsOf, fromRecord, getState, keepAuthor, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
@@ -14,10 +14,12 @@ import {
   buildNoteTemplate,
   buildReactionTemplate,
   reasonText,
+  writeBlocks,
   writeList,
   writeSigned,
   TEXT as WRITE_TEXT,
 } from './write.js';
+import { BlockBook } from './blocks.js';
 import { publishEvent } from './publish.js';
 import { queryRelays } from './relay.js';
 import { parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
@@ -25,7 +27,7 @@ import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
-import { customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { context, customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
 import { settleScheduled } from './schedule-flow.js';
 
@@ -45,6 +47,8 @@ export function clearNotice() {
 export const deps = () => ({
   sign: (template) => passkey.signWithCurrentKey(template),
   publish: (event, urls) => publishEvent(event, urls),
+  open: (payload) => passkey.openOwn(payload),
+  seal: (text) => passkey.sealOwn(text),
   query: (urls, filters) => queryRelays(urls, filters),
   now,
 });
@@ -90,6 +94,30 @@ function requestPersistentStorage() {
   }
 }
 
+// ---- ブロックの一覧（@twig のアプリで共通。blocks.js）------------------------------
+
+// 暗号化された部分の人。中身が変わったときだけ、次に画面に触れたときに Face ID を1回求めて開く
+const book = new BlockBook('post', (payload) => passkey.openOwn(payload), () => {
+  showBlocks();
+  void loadBlockedNames();
+});
+
+function showBlocks() {
+  update({ hiddenBlocks: [...book.list.hidden] });
+  setBadge();
+}
+
+// ブロックの箱に出す名前
+async function loadBlockedNames() {
+  const s = getState();
+  const authors = s.hiddenBlocks.filter((pubkey) => !s.profiles.has(pubkey)).slice(0, 300);
+  if (!authors.length) return;
+  const { events } = await queryRelays(readUrlsOf(s.relays), [{ kinds: [0], authors }]).catch(() => ({ events: [] }));
+  if (!events.length || getState().me?.pubkey !== s.me?.pubkey) return;
+  absorb({ own: {}, notes: [], reactions: [], profiles: events, relayLists: [] });
+  saveSoon();
+}
+
 // ---- アカウント ---------------------------------------------------------------
 
 // 鍵が決まったときに呼ぶ。保存から先に出し（500ms まで待つ）、そのあとリレーから読み直す
@@ -98,9 +126,11 @@ export async function startSession(pubkey) {
   update({ me: { pubkey }, sync: { status: 'idle', at: 0 } });
   const cached = await Promise.race([readCache(pubkey, defaultStore()), new Promise((resolve) => setTimeout(() => resolve(null), CACHE_WAIT_MS))]);
   if (getState().me?.pubkey !== pubkey) return;
+  book.start(pubkey);
   if (cached) {
     update({ ...fromRecord(cached, pubkey), sync: { status: 'cached', at: 0 } });
   }
+  showBlocks();
   setBadge();
   void refresh();
 }
@@ -109,6 +139,7 @@ export async function startSession(pubkey) {
 export async function leaveAccount() {
   const pubkey = getState().me?.pubkey ?? null;
   clearTimeout(persistTimer);
+  if (pubkey) book.forget(pubkey);
   resetAccount();
   if (pubkey) await forgetCache(pubkey, defaultStore());
   await forgetPictures();
@@ -135,7 +166,7 @@ export function refresh() {
   syncing = (async () => {
     try {
       const knownIds = new Set(getState().notes.keys());
-      const patch = await syncAccount(pubkey, { knownIds, bookmarkedAuthors: bookmarkedAuthorsOf(getState()), now });
+      const patch = await syncAccount(pubkey, { knownIds, bookmarkedAuthors: bookmarkedAuthorsOf(getState()), blocked: getState().hiddenBlocks, now });
       if (getState().me?.pubkey !== pubkey) return;
       if (patch.reached === 0) {
         update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
@@ -147,6 +178,7 @@ export function refresh() {
         requestPersistentStorage();
       }
       absorb(patch);
+      if (patch.own.mutes) book.take([patch.own.mutes]);
       update({ sync: { status: 'done', at: now(), emoji: patch.emojiOk ? 'ok' : 'failed' } });
       setBadge();
       saveSoon();
@@ -476,24 +508,23 @@ export function deleteNote(id) {
   );
 }
 
-// ---- 書き込み：ブックマーク・ミュート・フォロー（一覧の差分）--------------------------
+// ---- 書き込み：ブックマーク・フォロー・ブロック（一覧の差分）--------------------------
 
 function setListEvent(kind, event) {
   if (kind === KIND.follows) update({ followEvent: event, follows: followsOf(event) });
-  else if (kind === KIND.bookmarks) update({ bookmarksEvent: event });
-  else update({ mutesEvent: event });
+  else update({ bookmarksEvent: event });
 }
 
-// 一覧の読み先と送り先。フォローは、消すと取り返せないので、書くたびにご自身のリレーの一覧を取り直す
+// 一覧の読み先と送り先。フォローとブロックは、消すと取り返せないので、書くたびにご自身のリレーの一覧を取り直す
 async function listTargets(kind, s) {
-  if (kind !== KIND.follows) return { urls: writeUrlsOf(s.relays) };
+  if (kind === KIND.bookmarks) return { urls: writeUrlsOf(s.relays) };
   const fresh = await relaysFor(s.me.pubkey);
   const route = fresh.source === 'fallback' && s.relays.write.length ? s.relays : fresh;
   const urls = writeUrlsOf(route);
   return {
     urls,
     readUrls: [...new Set([...urls, ...readUrlsOf(route)])],
-    known: s.followEvent,
+    known: kind === KIND.blocks ? s.mutesEvent : s.followEvent,
     // 読み終わって0人のときだけ、最初の一覧を作れる。それ以外は、読み直して見つからなければ書かない（連絡先アプリと同じ）
     expectExisting: !(s.sync.status === 'done' && s.follows.size === 0),
   };
@@ -537,12 +568,30 @@ export function toggleBookmark(id) {
   return changeList({ kind: KIND.bookmarks, add: current ? [] : [id], remove: current ? [id] : [] });
 }
 
-export function isMuted(pubkey) {
-  return hexTagsOf(getState().mutesEvent, 'p').includes(pubkey);
+export function isBlocked(pubkey) {
+  return context(getState()).blocks.has(pubkey);
 }
 
-export function setMuted(pubkey, muted, { confirmed = false } = {}) {
-  return changeList({ kind: KIND.mutes, add: muted ? [pubkey] : [], remove: muted ? [] : [pubkey], confirmed });
+// ブロックする・解除する。@twig のどのアプリでも同じ人が隠れる
+export async function setBlocked(pubkey, blocked) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  if (!me || !isHex64(pubkey) || pubkey === me) return;
+  unlockNow();
+  const { urls, readUrls, known } = await listTargets(KIND.blocks, s);
+  const result = await writeBlocks({ author: me, urls, readUrls, known, add: blocked ? [pubkey] : [], remove: blocked ? [] : [pubkey] }, deps());
+  if (getState().me?.pubkey !== me) return;
+  if (!result.ok) {
+    notice(reasonText(result));
+    return;
+  }
+  const event = result.changed ? result.event : result.latest;
+  if (event) {
+    update({ mutesEvent: event });
+    book.wrote(event, result.plain);
+    showBlocks();
+    saveSoon();
+  }
 }
 
 export function setFollowing(pubkey, follow) {

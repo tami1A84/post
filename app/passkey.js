@@ -148,12 +148,13 @@ export async function signWithCurrentKey(template) {
   return nosskey().signEvent(template);
 }
 
-// 書き込みの前に、鍵を使える状態にしておく。ボタンを押した処理の中で、同じ場で呼ぶ（Safari は、操作の外で
-// WebAuthn を開けないことがあるため）。鍵は SDK で60秒キャッシュされるので、あとの署名では Face ID を求めない。
-export function unlockForWrite() {
-  const keyInfo = nosskey().getCurrentKeyInfo();
-  if (!keyInfo) return Promise.reject(new Error('No current NostrKeyInfo set'));
-  const running = nosskey().nip44Encrypt(keyInfo.pubkey, 'unlock');
+// 鍵を取り出す処理を、終わるまでの目印を付けて始める。すでに進んでいれば、その終わりを待ってから始める（Face ID は、その1回で済む）。
+// 進んでいなければ、呼ばれたその場で始める（Safari は、押した処理の中でしか Face ID を出さないため）
+async function withKey(task) {
+  while (unlocking) await unlocking;
+  return hold(task());
+}
+function hold(running) {
   const settled = running.then(
     () => {},
     () => {},
@@ -163,4 +164,26 @@ export function unlockForWrite() {
     if (unlocking === settled) unlocking = null;
   });
   return running;
+}
+
+function currentPubkey() {
+  const keyInfo = nosskey().getCurrentKeyInfo();
+  if (!keyInfo) throw new Error('No current NostrKeyInfo set');
+  return keyInfo.pubkey;
+}
+
+// 自分宛てに暗号化したもの（ブロックの一覧）を開く。ほかのアプリの古い書き方（NIP-04）も読む
+export const openOwn = (payload) =>
+  withKey(async () => (payload.includes('?iv=') ? nosskey().nip04Decrypt(currentPubkey(), payload) : nosskey().nip44Decrypt(currentPubkey(), payload)));
+
+// 自分だけが開ける形に暗号化する
+export const sealOwn = (text) => withKey(async () => nosskey().nip44Encrypt(currentPubkey(), text));
+
+// 書き込みの前に、鍵を使える状態にしておく。ボタンを押した処理の中で、同じ場で呼ぶ（Safari は、操作の外で
+// WebAuthn を開けないことがあるため）。鍵は SDK で60秒キャッシュされるので、あとの署名では Face ID を求めない。
+export function unlockForWrite() {
+  const keyInfo = nosskey().getCurrentKeyInfo();
+  if (!keyInfo) return Promise.reject(new Error('No current NostrKeyInfo set'));
+  // 進んでいる確認があれば、その終わりを待つ（Safari は、2つ目の確認で1つ目を取り消してしまう）
+  return withKey(() => nosskey().nip44Encrypt(keyInfo.pubkey, 'unlock'));
 }

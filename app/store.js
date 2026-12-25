@@ -39,7 +39,8 @@ function freshState() {
     profile: null, // 自分の kind:0
     followEvent: null, // 自分の kind:3
     follows: new Set(),
-    mutesEvent: null, // 自分の kind:10000
+    mutesEvent: null, // 自分の kind:10000（ブロックの一覧。公開の部分はここから読む）
+    hiddenBlocks: [], // ブロックの一覧の、暗号化された部分の人（blocks.js）
     bookmarksEvent: null, // 自分の kind:10003
     emojiEvent: null, // 自分の kind:10030（カスタム絵文字の一覧）
     emojiSets: new Map(), // 住所（30030:公開鍵:d）→ kind:30030（一覧が指すセット）
