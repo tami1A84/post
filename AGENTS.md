@@ -23,7 +23,7 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - 人の投稿の一覧の新規ポストは、その人へのメンション（本文「@名前 」）を入れて開く。連絡先のカードからは `#/person/<公開鍵>/compose` で開く（その人の一覧に置き換えてから新規ポストを開く。オーナーの依頼、連絡先 issue #20。`app/actions.js` の `openMention`）。
 - 初回の画面とサインインは、@twig の4つのアプリ（連絡先・メッセージ・ポスト・リレー）で同じ形・順・言葉にする（オーナーの依頼、2026-12-22）。決まりは `.ghost/flow.signin.md` の「4つのアプリで共通」。1つを変えるときは、4つを一緒に変える。
 - 4つのアプリ（連絡先・メッセージ・ポスト・リレー）で共通にする部品と決まり（鍵とパスキー、人の表し方、時刻、言葉、コピー、リレー、シート、アイコン、トークン）は `.ghost/foundation.family.md` にある。4つに同じ文で置くので、1つを変えるときは4つを一緒に変える（オーナーの依頼、2026-12-22）。共通部品のコピー（同じ名前のファイル）を直すときは、同じ部品を持つアプリのコピーも同じに直す。
-- パソコン（マウスとキーボード）での画面は `.ghost/foundation.desktop.md`。広い画面では一覧と読む画面を並べる（`app/panes.js`、`app/main.js`）、キーは `app/shortcuts.js`。スタイルは `app/app.css` の `@media (hover: hover) and (pointer: fine)` の中だけに書き、iPhone の画面は変えない（オーナーの依頼、2026-12-26）。
+- パソコン（マウスとキーボード）での画面は `.ghost/foundation.desktop.md`。iCloud メールの Web 版の置き方を手本に、行き先・一覧・読む画面の列に分ける（`app/panes.js`・`app/main.js`・`app/screens/desk.js`）、キーは `app/shortcuts.js`。スタイルは `app/desktop.css` だけに書き、マウスの画面にだけ読む。iPhone の画面は変えない（オーナーの依頼、2026-12-26）。
 - 予約投稿は Vercel から送る（オーナーの決定、2026-12-23、issue #57）。画面は今までどおりの静的なファイルで、`server/`（窓口 `/api/schedule` と、長文記事のページ `/a/<naddr>`）と `workflows/`（時刻まで待って送る）だけがサーバーで動く。長文記事のページはアプリと同じオリジンなので、CSP でスクリプトを止めたままにする。
   本番は `npm run build`（Nitro と Vercel Workflows）で組み立て、配るのは `scripts/build-public.mjs` に書いたファイルだけ。画面のファイルを増やしたら、`sw.js` の一覧だけでなく、そこも見る。手元で窓口まで動かすときは `npm run dev`。
   `app/schedule-rules.js` は、画面とサーバーの両方が使う。待っている予約は、予約したときの配置（デプロイ）で動くので、札の形と `sendLater` の引数を変えるときは、前の形も読めるようにする。

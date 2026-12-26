@@ -1,16 +1,19 @@
-// パソコンの広い画面で、一覧と読む画面を並べるための部品（foundation.desktop）。
-// 並べるのは、マウスやトラックパッドで使う、幅 60em 以上の画面だけ。iPhone と iPad は、ここの条件に当たらない。
-// 並べているあいだは、左の一覧が .pane--list の中で、右の読む画面が文書（body）でスクロールする。
+// パソコンの画面を、列に分けるための部品（foundation.desktop）。
+// 分けるのは、マウスやトラックパッドで使う画面だけ。iPhone と iPad は、ここの条件に当たらない。
+//   three：行き先・一覧・読む画面の3列。一覧は .pane--list の中で、読む画面は文書（body）でスクロールする
+//   two  ：行き先と、一覧か読む画面の2列。右は文書がスクロールする
+//   one  ：1枚（iPhone と同じ組み立て）
 import { pageScrollY } from './scroll-lock.js';
 
 export const DESKTOP = '(hover: hover) and (pointer: fine)';
-export const SIDE_BY_SIDE = `${DESKTOP} and (min-width: 60em)`;
+export const TWO = `${DESKTOP} and (min-width: 40em)`;
+export const THREE = `${DESKTOP} and (min-width: 64em)`;
 
 const matches = (query) => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 export const isDesktop = () => matches(DESKTOP);
-export const isSideBySide = () => matches(SIDE_BY_SIDE);
+export const deskMode = () => (matches(THREE) ? 'three' : matches(TWO) ? 'two' : 'one');
 
-// 並べているときの、左の一覧（スクロールする要素）。並べていなければ null
+// 3列のときの、一覧（スクロールする要素）。3列でなければ null
 export const listScroller = () => document.querySelector('.pane--list > .screen');
 
 export function listScrollY() {
@@ -22,7 +25,7 @@ export function scrollListToTop(behavior) {
   (listScroller() ?? window).scrollTo({ top: 0, behavior });
 }
 
-// 右に開いている投稿。左の一覧の、その行に印（aria-current）を付ける
+// 右に開いている投稿。一覧の、その行に印（aria-current）を付ける
 let openId = null;
 let pickedRow = null; // 押した行（同じ投稿の行が二つあるとき、押したほうに印を付ける）
 

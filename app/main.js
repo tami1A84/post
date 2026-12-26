@@ -8,13 +8,14 @@ import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeView } from './screens/welcome.js';
 import { mailboxesView } from './screens/mailboxes.js';
 import { boxView, personView } from './screens/box.js';
-import { readerView } from './screens/reader.js';
+import { emptyReader, readerView } from './screens/reader.js';
 import { renderSheets } from './screens/sheets.js';
 import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
 import * as keys from './keys.js';
 import { el } from './dom.js';
-import { SIDE_BY_SIDE, isSideBySide, listScrollY, setOpenNote } from './panes.js';
+import { THREE, TWO, deskMode, listScrollY, setOpenNote } from './panes.js';
+import { deskFrame } from './screens/desk.js';
 import { startShortcuts } from './shortcuts.js';
 import { pageScrollY } from './scroll-lock.js';
 import { followVisualViewport } from './keyboard.js';
@@ -23,13 +24,17 @@ import { rememberTarget } from './after-signin.js';
 const app = document.getElementById('app');
 const scrollMemory = new Map(); // 経路 → 離れたときのスクロール位置（戻ったときに、そこへ戻す）
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-// 画面を置く場所。ふだんは一つ（single）。パソコンの広い画面では、左に一覧（listPane）、右に読む画面（readPane）を並べる（foundation.desktop）
-const single = { host: app, mounted: null }; // mounted は { key, view }
+// 画面を置く場所。ふだんは一つ（single）。パソコンでは、上の帯と行き先の列（desk）のとなりに置く（foundation.desktop）。
+// 2列なら右の画面（mainPane）、3列なら一覧（listPane）と読む画面（readPane）。
+// mounted は { key, view }
+const single = { host: app, mounted: null };
+const mainPane = { host: el('div', { class: 'pane--main' }), mounted: null };
 const listPane = { host: el('div', { class: 'pane pane--list' }), mounted: null };
-const readPane = { host: el('div', { class: 'pane pane--read' }), mounted: null };
-let split = false; // 並べているか
-let listRoute = { name: 'box', box: 'inbox' }; // 最後に開いた一覧（読む画面の左に出す）
-let readRoute = null; // 並べているとき、右に開いている投稿
+const readPane = { host: el('div', { class: 'pane--read' }), mounted: null };
+let desk = null; // 上の帯と行き先の列（パソコンで、初めて要るときに作る）
+let mode = 'one'; // 'one' | 'two' | 'three'（panes.js）
+let listRoute = { name: 'box', box: 'inbox' }; // 最後に開いた一覧
+let readRoute = null; // 3列のとき、右に開いている投稿
 let turning = false; // 画面を切り替えている途中（終わったあとで、たまった描き直しをする）
 let queued = false;
 
@@ -105,20 +110,23 @@ function show(slot, route, direction) {
   else mount(slot, route, direction);
 }
 
-// 一枚と、並べる形を切り替える（ウインドウの幅が変わったとき、サインインの前後）
+// 1枚・2列・3列を切り替える（ウインドウの幅が変わったとき、サインインの前後）
 function arrange(next) {
-  if (next === split) return;
-  for (const slot of [single, listPane, readPane]) unmount(slot);
+  if (next === mode) return;
+  for (const slot of [single, mainPane, listPane, readPane]) unmount(slot);
   readPane.host.replaceChildren();
-  app.replaceChildren(...(next ? [listPane.host, readPane.host] : []));
-  document.documentElement.toggleAttribute('data-split', next);
+  if (next !== 'one') desk ??= deskFrame();
+  const panes = { one: [], two: [mainPane.host], three: [listPane.host, readPane.host] }[next];
+  app.replaceChildren(...(next === 'one' ? [] : [desk.bar, desk.side, ...panes]));
+  if (next === 'one') delete document.documentElement.dataset.desk;
+  else document.documentElement.dataset.desk = next;
   document.documentElement.removeAttribute('data-scrolled');
-  split = next;
+  mode = next;
 }
 
-// 左に一覧、右に読む画面。一覧を替えても、右の投稿は開いたまま。まだ何も開いていないときは、アイコンだけを置く
-function paintSplit(route, direction) {
-  // 右の投稿の印は、左の一覧を組み直す前に替える（組み直したときに、同じ行に付くように）
+// 3列：一覧を替えても、右の投稿は開いたまま
+function paintThree(route, direction) {
+  // 右の投稿の印は、一覧を組み直す前に替える（組み直したときに、同じ行に付くように）
   setOpenNote(readRoute?.id ?? null);
   show(listPane, listRoute, direction);
   setOpenNote(readRoute?.id ?? null);
@@ -127,9 +135,7 @@ function paintSplit(route, direction) {
     return;
   }
   unmount(readPane);
-  if (!readPane.host.hasChildNodes()) {
-    readPane.host.append(el('div', { class: 'pane__empty' }, el('img', { class: 'welcome__icon', src: 'icons/art-192.png', alt: '' })));
-  }
+  if (!readPane.host.hasChildNodes()) readPane.host.append(emptyReader());
 }
 
 // 操作の結果の一行（「コピーしました」「下書きに残しました」など）。数秒で消える。トーストは使わない（platform.safari）。
@@ -174,17 +180,26 @@ function paint({ animate = false, direction = 'none' } = {}) {
   const { ui } = getState();
   renderNotice(ui.notice, Boolean(ui.compose));
 
-  arrange(isSideBySide() && route.name !== 'welcome');
+  arrange(route.name === 'welcome' ? 'one' : deskMode());
+  if (mode !== 'one' && route.name === 'mailboxes') {
+    replaceHash('#/box/inbox', 'none'); // 受信ボックスは、いつも左にある
+    return;
+  }
   if (route.name === 'note') readRoute = route;
   else if (route.name === 'welcome') {
     listRoute = { name: 'box', box: 'inbox' };
     readRoute = null;
   } else {
     listRoute = route;
-    if (!split) readRoute = null;
+    if (mode !== 'three') readRoute = null;
   }
-  if (split) {
-    paintSplit(route, direction);
+  if (mode !== 'one') desk.update(getState(), listRoute);
+  if (mode === 'three') {
+    paintThree(route, direction);
+    return;
+  }
+  if (mode === 'two') {
+    show(mainPane, route, direction);
     return;
   }
 
@@ -235,14 +250,14 @@ function start() {
   window.addEventListener(
     'scroll',
     () => {
-      if (split) listPane.host.toggleAttribute('data-scrolled', listScrollY() > 40);
+      if (mode === 'three') listPane.host.toggleAttribute('data-scrolled', listScrollY() > 40);
       else document.documentElement.toggleAttribute('data-scrolled', pageScrollY() > 40);
     },
-    { passive: true, capture: true }, // 並べているときは、文書ではなく左の一覧のスクロールを見る
+    { passive: true, capture: true }, // 並べているときは、文書ではなく一覧の列のスクロールを見る
   );
 
-  // パソコン：ウインドウの幅が変わったら、一枚と並べる形を切り替える（foundation.desktop）
-  window.matchMedia(SIDE_BY_SIDE).addEventListener('change', () => paint());
+  // パソコン：ウインドウの幅が変わったら、列の数を替える（foundation.desktop）
+  for (const query of [TWO, THREE]) window.matchMedia(query).addEventListener('change', () => paint());
   // 並べて読んでいるあいだに一覧から別の投稿を開いたら、置き換える（一つずつ履歴に残すと、戻るのに何度も押すことになるため）
   listPane.host.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;

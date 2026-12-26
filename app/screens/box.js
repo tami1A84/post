@@ -9,9 +9,10 @@ import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, 
 import { blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
+import { listHead } from './desk.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
-import { isSideBySide, listScrollY, scrollListToTop } from '../panes.js';
+import { deskMode, listScrollY, scrollListToTop } from '../panes.js';
 
 // 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
 const FILTERS = Object.freeze([
@@ -108,7 +109,7 @@ export function boxView(state, box) {
 
   const rowsOf = (s) => {
     // 一覧と読む画面を並べているとき、「未読のみ」で開いた行がその場で消えると、次へ進めない。絞り込みを替えるまで残す
-    if (isInbox && s.ui.unreadOnly && isSideBySide()) {
+    if (isInbox && s.ui.unreadOnly && deskMode() === 'three') {
       const options = { filter: categoryOf(s), search, narrow: s.ui.narrow };
       const unread = filterRows(s, inboxRows(s), { ...options, unreadOnly: true });
       for (const row of unread) seen.add(row.key);
@@ -154,13 +155,24 @@ export function boxView(state, box) {
     }
   };
 
-  const node = el(
+  // パソコン：上に検索と見出しを留め、下のバーは置かない。種類（フォロー・あなた宛てなど）は、左の行き先の列で選ぶ（desk.js）
+  const openMore = () => openSheet(isInbox ? { kind: 'inbox-view' } : { kind: 'box-menu', box });
+  const desk = () =>
+    el(
+      'section',
+      { class: 'screen screen--plain', 'aria-label': title },
+      listHead({ title, status, input, onFilter: isInbox ? () => openSheet({ kind: 'inbox-filter' }) : null, onMore: openMore }),
+      el('main', { class: 'page' }, empty, list),
+      capsule,
+    );
+
+  const phone = () => el(
     'section',
     { class: 'screen screen--plain', 'aria-label': title },
     nav({
       start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }),
       title,
-      end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet(isInbox ? { kind: 'inbox-view' } : { kind: 'box-menu', box }) }),
+      end: glassCircle({ icon: 'more', label: 'その他', onClick: openMore }),
     }),
     el('main', { class: 'page' }, el('h1', { class: 'large-title', text: title }), status, chips, empty, list),
     capsule,
@@ -172,6 +184,7 @@ export function boxView(state, box) {
       glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() }),
     ),
   );
+  const node = deskMode() === 'one' ? phone() : desk();
 
   // 受信で、一番上にいるときだけ、行を新しい状態に組み直す。下にいるときは「新しい投稿」の知らせだけを更新する
   const onScroll = () => {

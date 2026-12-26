@@ -2,7 +2,7 @@
 import { el, icon } from './dom.js';
 import { avatarTransitionName, httpsUrl, initialOf, timeLabel } from './format.js';
 import { goBack, replaceHash } from './history.js';
-import { isDesktop, isSideBySide } from './panes.js';
+import { deskMode, isDesktop } from './panes.js';
 import { dropPicture, keepPicture } from './pictures.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -66,7 +66,7 @@ export function glassCircle({ icon: name, label, href, onClick, pressed, key }) 
         onclick: (event) => {
           event.preventDefault();
           // 並べているときは、右の投稿の履歴に関わらず、左の一覧をすぐ親に替える
-          if (isSideBySide()) replaceHash(href, 'back');
+          if (deskMode() === 'three') replaceHash(href, 'back');
           else goBack(href);
         },
       },

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { DESKTOP, SIDE_BY_SIDE } from '../../app/panes.js';
+import { DESKTOP, THREE, TWO } from '../../app/panes.js';
 
 // 画面のファイルは、読み込むときに今の場所を見るので、先に置く
 globalThis.location ??= { hash: '', href: 'https://post.atwig.xyz/', origin: 'https://post.atwig.xyz', hostname: 'post.atwig.xyz', protocol: 'https:' };
@@ -39,12 +39,18 @@ test('行を選ぶ：見えている最初の行から始め、端で止まる',
   assert.equal(nextIndex(5, 0, -1), 0);
 });
 
-test('CSS：重ねたときの反応と並べる形は、マウスの画面の中だけに書く（iPhone に当たらない）', async () => {
-  const css = await readFile(new URL('../../app/app.css', import.meta.url), 'utf8');
-  const start = css.indexOf(`@media ${DESKTOP} {`);
-  assert.ok(start > 0);
-  const end = css.indexOf('\n}\n', start);
-  const outside = css.slice(0, start) + css.slice(end);
-  assert.equal(/:hover|\.pane|data-split/.test(outside.replace(/\/\*[\s\S]*?\*\//g, '')), false);
-  assert.ok(SIDE_BY_SIDE.startsWith(DESKTOP));
+test('CSS：パソコンのスタイルは、マウスの画面にだけ読む（iPhone に当たらない）', async () => {
+  const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const html = await read('index.html');
+  assert.ok(html.includes(`<link rel="stylesheet" href="app/desktop.css" media="${DESKTOP}">`));
+  const css = (await read('app/app.css')).replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal(/:hover|\.pane|data-desk/.test(css), false);
+  assert.ok(TWO.startsWith(DESKTOP) && THREE.startsWith(DESKTOP));
+});
+
+test('CSS：desktop.css も、色と余白を変数で書く', async () => {
+  const css = (await readFile(new URL('../../app/desktop.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal(/#[0-9a-fA-F]{3,8}\b|\b(rgb|hsl)a?\(/.test(css.replace(/#app\b/g, '')), false);
+  const pixels = [...css.matchAll(/(\d*\.?\d+)px\b/g)].map((match) => match[1]);
+  assert.deepEqual(pixels.filter((value) => !['0.5', '1', '2'].includes(value)), []);
 });

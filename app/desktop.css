@@ -1,0 +1,483 @@
+/* パソコンの画面（foundation.desktop）。index.html の media で、マウスやトラックパッドで使う画面にだけ読む。iPhone と iPad には当たらない。
+   色・角丸・余白・時間は、app.css と同じく tokens.css の変数で書く。
+   幅で列の数が変わる：html の data-desk が two（行き先と画面）か three（行き先・一覧・読む画面）。付いていなければ1枚 */
+
+html {
+  /* シートを開いて文書を止めたとき、スクロールバーの分だけ横にずれないように */
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--label-tertiary) transparent;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+/* ── 重ねたとき・選んでいるとき：灰色の面だけで示す ── */
+
+.rows {
+  margin: 0 calc(-1 * var(--gap-sm));
+}
+
+.row {
+  padding-right: var(--gap-sm);
+  padding-left: 0;
+  border-radius: var(--radius-surface);
+}
+
+.row:hover,
+.popover__item:hover {
+  background: var(--surface-quote);
+}
+
+.row:active,
+.row[aria-current="true"],
+.cell:hover,
+.sheet__item:not(:disabled):hover,
+.emoji-button:hover,
+.chip:not([aria-selected="true"]):hover,
+.button--quiet:not(:disabled):hover,
+.suggest__row:hover {
+  background: var(--surface-pressed);
+}
+
+.row:focus-visible,
+.cell:focus-visible {
+  outline-offset: -2px;
+}
+
+.group {
+  padding: 0 var(--gap-sm);
+}
+
+.cell,
+button.cell {
+  padding: 0 var(--gap-sm);
+  border-radius: var(--radius-surface);
+}
+
+.button--primary:not(:disabled):hover,
+.send:not(:disabled):hover {
+  background: var(--tint-pressed);
+}
+
+.button--text:not(:disabled):hover,
+.toolbar__button:not(:disabled):hover,
+.stepper__button:not(:disabled):hover,
+.more:hover,
+.tool:hover,
+.account__toggle:hover {
+  border-radius: var(--radius-control);
+  background: var(--surface-pressed);
+}
+
+.glass--circle:not(:disabled):hover,
+button.glass--capsule:not(:disabled):hover {
+  background: var(--surface-pressed);
+}
+
+.account__name:hover,
+.from__link:hover .from__name,
+.person-row:hover .person-row__name {
+  text-decoration: underline;
+  text-underline-offset: 0.125em;
+}
+
+/* 写真1枚：縦長でも、画面の高さに収める */
+.reader__photo {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.reader__photo img {
+  width: auto;
+  max-width: 100%;
+  max-height: 70dvh;
+  border-radius: var(--radius-surface);
+}
+
+.reader__video video {
+  max-height: 70dvh;
+}
+
+/* ── シート：下からではなく、画面の中央に出す ── */
+
+dialog.sheet:not(.sheet--popover) {
+  inset: 0;
+  width: min(var(--dialog), calc(100% - 2 * var(--gap-lg)));
+  height: fit-content;
+  max-height: calc(100dvh - 2 * var(--gap-lg));
+  margin: auto;
+  border-radius: var(--radius-surface);
+}
+
+dialog.sheet:not(.sheet--popover)[open] {
+  animation: popover-in var(--dur-normal) var(--ease);
+}
+
+dialog.sheet .grabber {
+  display: none;
+}
+
+dialog.sheet:not(.sheet--popover) .sheet__inner {
+  padding-top: var(--gap-lg);
+}
+
+dialog.sheet.compose,
+dialog.sheet.compose--short {
+  inset: 0;
+  width: min(var(--column), calc(100% - 2 * var(--gap-lg)));
+  height: min(var(--column), calc(100dvh - 2 * var(--gap-lg)));
+  max-height: none;
+}
+
+dialog.sheet.compose .sheet__inner {
+  padding-top: 0;
+}
+
+.compose .page::after {
+  display: none;
+}
+
+/* ── 枠：いちばん上の帯、行き先の列 ── */
+
+html[data-desk] {
+  --side-now: var(--pane-side);
+  --read-left: var(--side-now);
+}
+
+html[data-side-closed][data-desk] {
+  --side-now: 0rem;
+}
+
+html[data-desk="three"] {
+  --read-left: calc(var(--side-now) + var(--pane-list));
+}
+
+.desk-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  box-sizing: border-box;
+  height: var(--bar);
+  padding: 0 var(--gap-md) 0 var(--gap-sm);
+  border-bottom: 0.5px solid var(--separator);
+  background: var(--bg-side);
+}
+
+.desk-bar__icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-app-icon);
+}
+
+.desk-bar__name {
+  flex: 1;
+  font: var(--text-section);
+}
+
+.desk-bar__me {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+
+.desk-bar__me:hover {
+  background: var(--surface-pressed);
+}
+
+.avatar--me {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.tool {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--label);
+}
+
+.pane {
+  position: fixed;
+  top: var(--bar);
+  bottom: 0;
+  box-sizing: border-box;
+  border-right: 0.5px solid var(--separator);
+}
+
+.pane--side {
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--pane-side);
+  padding: var(--gap-md) var(--gap-sm);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  background: var(--bg-side);
+}
+
+html[data-side-closed] .pane--side {
+  display: none;
+}
+
+.side__item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--gap-md);
+  height: 2.125rem;
+  padding: 0 var(--gap-md);
+  border-radius: var(--radius-surface);
+  color: var(--label);
+  font: var(--text-body);
+  text-decoration: none;
+}
+
+.side__item--child {
+  padding-left: calc(var(--gap-md) + var(--gap-xl));
+}
+
+.side__item:hover {
+  background: var(--surface-quote);
+}
+
+.side__item[aria-current="page"] {
+  background: var(--surface-pressed);
+}
+
+.side__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.side__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.side__count {
+  color: var(--label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.side__edit {
+  flex: none;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: var(--gap-sm) var(--gap-md);
+  border: 0;
+  border-radius: var(--radius-surface);
+  background: transparent;
+  color: var(--label-secondary);
+  font: var(--text-label);
+}
+
+.side__edit:hover {
+  background: var(--surface-quote);
+}
+
+/* ── 一覧と、読む画面 ── */
+
+/* 3列の一覧。この列の中だけがスクロールする */
+.pane--list {
+  left: var(--side-now);
+  width: var(--pane-list);
+  background: var(--bg-plain);
+  /* 中の固定の要素（「新しい投稿」）を、画面ではなくこの列に合わせる */
+  contain: layout;
+}
+
+.pane--list > .screen {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.pane--main,
+.pane--read {
+  margin-left: var(--read-left);
+  padding-top: var(--bar);
+}
+
+.pane--main > .screen,
+.pane--read > .screen {
+  min-height: calc(100dvh - var(--bar));
+}
+
+html[data-desk] #app .page {
+  padding: var(--gap-sm) var(--gap-lg) var(--gap-xl);
+}
+
+html[data-desk] #app .page.reader {
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: var(--gap-xl);
+}
+
+/* 上の帯：3列の一覧では列の上に、ほかでは、いちばん上の帯のすぐ下に留まる */
+html[data-desk] #app .nav,
+.list-head {
+  position: sticky;
+  top: var(--bar);
+  z-index: 2;
+  background: var(--bg-plain);
+}
+
+html[data-desk] .pane--list .nav,
+.pane--list .list-head {
+  top: 0;
+}
+
+html[data-desk] #app .nav {
+  box-sizing: border-box;
+  min-height: 3rem;
+  padding: 0 var(--gap-md);
+  pointer-events: auto;
+}
+
+html[data-desk] #app .nav--tools {
+  border-bottom: 0.5px solid var(--separator);
+}
+
+html[data-desk] .nav--tools > .nav__slot {
+  display: flex;
+}
+
+html[data-desk] .toolbar__button:disabled {
+  color: var(--label-tertiary);
+  cursor: default;
+}
+
+.nav__slot--end {
+  justify-content: flex-end;
+}
+
+/* 浮かせないので、ガラスにしない */
+html[data-desk] #app .nav .glass {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+html[data-desk] #app .nav .glass--circle:hover {
+  background: var(--surface-pressed);
+}
+
+/* 操作は上に集めたので、下のバーは置かない */
+html[data-desk] .dock {
+  display: none;
+}
+
+.list-head {
+  padding: var(--gap-sm) var(--gap-lg) var(--gap-xs);
+}
+
+.list-head .search {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  box-sizing: border-box;
+  padding: 0 var(--gap-md);
+  border-radius: var(--radius-control);
+  background: var(--surface-quote);
+}
+
+.list-head .search:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.list-head__row {
+  display: flex;
+  align-items: center;
+  padding-top: var(--gap-md);
+}
+
+.list-head__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-head .large-title,
+.list-head .status {
+  margin: 0;
+}
+
+/* となりに中身が見えているので、行の「›」は要らない */
+.pane--list .row__chevron {
+  display: none;
+}
+
+html[data-desk] .dot {
+  margin-top: 0.8rem;
+}
+
+/* キーで選んだ行が、留まっている見出しの下に隠れないように */
+.row {
+  scroll-margin: 8rem 0 var(--gap-lg);
+}
+
+.pane--list .glass--capsule.new-posts {
+  top: calc(var(--gap-sm) + 7rem);
+}
+
+.pane--main .glass--capsule.new-posts {
+  top: calc(var(--bar) + 7rem);
+  left: calc(var(--read-left) + (100% - var(--read-left)) / 2);
+}
+
+.pane__none {
+  display: flex;
+  flex-direction: column;
+}
+
+.pane__empty {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  margin: 0;
+  color: var(--label-secondary);
+  font: var(--text-section);
+}
+
+/* 操作の結果の一行は、読む画面の下の真ん中に出す */
+html[data-desk] .notice-line {
+  right: var(--gap-xl);
+  bottom: var(--gap-xl);
+  left: calc(var(--read-left) + var(--gap-xl));
+  width: fit-content;
+  margin: 0 auto;
+}
+
+/* 表示オプション：一覧の「…」のすぐ下 */
+html[data-desk] dialog.sheet--popover {
+  top: calc(var(--bar) + 6.5rem);
+  right: var(--gap-lg);
+}
+
+html[data-desk="three"] dialog.sheet--popover {
+  right: auto;
+  left: calc(var(--read-left) - 16rem - var(--gap-lg));
+}

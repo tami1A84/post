@@ -36,6 +36,9 @@ export function nextIndex(length, current, delta, start = 0) {
 let lastSign = null; // 最後に選んだ行（読む画面から戻ったとき、そこから続ける）
 const signOf = (row) => row.dataset.key ?? row.dataset.id ?? row.getAttribute('href');
 
+// 一覧のある場所：3列なら一覧の列、2列なら右の画面、1枚ならその画面
+const area = () => document.querySelector('.pane--list') ?? document.querySelector('.pane--main') ?? document.getElementById('app');
+
 function moveFocus(list, delta) {
   const rows = [...list.querySelectorAll(ROWS)];
   const active = rows.indexOf(document.activeElement);
@@ -57,33 +60,32 @@ function move(delta) {
     pane.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
     return moved;
   }
-  const list = pane ?? document.getElementById('app');
+  const list = area();
   // 読む画面だけのときは、↑↓ を文書のスクロールに任せる
   if (!pane && list.querySelector('.reader')) return false;
   return moveFocus(list, delta);
 }
 
 function run(action, target) {
-  const area = document.querySelector('.pane--list') ?? document.getElementById('app');
   switch (action) {
     case 'next':
       return move(1);
     case 'prev':
       return move(-1);
     case 'back': {
-      const back = area.querySelector('.nav > a[href]');
+      const back = area().querySelector('.nav a.glass--circle[href]');
       back?.click();
       return Boolean(back);
     }
     case 'search': {
-      const input = area.querySelector('.search input');
+      const input = area().querySelector('.search input');
       input?.focus();
       input?.select();
       return Boolean(input);
     }
     case 'compose': {
       // 画面にある新規ポストのボタンを押すのと同じ（人の一覧では、その人へのメンションが入る）
-      const button = document.querySelector('#app .dock [aria-label="新規ポスト"]');
+      const button = document.querySelector('#app [aria-label="新規ポスト"]');
       button?.click();
       return Boolean(button);
     }

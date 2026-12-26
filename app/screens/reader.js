@@ -15,6 +15,7 @@ import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
 import { parseRoute } from '../router.js';
+import { deskMode } from '../panes.js';
 
 const SHORT_BODY = 140; // これより短い投稿は、本文を大きく出す（foundation.type）
 const LONG_PRESS_MS = 450;
@@ -358,6 +359,19 @@ function heartButton(state, id) {
   return button;
 }
 
+const moreButton = (className, onclick) => el('button', { class: className, type: 'button', 'aria-label': 'その他の操作', title: 'その他の操作', onclick }, icon('more'));
+
+// パソコンの、読む画面の上の帯：真ん中に操作。1列のときだけ、左に戻る、右に前後
+function toolbar({ back = null, tools = [], stepper = null }) {
+  return el('header', { class: 'nav nav--tools' }, el('span', { class: 'nav__slot' }, back), ...tools, el('span', { class: 'nav__slot nav__slot--end' }, stepper));
+}
+
+// パソコンで、まだ何も選んでいないときの、読む画面。操作は薄く見せて、押せなくする
+export function emptyReader() {
+  const tools = ['bookmark', 'heart', 'reply', 'more'].map((name) => el('button', { class: 'toolbar__button', type: 'button', disabled: true, 'aria-hidden': 'true' }, icon(name)));
+  return el('section', { class: 'screen screen--plain pane__none' }, toolbar({ tools }), el('p', { class: 'pane__empty', text: '投稿が選択されていません' }));
+}
+
 // 上（戻る、前後）・本文の並び・下（ツールバー）。media は本文の写真と動画（画面を開いているあいだ、同じ節点を使い続ける）
 function build(state, id, media) {
   const note = state.notes.get(id);
@@ -371,10 +385,9 @@ function build(state, id, media) {
     el('button', { class: 'stepper__button', type: 'button', 'aria-label': '前の投稿', title: '前の投稿', disabled: !prevId, onclick: () => stepTo(id, -1) }, icon('up')),
     el('button', { class: 'stepper__button', type: 'button', 'aria-label': '次の投稿', title: '次の投稿', disabled: !nextId, onclick: () => stepTo(id, 1) }, icon('down')),
   );
-  const head = nav({
-    start: glassCircle({ icon: 'back', label: '受信', href: '#/box/inbox' }),
-    end: note ? stepper : null,
-  });
+  const back = glassCircle({ icon: 'back', label: '受信', href: '#/box/inbox' });
+  const mode = deskMode();
+  const head = mode === 'one' ? nav({ start: back, end: note ? stepper : null }) : toolbar({ back: mode === 'two' ? back : null, stepper: mode === 'two' ? stepper : null });
   if (!note) {
     const text = status === 'done' ? '投稿を読めませんでした。少し待ってから、開き直してください。' : '読んでいます…';
     return { head, content: [el('p', { class: 'empty', role: 'status', text })], dock: null };
@@ -390,6 +403,7 @@ function build(state, id, media) {
   const compose = glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() });
   compose.classList.add('dock__end');
 
+  const more = () => openSheet({ kind: 'note-menu', id });
   const body = bodyNodes(state, note);
   const content = [
     quoteNode(state, note, status),
@@ -399,9 +413,14 @@ function build(state, id, media) {
     ...cardNodes(note.content),
     ...quotedNodes(state, note),
     reactionsNode(state, id),
-    el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', title: 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
+    mode === 'one' ? moreButton('more', more) : null,
     repliesNode(state, id),
   ];
+  // パソコン：操作は、下のバーではなく、上の帯にまとめる（foundation.desktop）
+  if (mode !== 'one') {
+    const tools = [bookmark, heartButton(state, id), reply, moreButton('toolbar__button', more)];
+    return { head: toolbar({ back: mode === 'two' ? back : null, tools, stepper: mode === 'two' ? stepper : null }), content, dock: null };
+  }
   const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), reply), compose);
   return { head, content, dock };
 }

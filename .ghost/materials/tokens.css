@@ -85,9 +85,12 @@
   --unread-dot: 10px;           /* 未読の点 */
   --icon: 22px;                 /* 線のアイコン。線は1.75px */
 
-  /* ── パソコンの広い画面（foundation.desktop） ── */
-  --pane-list: 24rem;           /* 並べたときの、左の一覧の幅。iPhone の画面とほぼ同じ */
-  --column: 40rem;              /* 本文と一枚の画面の、いちばん広い幅 */
+  /* ── パソコンの画面（foundation.desktop） ── */
+  --bg-side: #F7F7FA;           /* 行き先の列と、いちばん上の帯の地 */
+  --bar: 2.75rem;               /* いちばん上の帯の高さ */
+  --pane-side: 13.5rem;         /* 行き先の列の幅 */
+  --pane-list: 24rem;           /* 一覧の列の幅。iPhone の画面とほぼ同じ */
+  --column: 40rem;              /* 本文の、いちばん広い幅 */
   --dialog: 28rem;              /* 中央に出すシートの幅 */
 
   /* ── モーション：時間は3つ、イージングは1つ ── */
@@ -107,6 +110,7 @@
   :root {
     --bg-plain: #000000;
     --bg-grouped: #000000;
+    --bg-side: #121214;
     --surface: #1C1C1F;
     --surface-pressed: #2C2C30;
     --surface-quote: #1C1C1F;
@@ -130,6 +134,23 @@
     --glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
     --glass-fallback: #2A2A2E;
   }
+}
+
+/* パソコンで列に分けているあいだ（main.js が html に data-desk を付ける）。指ではなくマウスで押すので、字と部品を小さくする */
+:root[data-desk] {
+  --text-large-title: 700 1.375rem/1.2 var(--font-ui);
+  --text-headline: 600 0.9375rem/1.3 var(--font-ui);
+  --text-body: 400 0.9375rem/1.45 var(--font-ui);
+  --text-reading: 400 1.0625rem/1.7 var(--font-ui);
+  --radius-surface: 12px;
+  --hit-min: 36px;
+  --nav-button: 36px;
+  --dock-button: 40px;
+  --search-bar: 36px;
+  --row-mailbox: 44px;
+  --avatar-row: 36px;
+  --avatar-reader: 40px;
+  --icon: 20px;
 }
 
 @media (prefers-contrast: more) {
