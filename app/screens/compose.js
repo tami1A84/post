@@ -2,6 +2,7 @@
 // 本文の入力は、この画面の中で持つ（入力のたびに状態を組み直すと、キーボードと文字が乱れるため）。
 // 「@」の候補は、フォローしている人の名前。選ぶと本文に「@名前」を入れ、送るときに nostr:npub と p タグへ変える。
 // 写真は、選んで「写真を送る」を押すと、ご自身のサーバー一覧（kind:10063、Blossom。なければ規定のサーバー）の先頭から送られ、送れたら欄に画像を出す（URL は文字では出さず、送るとき本文の末尾に付く。upload.js）。
+// 動画も同じ欄と流れで送る（名前は photo のまま。video が true のもの）。見本は、押すと再生できる動画で出す。
 // 時計のボタンで、送る日時の欄を出すと、↑ は「予約」になる（schedule-flow.js）。欄をやめると、すぐ送る ↑ に戻る。
 // 写真を送り終わるまで、送信は押せない。キーボードが出ても、シートは見えている場所（visualViewport）に合わせる。見出し・× ↑ は見えたまま、下端をキーボードの上に置く。
 import { el, icon } from '../dom.js';
@@ -11,6 +12,8 @@ import { closeCompose, keepDraft, noteEmojiUse, sendPhoto, sendPost } from '../a
 import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
 import { fromLocalInput, toLocalInput } from '../format.js';
 import { ACCEPT, uploadErrorText } from '../upload.js';
+import { isVideoFile } from '../video.js';
+import { isVideoUrl } from '../content.js';
 import { customEmojisOf, insertShortcode, nameOf, pictureOf, profileOf, rankCustomEmojis } from '../model.js';
 import { glyphNode, headOf } from './rows.js';
 import { openSheet } from './sheets.js';
@@ -21,6 +24,7 @@ const MAX_SUGGEST = 6;
 const SHORT_VIEW = 480;
 const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
+const CLIP_BROKEN = 'この動画の見本は、この端末では出せません。';
 
 let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, query, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
 
@@ -264,7 +268,7 @@ function onPicked(event) {
   const file = input.files?.[0];
   input.value = ''; // 同じ写真を、選び直せるように
   if (!file || view.photo?.busy) return;
-  setPhoto({ file, preview: URL.createObjectURL(file), url: null, busy: false, error: '' });
+  setPhoto({ file, video: isVideoFile(file), preview: URL.createObjectURL(file), url: null, busy: false, error: '' });
 }
 
 // 欄の写真を替える。替える前の、端末の中の見本は、ここで片づける
@@ -305,7 +309,7 @@ function sendPickedPhoto() {
 function finishPhoto(token, photo, { url, error }) {
   if (!view || view.token !== token || view.photo !== photo) {
     // 写真の欄を離れたあとに届いた。送れていれば、写真は公開されているので、下書きに残して続きから送れるようにする
-    if (typeof url === 'string' && url !== '') keepDraft({ text: '', replyTo: null, quote: null, mentions: [], photoUrl: url }, '写真は送ってあります。下書きに残しました。');
+    if (typeof url === 'string' && url !== '') keepDraft({ text: '', replyTo: null, quote: null, mentions: [], photoUrl: url }, `${photo.video ? '動画' : '写真'}は送ってあります。下書きに残しました。`);
     else update({ ui: { ...getState().ui, notice: uploadErrorText(error) } });
     return;
   }
@@ -319,6 +323,7 @@ function finishPhoto(token, photo, { url, error }) {
   }
   releasePreview(photo);
   photo.preview = url;
+  photo.broken = false;
   photo.url = url;
   photo.busy = false;
   photo.error = '';
@@ -333,11 +338,14 @@ function renderPhoto() {
   const row = view.attach.row;
   row.hidden = !photo;
   view.addPhoto.disabled = photo?.busy ?? false;
+  showClip(photo?.video ? photo : null);
   if (!photo) return;
   const ready = Boolean(photo.url);
   row.classList.toggle('compose__attach--ready', ready);
-  const message = photo.error || (photo.busy ? PHOTO_BUSY : '');
-  view.attach.thumb.src = photo.preview;
+  const message = photo.error || (photo.busy ? PHOTO_BUSY : photo.broken ? CLIP_BROKEN : '');
+  view.attach.thumb.hidden = photo.video;
+  if (!photo.video) view.attach.thumb.src = photo.preview;
+  view.attach.send.textContent = photo.video ? '動画を送る' : '写真を送る';
   view.attach.text.textContent = message;
   view.attach.text.hidden = message === '';
   view.attach.send.hidden = ready;
@@ -345,11 +353,35 @@ function renderPhoto() {
   view.attach.cancel.disabled = photo.busy;
 }
 
+// 動画の見本。欄を描き直しても、同じ動画なら読み直さない（再生が止まらないように）。動画でなければ片づける
+function showClip(photo) {
+  const { clip } = view.attach;
+  clip.hidden = !photo || Boolean(photo.broken);
+  clip.controls = Boolean(photo?.url);
+  // iPhone の Safari は、再生するまで最初の絵を出さない。少しだけ先の位置を指すと出す
+  const src = photo ? `${photo.preview}#t=0.001` : null;
+  if (clip.getAttribute('src') === src) return;
+  if (src) {
+    clip.setAttribute('src', src);
+    return;
+  }
+  clip.removeAttribute('src');
+  clip.load();
+}
+
+// 見本を出せない動画（この端末で再生できない形式など）。送ることはできる
+function onClipError() {
+  const photo = view?.photo;
+  if (!photo?.video || !view.attach.clip.hasAttribute('src')) return;
+  photo.broken = true;
+  renderPhoto();
+}
+
 // 下書きに残した、送り終わった写真（https だけ使う）。開いたときは、そのまま画像として出す
 function restoredPhoto(value) {
   if (typeof value !== 'string') return null;
   try {
-    return new URL(value).protocol === 'https:' ? { file: null, preview: value, url: value, busy: false, error: '' } : null;
+    return new URL(value).protocol === 'https:' ? { file: null, video: isVideoUrl(value), preview: value, url: value, busy: false, error: '' } : null;
   } catch {
     return null;
   }
@@ -371,7 +403,7 @@ function openView(compose, state) {
   const notice = el('p', { class: 'sheet__notice', role: 'status' });
   // 写真は、見えない入力（ファイルの選択）を、写真のボタンから開く
   const picker = el('input', { type: 'file', accept: ACCEPT, hidden: true, onchange: onPicked });
-  const addPhoto = el('button', { class: 'glass glass--circle compose__photo', type: 'button', 'aria-label': '写真を添える', onclick: () => picker.click() }, icon('image'));
+  const addPhoto = el('button', { class: 'glass glass--circle compose__photo', type: 'button', 'aria-label': '写真か動画を添える', onclick: () => picker.click() }, icon('image'));
   // カスタム絵文字：ご自身の一覧があるときだけボタンを出す。押すと、一覧を写真のボタンの上に一段で出す（もう一度押すと閉じる）
   const emojiToggle = el(
     'button',
@@ -406,6 +438,7 @@ function openView(compose, state) {
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
   // 写真の欄。選んだ見本と、送る・取り消す。送り終わったら、画像を出す
   const thumb = el('img', { class: 'compose__thumb', alt: '選んだ写真', referrerpolicy: 'no-referrer' });
+  const clip = el('video', { class: 'compose__thumb', 'aria-label': '選んだ動画', preload: 'metadata', playsinline: true, hidden: true, onerror: () => onClipError() });
   const attachText = el('p', { class: 'compose__attach-text', role: 'status' });
   const attachSend = el('button', { class: 'button button--primary', type: 'button', onclick: () => sendPickedPhoto() }, '写真を送る');
   const attachCancel = el('button', { class: 'button button--text', type: 'button', onclick: () => removePhoto() }, '取り消す');
@@ -413,6 +446,7 @@ function openView(compose, state) {
     'div',
     { class: 'compose__attach', hidden: true },
     thumb,
+    clip,
     el('div', { class: 'compose__attach-body' }, attachText, el('div', { class: 'compose__attach-actions' }, attachSend, attachCancel)),
   );
 
@@ -450,6 +484,7 @@ function openView(compose, state) {
     ),
   );
   dialog.addEventListener('cancel', (event) => {
+    if (event.target !== dialog) return; // ファイル選びをやめたときの cancel も、ここまで上がってくる
     event.preventDefault();
     requestClose();
   });
@@ -471,7 +506,7 @@ function openView(compose, state) {
 
   // 見えている場所（visualViewport）に、シートを合わせる。キーボードが出ると、見えている場所はずれたり縮んだりする。
   // 上端は、見えている場所の上端から 2.75rem 下（キーボードが出ているあいだは 8px。ステータスバーの下に置く。CSS の dialog.sheet.compose と .compose--short）。高さは、見えている場所の高さから同じだけ引く。
-  // 見出しと × は見えたまま、写真を添えるボタンがキーボードの上に来る
+  // 見出しと × は見えたまま、写真か動画を添えるボタンがキーボードの上に来る
   const viewport = window.visualViewport;
   const place = () => {
     const height = viewport ? viewport.height : window.innerHeight;
@@ -522,9 +557,9 @@ function openView(compose, state) {
     busy: false, // 予約しているあいだ（閉じない・書き換えない）
     emojiKey: null, // 一覧の中身（前と同じなら、並べ直さない）
     query: null,
-    photo: restoredPhoto(compose.photoUrl), // 選んだ写真 { file, preview, url, busy, error }（url があれば、送り終わった写真）
+    photo: restoredPhoto(compose.photoUrl), // 選んだ写真 { file, video, preview, url, busy, error, broken }（url があれば、送り終わった写真）
     addPhoto,
-    attach: { row: attach, thumb, text: attachText, send: attachSend, cancel: attachCancel },
+    attach: { row: attach, thumb, clip, text: attachText, send: attachSend, cancel: attachCancel },
     reveal,
     dispose: () => {
       viewport?.removeEventListener('resize', onViewportResize);

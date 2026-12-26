@@ -1586,7 +1586,7 @@ dialog.sheet--popover .sheet__title {
 }
 
 /* キーボードが出ると、見えている場所（visualViewport）がずれたり縮んだりする。シートは、その見えている場所に合わせる（compose.js の place が --view-top と --view-height を入れる）。
-   上端は見えている場所の上端から 2.75rem 下、高さは見えている場所の高さから同じだけ引く。見出しと × は見えたまま、下端（写真を添える）がキーボードの上に来る。
+   上端は見えている場所の上端から 2.75rem 下、高さは見えている場所の高さから同じだけ引く。見出しと × は見えたまま、下端（写真か動画を添える）がキーボードの上に来る。
    dialog.sheet の inset に負けないよう、セレクタは dialog.sheet.compose */
 dialog.sheet.compose {
   top: calc(var(--view-top) + 2.75rem);

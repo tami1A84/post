@@ -5,7 +5,7 @@ import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
 import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, scheduledCount, symbolOf } from '../model.js';
-import { glyphNode, headOf } from './rows.js';
+import { glyphNode, headOf, mediaOnlyText } from './rows.js';
 import { scheduleLabel, shortNpub } from '../format.js';
 import { cardState, invitationLink } from '../article.js';
 import { KIND } from '../write.js';
@@ -667,7 +667,7 @@ function scheduledBody(s, sheet) {
     title,
     nodes: [
       text(lead, 'sheet__text sheet__text--strong'),
-      text(headOf(found.draft.text) || '（写真のみ）'),
+      text(headOf(found.draft.text) || mediaOnlyText(found.draft.photoUrl)),
       found.state === 'unsure' && !waiting ? text('予約できたか、まだ確かめられていません。') : null,
       notice(message),
       actionsOf(

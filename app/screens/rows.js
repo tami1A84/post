@@ -3,7 +3,7 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { avatarTransitionName, scheduleLabel, timeLabel } from '../format.js';
-import { rowSummaryOf } from '../content.js';
+import { isVideoUrl, rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
 import { markOpenRow } from '../panes.js';
@@ -258,6 +258,9 @@ export function reactionRow(state, row, { swipe = null } = {}) {
   return swipe ? attachSwipe(node, swipe) : node;
 }
 
+// 本文がなく、写真か動画だけの下書きや予約の、本文の代わりの文
+export const mediaOnlyText = (url) => (isVideoUrl(url) ? '（動画のみ）' : '（写真のみ）');
+
 // 下書きの行（押すと、新規ポストのシートで続きを書ける）
 export function draftRow(state, row, onOpen) {
   const draft = row.draft;
@@ -271,7 +274,7 @@ export function draftRow(state, row, onOpen) {
       'span',
       { class: 'row__text' },
       el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: title }), el('time', { class: 'row__time', text: timeLabel(row.at) }), el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron'))),
-      el('span', { class: 'row__body', text: headOf(draft.text) || (draft.photoUrl ? '（写真のみ）' : '（本文なし）') }),
+      el('span', { class: 'row__body', text: headOf(draft.text) || (draft.photoUrl ? mediaOnlyText(draft.photoUrl) : '（本文なし）') }),
     ),
   );
 }
