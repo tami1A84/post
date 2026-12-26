@@ -8,11 +8,15 @@ import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeView } from './screens/welcome.js';
 import { mailboxesView } from './screens/mailboxes.js';
 import { boxView, personView } from './screens/box.js';
-import { readerView } from './screens/reader.js';
+import { emptyReader, readerView } from './screens/reader.js';
 import { renderSheets } from './screens/sheets.js';
 import { renderCompose } from './screens/compose.js';
 import { keysView } from './screens/keys.js';
 import * as keys from './keys.js';
+import { el } from './dom.js';
+import { THREE, TWO, deskMode, listScrollY, setOpenNote } from './panes.js';
+import { deskFrame } from './screens/desk.js';
+import { startShortcuts } from './shortcuts.js';
 import { pageScrollY } from './scroll-lock.js';
 import { followVisualViewport } from './keyboard.js';
 import { rememberTarget } from './after-signin.js';
@@ -20,7 +24,17 @@ import { rememberTarget } from './after-signin.js';
 const app = document.getElementById('app');
 const scrollMemory = new Map(); // 経路 → 離れたときのスクロール位置（戻ったときに、そこへ戻す）
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let mounted = null; // { key, view }
+// 画面を置く場所。ふだんは一つ（single）。パソコンでは、上の帯と行き先の列（desk）のとなりに置く（foundation.desktop）。
+// 2列なら右の画面（mainPane）、3列なら一覧（listPane）と読む画面（readPane）。
+// mounted は { key, view }
+const single = { host: app, mounted: null };
+const mainPane = { host: el('div', { class: 'pane--main' }), mounted: null };
+const listPane = { host: el('div', { class: 'pane pane--list' }), mounted: null };
+const readPane = { host: el('div', { class: 'pane--read' }), mounted: null };
+let desk = null; // 上の帯と行き先の列（パソコンで、初めて要るときに作る）
+let mode = 'one'; // 'one' | 'two' | 'three'（panes.js）
+let listRoute = { name: 'box', box: 'inbox' }; // 最後に開いた一覧
+let readRoute = null; // 3列のとき、右に開いている投稿
 let turning = false; // 画面を切り替えている途中（終わったあとで、たまった描き直しをする）
 let queued = false;
 
@@ -68,17 +82,60 @@ function buildView(route, state) {
   }
 }
 
-function mount(route, direction) {
+const scrollOf = (slot) => (slot === listPane ? slot.mounted.view.node.scrollTop : pageScrollY());
+
+function unmount(slot) {
+  if (!slot.mounted) return;
+  scrollMemory.set(slot.mounted.key, scrollOf(slot));
+  slot.mounted.view.destroy?.();
+  slot.mounted = null;
+}
+
+function mount(slot, route, direction) {
   const key = keyOf(route);
-  if (mounted) {
-    scrollMemory.set(mounted.key, pageScrollY());
-    mounted.view.destroy?.();
-  }
+  unmount(slot);
   const view = buildView(route, getState());
-  app.replaceChildren(view.node);
-  mounted = { key, view };
-  const remembered = direction === 'back' ? scrollMemory.get(key) : undefined;
-  window.scrollTo(0, remembered ?? 0);
+  slot.host.replaceChildren(view.node);
+  slot.mounted = { key, view };
+  const top = (direction === 'back' ? scrollMemory.get(key) : undefined) ?? 0;
+  if (slot === listPane) {
+    view.node.scrollTop = top;
+    slot.host.toggleAttribute('data-scrolled', view.node.scrollTop > 40);
+  } else window.scrollTo(0, top);
+}
+
+// 同じ経路なら中身だけを組み直し、違えば画面を替える
+function show(slot, route, direction) {
+  if (slot.mounted?.key === keyOf(route)) slot.mounted.view.update?.(getState());
+  else mount(slot, route, direction);
+}
+
+// 1枚・2列・3列を切り替える（ウインドウの幅が変わったとき、サインインの前後）
+function arrange(next) {
+  if (next === mode) return;
+  for (const slot of [single, mainPane, listPane, readPane]) unmount(slot);
+  readPane.host.replaceChildren();
+  if (next !== 'one') desk ??= deskFrame();
+  const panes = { one: [], two: [mainPane.host], three: [listPane.host, readPane.host] }[next];
+  app.replaceChildren(...(next === 'one' ? [] : [desk.bar, desk.side, ...panes]));
+  if (next === 'one') delete document.documentElement.dataset.desk;
+  else document.documentElement.dataset.desk = next;
+  document.documentElement.removeAttribute('data-scrolled');
+  mode = next;
+}
+
+// 3列：一覧を替えても、右の投稿は開いたまま
+function paintThree(route, direction) {
+  // 右の投稿の印は、一覧を組み直す前に替える（組み直したときに、同じ行に付くように）
+  setOpenNote(readRoute?.id ?? null);
+  show(listPane, listRoute, direction);
+  setOpenNote(readRoute?.id ?? null);
+  if (readRoute) {
+    show(readPane, readRoute, route.name === 'note' ? direction : 'none');
+    return;
+  }
+  unmount(readPane);
+  if (!readPane.host.hasChildNodes()) readPane.host.append(emptyReader());
 }
 
 // 操作の結果の一行（「コピーしました」「下書きに残しました」など）。数秒で消える。トーストは使わない（platform.safari）。
@@ -123,15 +180,37 @@ function paint({ animate = false, direction = 'none' } = {}) {
   const { ui } = getState();
   renderNotice(ui.notice, Boolean(ui.compose));
 
-  const key = keyOf(route);
-  if (mounted && mounted.key === key) {
-    mounted.view.update?.(getState());
+  arrange(route.name === 'welcome' ? 'one' : deskMode());
+  if (mode !== 'one' && route.name === 'mailboxes') {
+    replaceHash('#/box/inbox', 'none'); // 受信ボックスは、いつも左にある
+    return;
+  }
+  if (route.name === 'note') readRoute = route;
+  else if (route.name === 'welcome') {
+    listRoute = { name: 'box', box: 'inbox' };
+    readRoute = null;
+  } else {
+    listRoute = route;
+    if (mode !== 'three') readRoute = null;
+  }
+  if (mode !== 'one') desk.update(getState(), listRoute);
+  if (mode === 'three') {
+    paintThree(route, direction);
+    return;
+  }
+  if (mode === 'two') {
+    show(mainPane, route, direction);
+    return;
+  }
+
+  if (single.mounted?.key === keyOf(route)) {
+    single.mounted.view.update?.(getState());
     return;
   }
   if (animate && !reduceMotion() && typeof document.startViewTransition === 'function') {
     document.documentElement.dataset.direction = direction;
     turning = true;
-    const transition = document.startViewTransition(() => mount(route, direction));
+    const transition = document.startViewTransition(() => mount(single, route, direction));
     transition.finished.finally(() => {
       turning = false;
       if (queued) {
@@ -141,7 +220,7 @@ function paint({ animate = false, direction = 'none' } = {}) {
     });
     return;
   }
-  mount(route, direction);
+  mount(single, route, direction);
 }
 
 function start() {
@@ -171,10 +250,23 @@ function start() {
   window.addEventListener(
     'scroll',
     () => {
-      document.documentElement.toggleAttribute('data-scrolled', pageScrollY() > 40);
+      if (mode === 'three') listPane.host.toggleAttribute('data-scrolled', listScrollY() > 40);
+      else document.documentElement.toggleAttribute('data-scrolled', pageScrollY() > 40);
     },
-    { passive: true },
+    { passive: true, capture: true }, // 並べているときは、文書ではなく一覧の列のスクロールを見る
   );
+
+  // パソコン：ウインドウの幅が変わったら、列の数を替える（foundation.desktop）
+  for (const query of [TWO, THREE]) window.matchMedia(query).addEventListener('change', () => paint());
+  // 並べて読んでいるあいだに一覧から別の投稿を開いたら、置き換える（一つずつ履歴に残すと、戻るのに何度も押すことになるため）
+  listPane.host.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const href = event.target.closest?.('a.row')?.getAttribute('href');
+    if (!href || parseRoute(location.hash).name !== 'note') return;
+    event.preventDefault();
+    replaceHash(href, 'none');
+  });
+  startShortcuts();
 
   // キーボードが出ても、シートを見えている場所に収め、入力欄を見える位置に戻す（共通部品、foundation.family）
   followVisualViewport();

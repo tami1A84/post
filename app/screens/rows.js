@@ -6,6 +6,7 @@ import { avatarTransitionName, scheduleLabel, timeLabel } from '../format.js';
 import { rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
+import { markOpenRow } from '../panes.js';
 import { customEmojiOf, emojiSegmentsOf, nameOf, pictureOf, reactionKeyOf, showPhotos } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
@@ -164,6 +165,15 @@ function photoSlot(state, props) {
   return showPhotos(state) ? [avatar(props)] : [];
 }
 
+// 一覧の行を入れ替える。キーボードで選んでいる行と、並べているときの開いている行の印は、入れ替えても残す
+export function replaceRows(list, nodes) {
+  const active = list.contains(document.activeElement) ? document.activeElement : null;
+  const sign = active?.dataset.key ?? active?.dataset.id ?? null;
+  list.replaceChildren(...nodes);
+  if (sign) [...list.querySelectorAll('.row')].find((row) => (row.dataset.key ?? row.dataset.id) === sign)?.focus({ preventScroll: true });
+  markOpenRow(list);
+}
+
 // 投稿の行（受信・送信済み・VIP・ブックマーク・人の投稿、返信）。row は model.js の行
 export function noteRow(state, row, { swipe = null } = {}) {
   const { event, id, author, unread, pending, addressed, label, mine } = row;
@@ -200,7 +210,7 @@ export function noteRow(state, row, { swipe = null } = {}) {
   ];
   const classes = ['row', unread ? 'row--unread' : '', pending ? 'row--pending' : ''].filter(Boolean).join(' ');
   const node = href
-    ? el('a', { class: classes, href, 'data-id': id }, ...children)
+    ? el('a', { class: classes, href, 'data-id': id, 'data-note': id }, ...children)
     : el('div', { class: classes, 'data-id': id }, ...children);
   return swipe ? attachSwipe(node, swipe) : node;
 }
@@ -244,7 +254,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
   const firstPicture = first ? pictureOf(state, first) : '';
   const children = [dot, ...photoSlot(state, { picture: firstPicture, name: avatarName }), content];
   const classes = ['row', 'row--reaction', row.unread ? 'row--unread' : ''].filter(Boolean).join(' ');
-  const node = href ? el('a', { class: classes, href, 'data-key': row.key }, ...children) : el('div', { class: classes, 'data-key': row.key }, ...children);
+  const node = href ? el('a', { class: classes, href, 'data-key': row.key, 'data-note': row.targetId }, ...children) : el('div', { class: classes, 'data-key': row.key }, ...children);
   return swipe ? attachSwipe(node, swipe) : node;
 }
 

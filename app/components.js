@@ -1,7 +1,8 @@
 // 画面の部品：アバター、上部のナビゲーション、ガラスのボタン、シート、読み込みの一行、ホーム画面への案内。
 import { el, icon } from './dom.js';
 import { avatarTransitionName, httpsUrl, initialOf, timeLabel } from './format.js';
-import { goBack } from './history.js';
+import { goBack, replaceHash } from './history.js';
+import { deskMode, isDesktop } from './panes.js';
 import { dropPicture, keepPicture } from './pictures.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,8 +52,11 @@ export function nav({ start = null, title = '', end = null } = {}) {
 }
 
 // 戻るボタン（href あり）は、履歴を戻る（左端のスワイプと同じ履歴）。href は、親の画面の場所として残す
-export function glassCircle({ icon: name, label, href, onClick, pressed }) {
-  const attrs = { class: 'glass glass--circle', 'aria-label': label, 'aria-pressed': pressed === undefined ? undefined : String(pressed) };
+// アイコンだけのボタンなので、マウスを重ねたら名前（と、あればキー）を出す（title）。読み上げの名前は aria-label のまま
+export const tip = (label, key) => (key ? `${label}（${key}）` : label);
+
+export function glassCircle({ icon: name, label, href, onClick, pressed, key }) {
+  const attrs = { class: 'glass glass--circle', 'aria-label': label, title: tip(label, key), 'aria-pressed': pressed === undefined ? undefined : String(pressed) };
   if (href) {
     return el(
       'a',
@@ -61,7 +65,9 @@ export function glassCircle({ icon: name, label, href, onClick, pressed }) {
         href,
         onclick: (event) => {
           event.preventDefault();
-          goBack(href);
+          // 並べているときは、右の投稿の履歴に関わらず、左の一覧をすぐ親に替える
+          if (deskMode() === 'three') replaceHash(href, 'back');
+          else goBack(href);
         },
       },
       icon(name),
@@ -97,6 +103,7 @@ function sinceLabel(at, now) {
 // ホーム画面への追加の案内（Safari のタブで開いている人に、一度だけ）。閉じたら二度と出さない
 const NOTICE_KEY = 'post.home-notice-dismissed';
 export function homeScreenNotice() {
+  if (isDesktop()) return null; // Safari の共有メニューの案内なので、パソコンでは出さない
   if (window.navigator.standalone === true || !window.matchMedia('(display-mode: browser)').matches) return null;
   try {
     if (localStorage.getItem(NOTICE_KEY)) return null;

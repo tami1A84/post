@@ -2,7 +2,7 @@
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v21';
+const VERSION = 'post-shell-v22';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -11,6 +11,7 @@ const SHELL = [
   'app/tokens.css',
   'app/app.css',
   'app/article.css',
+  'app/desktop.css',
   'app/main.js',
   'app/actions.js',
   'app/after-signin.js',
@@ -40,6 +41,7 @@ const SHELL = [
   'app/nwc-store.js',
   'app/origin.js',
   'app/passkey.js',
+  'app/panes.js',
   'app/pictures.js',
   'app/publish.js',
   'app/relay.js',
@@ -50,6 +52,7 @@ const SHELL = [
   'app/schedule-rules.js',
   'app/scroll-lock.js',
   'app/secret.js',
+  'app/shortcuts.js',
   'app/signin.js',
   'app/store.js',
   'app/sync.js',
@@ -59,6 +62,7 @@ const SHELL = [
   'app/zap-flow.js',
   'app/screens/box.js',
   'app/screens/compose.js',
+  'app/screens/desk.js',
   'app/screens/keys.js',
   'app/screens/mailboxes.js',
   'app/screens/reader.js',

@@ -26,7 +26,7 @@ materials:
   リストの下に `--dock-button` と `--safe-bottom` を足した余白を取る。
 - 下に固定する要素は `padding-bottom: calc(var(--gap-sm) + var(--safe-bottom))` で、ホームインジケーターを避ける。
 - セパレーターは0.5pxのヘアライン（`--separator`）。
-- 読む画面の本文の1行は、全角で最大40字程度に収める（iPadや横向きでは `max-width: 40em` で中央に寄せる）。
+- 読む画面の本文の1行は、全角で最大40字程度に収める（iPadや横向きでは `max-width: 40em` で中央に寄せる）。パソコンの広い画面は `foundation.desktop`。
 
 ## Never
 

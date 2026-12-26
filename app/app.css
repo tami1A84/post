@@ -1,6 +1,6 @@
 /* 「ポスト」の画面の見た目。色・角丸・余白・時間はすべて tokens.css の変数（var(--…)）で書く。
    文字の大きさは rem（Dynamic Type の基準に従う）。線の太さ・細い境界だけ px を使う。
-   スクロールは文書（body）だけ。内側に overflow のスクロールを作らない（platform.safari）。 */
+   スクロールは文書（body）だけ。内側に overflow のスクロールを作らない（platform.safari）。パソコンのスタイルは desktop.css（foundation.desktop）。 */
 
 [hidden] {
   display: none !important;
