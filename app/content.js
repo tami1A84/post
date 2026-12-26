@@ -11,6 +11,7 @@ export const EVENT_KINDS = [31922, 31923]; // カレンダーの予定（NIP-52�
 const CARD_TYPES = new Set(['article', 'event', 'address']);
 export const isCardSegment = (segment) => CARD_TYPES.has(segment.type);
 const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|heic)(?:[?#].*)?$/i;
+const VIDEO = /\.(?:mp4|m4v|mov|webm|m3u8)(?:[?#].*)?$/i;
 
 // 戻り値は { type, value, … } の列。type は text・url（href）・mention（pubkey）・note（id）・article・event・address（naddr・kind・pubkey・identifier・relays）・tag
 export function segmentsOf(text) {
@@ -66,6 +67,32 @@ export function isImageUrl(url) {
   return typeof url === 'string' && IMAGE.test(url);
 }
 
+export function isVideoUrl(url) {
+  return typeof url === 'string' && VIDEO.test(url);
+}
+
+const isMediaSegment = (segment) => segment.type === 'url' && (isImageUrl(segment.href) || isVideoUrl(segment.href));
+
+// 投稿に付いた動画の手がかり（NIP-92 の imeta タグ）。URL → { poster（止まった絵の URL）, ratio（[幅, 高さ]） }。
+// 相手が書いた値なので、poster は使う側で https を確かめ、極端な縦横比は捨てる（画面を埋めないように）
+export function videoHintsOf(tags) {
+  const hints = new Map();
+  for (const tag of Array.isArray(tags) ? tags : []) {
+    if (!Array.isArray(tag) || tag[0] !== 'imeta') continue;
+    const fields = new Map();
+    for (const entry of tag.slice(1)) {
+      const [, key, value] = /^(\S+)\s+(.+)$/.exec(String(entry)) ?? [];
+      if (key && !fields.has(key)) fields.set(key, value.trim());
+    }
+    const url = fields.get('url');
+    if (!url) continue;
+    const [, width, height] = (/^(\d{1,5})x(\d{1,5})$/.exec(fields.get('dim') ?? '') ?? []).map(Number);
+    const shape = width / height;
+    hints.set(url, { poster: fields.get('image') ?? fields.get('thumb') ?? null, ratio: shape >= 0.4 && shape <= 4 ? [width, height] : null });
+  }
+  return hints;
+}
+
 // 本文に写真の URL があるか（一覧では「写真」と書く。foundation.* の受信の行）
 export function hasImage(text) {
   return segmentsOf(text).some((segment) => segment.type === 'url' && isImageUrl(segment.href));
@@ -91,10 +118,10 @@ export function cardsOf(text) {
   return [...found.values()];
 }
 
-// 引用や一覧の頭。写真の URL と、nostr: の参照は、文字にしない（写真は別に出し、参照は引用やカードで出す）
+// 引用や一覧の頭。写真と動画の URL と、nostr: の参照は、文字にしない（写真と動画は別に出し、参照は引用やカードで出す）
 export function previewOf(text, max = 160) {
   return segmentsOf(text)
-    .filter((segment) => segment.type !== 'note' && !isCardSegment(segment) && !(segment.type === 'url' && isImageUrl(segment.href)))
+    .filter((segment) => segment.type !== 'note' && !isCardSegment(segment) && !isMediaSegment(segment))
     .map((segment) => segment.value)
     .join('')
     .replace(/\s+/g, ' ')
@@ -102,11 +129,11 @@ export function previewOf(text, max = 160) {
     .slice(0, max);
 }
 
-// 受信の行の頭：文字と、写真・リンク・長文記事・予定・引用が入っているか。これらは文字にせず、印（アイコン）で出す。
-// 写真の URL は photo、そのほかの URL は link、nostr: の長文記事は article、予定は event、そのほかの naddr は ref（印はリンクと同じ）、投稿の参照は quote。
+// 受信の行の頭：文字と、写真・動画・リンク・長文記事・予定・引用が入っているか。これらは文字にせず、印（アイコン）で出す。
+// 写真の URL は photo、動画の URL は video、そのほかの URL は link、nostr: の長文記事は article、予定は event、そのほかの naddr は ref（印はリンクと同じ）、投稿の参照は quote。
 // 印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
 export function rowSummaryOf(text, max = 160) {
-  const marks = { photo: false, link: false, article: false, event: false, ref: false, quote: false };
+  const marks = { photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false };
   const words = [];
   for (const segment of segmentsOf(text)) {
     if (segment.type === 'note') marks.quote = true;
@@ -115,6 +142,7 @@ export function rowSummaryOf(text, max = 160) {
     else if (segment.type === 'address') marks.ref = true;
     else if (segment.type === 'url') {
       if (isImageUrl(segment.href)) marks.photo = true;
+      else if (isVideoUrl(segment.href)) marks.video = true;
       else marks.link = true;
     } else words.push(segment.value);
   }

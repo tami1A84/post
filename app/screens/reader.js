@@ -1,13 +1,13 @@
 // 1件の投稿を読む画面（pattern.reader）。主役は本文。差出人と時刻は上に小さくまとめる。
 // 本文は文字として組み立てる（innerHTML は使わない）。リンクは https と nostr: の参照だけ。
 // ⌃⌄ で、いま開いている一覧の前後へ移る（置き換えるので、履歴は増えない）。
-import { el, icon } from '../dom.js';
+import { el, icon, replaceAround } from '../dom.js';
 import { avatar, glassCircle, nav } from '../components.js';
 import { getState, touch } from '../store.js';
 import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
 import { avatarTransitionName, cleanLine, fullTimeLabel, httpsUrl, photoCells } from '../format.js';
-import { cardsOf, isCardSegment, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../content.js';
+import { cardsOf, isCardSegment, isImageUrl, isVideoUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, videoHintsOf } from '../content.js';
 import { articleLink, cardState, forgetMissingCards, invitationLink } from '../article.js';
 import { parentRefOf } from '../nip10.js';
 import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
@@ -34,9 +34,9 @@ function stepTo(id, delta) {
   replaceHash(noteHref(target, note?.pubkey) ?? `#/e/${target}`, 'none');
 }
 
-// 本文に出す写真（https の画像の URL）。写真は本文の下に出すので、本文の文字にはしない
-function photoSrcOf(segment) {
-  return segment.type === 'url' && isImageUrl(segment.href) ? httpsUrl(segment.href) : null;
+// 本文に出す写真と動画（https の URL）。本文の下に出すので、本文の文字にはしない
+function mediaSrcOf(segment) {
+  return segment.type === 'url' && (isImageUrl(segment.href) || isVideoUrl(segment.href)) ? httpsUrl(segment.href) : null;
 }
 
 // 本文の参照のうち、手元にある投稿（自分自身は除く）。引用は本文の下に出すので、本文の文字にはしない
@@ -44,11 +44,11 @@ function quotedIdsOf(state, note) {
   return noteIdsOf(note.content).filter((id) => id !== note.id && state.notes.has(id));
 }
 
-// 本文の文字と、そのリンク。写真・カード（長文記事、予定など）・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
+// 本文の文字と、そのリンク。写真・動画・カード（長文記事、予定など）・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
 function bodyNodes(state, note) {
   const quoted = new Set(quotedIdsOf(state, note));
   const segments = segmentsOf(note.content);
-  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : isCardSegment(segment) || photoSrcOf(segment) !== null));
+  const hidden = segments.map((segment) => (segment.type === 'note' ? quoted.has(segment.id) : isCardSegment(segment) || mediaSrcOf(segment) !== null));
   const nodes = [];
   let shownBefore = false;
   segments.forEach((segment, index) => {
@@ -86,10 +86,10 @@ function bodyNodes(state, note) {
   return nodes;
 }
 
-// 引用の中身。長文記事や予定などを指す投稿は、受信の行と同じ印を頭に付ける（参照は文字にしないので、印がないと中身が空に見える）
+// 引用の中身。動画や、長文記事・予定などを指す投稿は、受信の行と同じ印を頭に付ける（参照は文字にしないので、印がないと中身が空に見える）
 function quoteBody(note) {
-  const { article, event, ref } = rowSummaryOf(note.content);
-  return [...markNodes({ article, event, ref }), ...textNodes(previewOf(note.content, 90), note.tags)];
+  const { video, article, event, ref } = rowSummaryOf(note.content);
+  return [...markNodes({ video, article, event, ref }), ...textNodes(previewOf(note.content, 90), note.tags)];
 }
 
 const KIND_NAMES = new Map([
@@ -185,29 +185,83 @@ function fromNode(state, note, id) {
 
 const photoImage = (src, onload) => el('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', onload });
 
-const widePhotos = new Set(); // 縦長でないと分かった写真（組み直しても、並びの形が変わらないように覚えておく）
+// 動画：最初の絵の上に再生の印を重ねる。印（面の全体）を押すと再生する。
+// 1本は、その場で再生する。並びのマスは小さいので playsinline を付けず、iPhone の全画面で再生させる（閉じたら、印に戻す）。
+// 読めない・再生できない形式のときは、元の動画へのリンクに替える（本文に URL を出さないので、ここが唯一の行き先）
+function videoNode({ src, poster, ratio }, { className, label, inline, onshape }) {
+  const video = el('video', {
+    // iPhone の Safari は、再生するまで最初の絵を出さない。少しだけ先の位置を指すと出す
+    src: poster || src.includes('#') ? src : `${src}#t=0.001`,
+    poster,
+    preload: 'metadata',
+    playsinline: inline,
+    onloadedmetadata: onshape,
+  });
+  if (inline && ratio) video.style.aspectRatio = `auto ${ratio[0]} / ${ratio[1]}`;
+  const start = () => {
+    video.controls = true;
+    play.hidden = true;
+    video.focus({ preventScroll: true });
+    // 再生を断られても、標準の操作が出ているので、そこから再生できる。読めないときは error で替える
+    video.play()?.catch(() => {});
+  };
+  const play = el('button', { class: 'video__play', type: 'button', 'aria-label': label, onclick: start }, el('span', { class: 'video__mark' }, icon('play')));
+  const frame = el('div', { class: className }, video, play);
+  if (!inline) {
+    video.addEventListener('webkitendfullscreen', () => {
+      video.pause();
+      video.controls = false;
+      play.hidden = false;
+    });
+  }
+  video.addEventListener('error', () => {
+    frame.replaceChildren(
+      el('a', { class: 'video__missing', href: src, target: '_blank', rel: 'noopener noreferrer' }, icon('video'), el('span', { text: '再生できませんでした。元の動画を開く' })),
+    );
+  });
+  return frame;
+}
 
-// 本文に写真の URL があれば、本文の下に出す（https だけ。押すと全画面で開く）。
-// 1枚は幅いっぱいで全体を、2枚以上は、角丸のひとつの面に、細いすき間で並べる（並べ方は photoCells）。
-// 2枚のマスは縦長。縦長でない写真が混ざっていたら、読めたときに正方形へ替える
-function photoNodes(content) {
-  const photos = segmentsOf(content).map(photoSrcOf).filter(Boolean);
-  if (photos.length === 0) return [];
-  if (photos.length === 1) return photos.map((src) => el('a', { class: 'reader__photo', href: src, target: '_blank', rel: 'noopener noreferrer' }, photoImage(src)));
-  const tall = photos.length === 2 && !photos.some((src) => widePhotos.has(src));
+const wideMedia = new Set(); // 縦長でないと分かった写真と動画（開き直しても、並びの形が変わらないように覚えておく）
+
+// 本文に写真や動画の URL があれば、本文の下に出す（https だけ）。写真は、押すと全画面で開く。動画は、押すと再生する。
+// 1つは幅いっぱいで全体を、2つ以上は、角丸のひとつの面に、細いすき間で、本文の順に並べる（並べ方は photoCells）。
+// 2つのマスは縦長。縦長でないものが混ざっていたら、読めたときに正方形へ替える
+function mediaNode(note) {
+  const hints = videoHintsOf(note.tags);
+  const items = segmentsOf(note.content).flatMap((segment) => {
+    const src = mediaSrcOf(segment);
+    if (!src) return [];
+    if (!isVideoUrl(segment.href)) return [{ src, video: false }];
+    const { poster, ratio } = hints.get(segment.href) ?? {};
+    return [{ src, video: true, poster: httpsUrl(poster), ratio }];
+  });
+  if (items.length === 0) return null;
+  if (items.length === 1) {
+    const [item] = items;
+    if (item.video) return videoNode(item, { className: 'reader__video', label: '動画を再生', inline: true });
+    return el('a', { class: 'reader__photo', href: item.src, target: '_blank', rel: 'noopener noreferrer' }, photoImage(item.src));
+  }
+  const tall = items.length === 2 && !items.some(({ src }) => wideMedia.has(src));
   const grid = el('div', { class: tall ? 'photos photos--tall' : 'photos' });
   const noteShape = (src) => (event) => {
-    const { naturalWidth, naturalHeight } = event.currentTarget;
-    if (naturalWidth < naturalHeight) return;
-    widePhotos.add(src);
+    const { naturalWidth, naturalHeight, videoWidth, videoHeight } = event.currentTarget;
+    if ((naturalWidth ?? videoWidth) < (naturalHeight ?? videoHeight)) return;
+    wideMedia.add(src);
     grid.classList.remove('photos--tall');
   };
-  photoCells(photos.length).forEach((cell, index) => {
-    const src = photos[index];
-    const label = `写真 ${photos.length}枚のうち${index + 1}枚目`;
-    grid.append(el('a', { class: `photos__item photos__item--${cell}`, href: src, target: '_blank', rel: 'noopener noreferrer', 'aria-label': label }, photoImage(src, noteShape(src))));
+  const mixed = items.some(({ video }) => video);
+  photoCells(items.length).forEach((cell, index) => {
+    const item = items[index];
+    const className = `photos__item photos__item--${cell}`;
+    const place = mixed ? `${items.length}件のうち${index + 1}件目` : `${items.length}枚のうち${index + 1}枚目`;
+    grid.append(
+      item.video
+        ? videoNode(item, { className, label: `動画を再生 ${place}`, inline: false, onshape: noteShape(item.src) })
+        : el('a', { class: className, href: item.src, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `写真 ${place}` }, photoImage(item.src, noteShape(item.src))),
+    );
   });
-  return [grid];
+  return grid;
 }
 
 // 本文の参照のうち手元にある投稿は、引用として本文の下に出す（押すと、その投稿を読む画面へ）
@@ -288,7 +342,8 @@ function heartButton(state, id) {
   return button;
 }
 
-function build(state, id) {
+// 上（戻る、前後）・本文の並び・下（ツールバー）。media は本文の写真と動画（画面を開いているあいだ、同じ節点を使い続ける）
+function build(state, id, media) {
   const note = state.notes.get(id);
   const status = threads.get(id);
   const index = order.indexOf(id);
@@ -305,14 +360,8 @@ function build(state, id) {
     end: note ? stepper : null,
   });
   if (!note) {
-    return [
-      head,
-      el(
-        'main',
-        { class: 'page reader' },
-        el('p', { class: 'empty', role: 'status', text: status === 'done' ? '投稿を読めませんでした。少し待ってから、開き直してください。' : '読んでいます…' }),
-      ),
-    ];
+    const text = status === 'done' ? '投稿を読めませんでした。少し待ってから、開き直してください。' : '読んでいます…';
+    return { head, content: [el('p', { class: 'empty', role: 'status', text })], dock: null };
   }
 
   const bookmarked = isBookmarked(id);
@@ -326,21 +375,19 @@ function build(state, id) {
   compose.classList.add('dock__end');
 
   const body = bodyNodes(state, note);
-  const main = el(
-    'main',
-    { class: 'page reader' },
+  const content = [
     quoteNode(state, note, status),
     fromNode(state, note, id),
     body.length ? el('article', { class: note.content.length <= SHORT_BODY ? 'reader__body reader__body--short' : 'reader__body' }, ...body) : null,
-    ...photoNodes(note.content),
+    media,
     ...cardNodes(note.content),
     ...quotedNodes(state, note),
     reactionsNode(state, id),
     el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
     repliesNode(state, id),
-  );
+  ];
   const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), reply), compose);
-  return [head, main, dock];
+  return { head, content, dock };
 }
 
 // 読む画面。開いたら、その投稿を既読にし、会話（返信・リアクション・投稿の先）を読みに行く
@@ -358,7 +405,16 @@ export function readerView(state, id) {
         touch();
       });
   });
-  const paint = (s) => node.replaceChildren(...build(s, id));
+  // 本文の写真と動画は、一度だけ作り、組み直すときも外さない（返信やリアクションが届いても、再生が止まらないように）
+  const main = el('main', { class: 'page reader' });
+  let media = null;
+  const paint = (s) => {
+    const note = s.notes.get(id);
+    if (note) media ??= mediaNode(note);
+    const { head, content, dock } = build(s, id, media);
+    replaceAround(main, content, media);
+    replaceAround(node, [head, main, dock], main);
+  };
   paint(state);
   return { node, update: paint };
 }

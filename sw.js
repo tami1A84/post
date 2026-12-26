@@ -2,7 +2,7 @@
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v20';
+const VERSION = 'post-shell-v21';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [

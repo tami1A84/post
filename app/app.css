@@ -965,7 +965,80 @@ a.sheet__item {
   height: auto;
 }
 
-/* 2枚以上の写真。角丸のひとつの面に、細いすき間で並べる（6列。マスは半分か3分の1）。マスは正方形で、はみ出す分は切り、全体は押して見る */
+/* 1本の動画。大きさが分かるまでは 16:9 で場所を取る */
+.reader__video {
+  position: relative;
+  margin: 0 0 var(--gap-lg);
+  border-radius: var(--radius-surface);
+  background: var(--surface-quote);
+  overflow: hidden;
+}
+
+.reader__video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 16 / 9;
+}
+
+/* 動画の上に重ねる再生のボタン。押せるのは面の全体で、見えるのは真ん中の丸い印。内容の上なので、ガラスにはしない */
+.video__play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.video__mark {
+  display: grid;
+  place-items: center;
+  width: var(--dock-button);
+  height: var(--dock-button);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--label);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.video__play:active .video__mark {
+  background: var(--surface-pressed);
+}
+
+.photos__item--third .video__mark {
+  width: var(--hit-min);
+  height: var(--hit-min);
+}
+
+/* 再生できなかった動画。元の動画へのリンク */
+.video__missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  box-sizing: border-box;
+  padding: var(--gap-md);
+  color: var(--label);
+  font: var(--text-label);
+  text-align: center;
+  text-decoration: none;
+}
+
+.reader__video .video__missing {
+  aspect-ratio: 16 / 9;
+}
+
+.photos__item .video__missing {
+  position: absolute;
+  inset: 0;
+}
+
+/* 2枚以上の写真と動画。角丸のひとつの面に、細いすき間で並べる（6列。マスは半分か3分の1）。マスは正方形で、はみ出す分は切り、全体は押して見る（動画は押すと再生する） */
 .photos {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -996,8 +1069,9 @@ a.sheet__item {
   aspect-ratio: 3 / 4;
 }
 
-/* 写真の大きさで、マスの大きさを変えない（読み込みの途中で、並びが崩れないように） */
-.photos__item img {
+/* 写真や動画の大きさで、マスの大きさを変えない（読み込みの途中で、並びが崩れないように） */
+.photos__item img,
+.photos__item video {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1005,7 +1079,16 @@ a.sheet__item {
   object-fit: cover;
 }
 
+/* 再生しているあいだは、切らずに全体を見せる（iPhone では全画面になるので、パソコンのため） */
+.photos__item video[controls] {
+  object-fit: contain;
+}
+
 /* 面の端で切れないよう、フォーカスの線は内側に出す */
+.video__play:focus-visible,
+.video__missing:focus-visible,
+.reader__video video:focus-visible,
+.photos__item video:focus-visible,
 .photos__item:focus-visible {
   outline-offset: -2px;
 }
@@ -1077,8 +1160,9 @@ a.sheet__item {
   -webkit-line-clamp: 3;
 }
 
-/* 本文がないとき（写真・記事・引用だけ）も、差出人の線の下に、本文と同じ間を空ける */
+/* 本文がないとき（写真・動画・記事・引用だけ）も、差出人の線の下に、本文と同じ間を空ける */
 .from + .reader__photo,
+.from + .reader__video,
 .from + .photos,
 .from + .article,
 .from + .quote {
