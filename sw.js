@@ -2,7 +2,7 @@
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v23';
+const VERSION = 'post-shell-v24';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -27,6 +27,7 @@ const SHELL = [
   'app/dom.js',
   'app/events.js',
   'app/format.js',
+  'app/here.js',
   'app/history.js',
   'app/keyboard.js',
   'app/keys.js',
@@ -116,6 +117,8 @@ self.addEventListener('fetch', (event) => {
   const path = url.pathname.replace(/^\/+/, '');
   // 長文記事のページ（/a/…）は、サーバーが組み立てる。下で扱うと、骨組みの index.html の代わりに保存してしまうので、触らない
   if (path.startsWith('a/')) return;
+  // 隅のゴーストへの取り次ぎ（here.html）も、骨組みの index.html を上書きしないように、触らない
+  if (path === 'here.html') return;
   if (request.mode !== 'navigate' && !SHELL.includes(path)) return;
   event.respondWith(respond(request));
 });

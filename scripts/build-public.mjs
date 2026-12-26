@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const out = new URL('.public/', root);
-const PUBLIC = ['index.html', 'manifest.webmanifest', 'sw.js', 'app', 'icons'];
+const PUBLIC = ['index.html', 'here.html', 'here.js', 'manifest.webmanifest', 'sw.js', 'app', 'icons'];
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
