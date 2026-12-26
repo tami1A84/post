@@ -498,6 +498,12 @@ function openView(compose, state) {
     detectMention();
     reveal();
   });
+  // パソコンのキーボード：Ctrl+Enter（Mac は ⌘+Enter）で、↑ を押したのと同じ。変換の途中と、送れないときは何もしない
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.repeat) return;
+    event.preventDefault();
+    if (!view.send.disabled) submit();
+  });
   textarea.addEventListener('click', detectMention);
   textarea.addEventListener('keyup', detectMention);
 

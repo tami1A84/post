@@ -2,16 +2,16 @@
 // 検索の入力では、画面全体を組み直さない（入力欄の文字と、キーボードの位置を保つため。行だけを組み直す）。
 import { el, icon } from '../dom.js';
 import { npubFromHex } from '../bech32.js';
-import { glassCapsule, glassCircle, nav, updateLine } from '../components.js';
+import { glassCapsule, glassCircle, nav, tip, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
-import { blockRow, draftRow, noteRow, reactionRow, scheduledRow } from './rows.js';
+import { blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
-import { pageScrollY } from '../scroll-lock.js';
+import { isSideBySide, listScrollY, scrollListToTop } from '../panes.js';
 
 // 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
 const FILTERS = Object.freeze([
@@ -34,7 +34,7 @@ const EMPTY = Object.freeze({
 
 const SCROLLED_AT = 24; // これより下にいるとき、一覧の組み直しを止める
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const scrollToTop = () => window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
+const scrollToTop = () => scrollListToTop(reduceMotion() ? 'auto' : 'smooth');
 
 // 行から、読む画面の並び（前後の移動に使う）を作る。リアクションの行は、その投稿の並びに入れる
 function readingIds(rows) {
@@ -81,6 +81,7 @@ export function boxView(state, box) {
   const searchable = box !== 'mutes' && box !== 'drafts' && box !== 'scheduled';
   let search = '';
   let shown = null; // 受信で、今表示している行の鍵（読んでいる位置では、行を入れ替えない）
+  const seen = new Set(); // 「未読のみ」のあいだに出した行の鍵（並べているとき、読んだ行を消さないため）
   let mode = ''; // フィルターと検索の組み。変わったら、行を一から組み直す
 
   const status = el('p', { class: 'status', role: 'status' });
@@ -106,6 +107,13 @@ export function boxView(state, box) {
   });
 
   const rowsOf = (s) => {
+    // 一覧と読む画面を並べているとき、「未読のみ」で開いた行がその場で消えると、次へ進めない。絞り込みを替えるまで残す
+    if (isInbox && s.ui.unreadOnly && isSideBySide()) {
+      const options = { filter: categoryOf(s), search, narrow: s.ui.narrow };
+      const unread = filterRows(s, inboxRows(s), { ...options, unreadOnly: true });
+      for (const row of unread) seen.add(row.key);
+      return filterRows(s, inboxRows(s), { ...options, unreadOnly: false }).filter((row) => seen.has(row.key));
+    }
     if (isInbox) return filterRows(s, inboxRows(s), { filter: categoryOf(s), unreadOnly: s.ui.unreadOnly, search, narrow: s.ui.narrow });
     return filterRows(s, boxRows(s, box), { search });
   };
@@ -119,10 +127,11 @@ export function boxView(state, box) {
     if (nextMode !== mode) {
       mode = nextMode;
       shown = null;
+      seen.clear();
     }
     const rows = rowsOf(s);
     let visible = rows;
-    if (isInbox && shown && pageScrollY() >= SCROLLED_AT) {
+    if (isInbox && shown && listScrollY() >= SCROLLED_AT) {
       // 読んでいる位置では、行は動かさない。表示している行の今の状態だけを反映し、新しい投稿の数を知らせる
       const byKey = new Map(rows.map((row) => [row.key, row]));
       visible = [...shown].map((key) => byKey.get(key)).filter(Boolean);
@@ -134,7 +143,7 @@ export function boxView(state, box) {
       if (capsule) capsule.hidden = true;
     }
 
-    list.replaceChildren(...visible.map((row) => rowNodeFor(s, row, { box, isInbox })).filter(Boolean));
+    replaceRows(list, visible.map((row) => rowNodeFor(s, row, { box, isInbox })).filter(Boolean));
     setReadingOrder(readingIds(visible));
     empty.hidden = visible.length > 0;
     if (!empty.hidden) {
@@ -159,22 +168,23 @@ export function boxView(state, box) {
       'footer',
       { class: 'dock' },
       isInbox ? glassCircle({ icon: 'filter', label: 'フィルター', onClick: () => openSheet({ kind: 'inbox-filter' }) }) : null,
-      input ? el('label', { class: 'glass glass--capsule search' }, icon('search'), input) : null,
-      glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() }),
+      input ? el('label', { class: 'glass glass--capsule search', title: tip('検索', '/') }, icon('search'), input) : null,
+      glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() }),
     ),
   );
 
   // 受信で、一番上にいるときだけ、行を新しい状態に組み直す。下にいるときは「新しい投稿」の知らせだけを更新する
   const onScroll = () => {
-    if (isInbox && pageScrollY() < SCROLLED_AT && capsule && !capsule.hidden) paint(getState());
+    if (isInbox && listScrollY() < SCROLLED_AT && capsule && !capsule.hidden) paint(getState());
   };
-  window.addEventListener('scroll', onScroll, { passive: true });
+  // capture：並べているときは、文書ではなく左の一覧がスクロールする
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
   paint(state);
   return {
     node,
     update: paint,
-    destroy: () => window.removeEventListener('scroll', onScroll),
+    destroy: () => window.removeEventListener('scroll', onScroll, { capture: true }),
   };
 }
 
@@ -224,7 +234,7 @@ export function personView(state, pubkey) {
     }),
     el('main', { class: 'page' }, heading, subline, follow, status, empty, list),
     // この人の一覧から書く新規ポストは、この人へのメンションを入れて開く（「メール」で人から新規メールを書くのと同じ）
-    el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openMention(pubkey) })),
+    el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openMention(pubkey) })),
   );
   const paint = (s) => {
     heading.textContent = nameOf(s, pubkey);
@@ -234,7 +244,7 @@ export function personView(state, pubkey) {
     follow.disabled = writing;
     status.textContent = loading ? 'リレーから読んでいます…' : failed ? 'リレーから読めませんでした' : '';
     const rows = filterRows(s, boxRows(s, `person:${pubkey}`), {});
-    list.replaceChildren(...rows.map((row) => noteRow(s, row)));
+    replaceRows(list, rows.map((row) => noteRow(s, row)));
     setReadingOrder(readingIds(rows));
     empty.hidden = loading || rows.length > 0;
     empty.textContent = failed ? 'この人の投稿は、まだ端末にありません。' : 'この人の投稿は、見つかりませんでした。';

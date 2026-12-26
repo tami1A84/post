@@ -14,6 +14,7 @@ import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from '
 import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
+import { parseRoute } from '../router.js';
 
 const SHORT_BODY = 140; // これより短い投稿は、本文を大きく出す（foundation.type）
 const LONG_PRESS_MS = 450;
@@ -29,9 +30,23 @@ export function setReadingOrder(ids) {
 function stepTo(id, delta) {
   const index = order.indexOf(id);
   const target = index < 0 ? undefined : order[index + delta];
-  if (!target) return;
+  if (!target) return false;
   const note = getState().notes.get(target);
   replaceHash(noteHref(target, note?.pubkey) ?? `#/e/${target}`, 'none');
+  return true;
+}
+
+// 一覧と並べているときの ↑↓（shortcuts.js）。何も開いていなければ、一覧の最初の投稿を開く。動いたら true
+export function stepReading(delta) {
+  const route = parseRoute(location.hash);
+  const at = route.name === 'note' ? order.indexOf(route.id) : -1;
+  if (at >= 0) return stepTo(route.id, delta);
+  const first = order[0];
+  if (!first) return false;
+  const hash = noteHref(first, getState().notes.get(first)?.pubkey) ?? `#/e/${first}`;
+  if (route.name === 'note') replaceHash(hash, 'none');
+  else location.hash = hash;
+  return true;
 }
 
 // 本文に出す写真と動画（https の URL）。本文の下に出すので、本文の文字にはしない
@@ -320,6 +335,7 @@ function heartButton(state, id) {
       class: 'toolbar__button',
       type: 'button',
       'aria-label': liked ? 'リアクション済み' : 'リアクション',
+      title: 'リアクション（長く押すと選べます）',
       'aria-pressed': String(liked),
       onclick: () => {
         if (longPressed) {
@@ -352,8 +368,8 @@ function build(state, id, media) {
   const stepper = el(
     'span',
     { class: 'glass glass--capsule stepper' },
-    el('button', { class: 'stepper__button', type: 'button', 'aria-label': '前の投稿', disabled: !prevId, onclick: () => stepTo(id, -1) }, icon('up')),
-    el('button', { class: 'stepper__button', type: 'button', 'aria-label': '次の投稿', disabled: !nextId, onclick: () => stepTo(id, 1) }, icon('down')),
+    el('button', { class: 'stepper__button', type: 'button', 'aria-label': '前の投稿', title: '前の投稿', disabled: !prevId, onclick: () => stepTo(id, -1) }, icon('up')),
+    el('button', { class: 'stepper__button', type: 'button', 'aria-label': '次の投稿', title: '次の投稿', disabled: !nextId, onclick: () => stepTo(id, 1) }, icon('down')),
   );
   const head = nav({
     start: glassCircle({ icon: 'back', label: '受信', href: '#/box/inbox' }),
@@ -367,11 +383,11 @@ function build(state, id, media) {
   const bookmarked = isBookmarked(id);
   const bookmark = el(
     'button',
-    { class: 'toolbar__button', type: 'button', 'aria-label': 'ブックマーク', 'aria-pressed': String(bookmarked), onclick: () => toggleBookmark(id) },
+    { class: 'toolbar__button', type: 'button', 'aria-label': 'ブックマーク', title: 'ブックマーク', 'aria-pressed': String(bookmarked), onclick: () => toggleBookmark(id) },
     icon('bookmark', bookmarked ? 'is-on' : ''),
   );
-  const reply = el('button', { class: 'toolbar__button', type: 'button', 'aria-label': '返信', onclick: () => openCompose({ replyTo: parentOf(note) }) }, icon('reply'));
-  const compose = glassCircle({ icon: 'compose', label: '新規ポスト', onClick: () => openCompose() });
+  const reply = el('button', { class: 'toolbar__button', type: 'button', 'aria-label': '返信', title: '返信', onclick: () => openCompose({ replyTo: parentOf(note) }) }, icon('reply'));
+  const compose = glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() });
   compose.classList.add('dock__end');
 
   const body = bodyNodes(state, note);
@@ -383,7 +399,7 @@ function build(state, id, media) {
     ...cardNodes(note.content),
     ...quotedNodes(state, note),
     reactionsNode(state, id),
-    el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
+    el('button', { class: 'more', type: 'button', 'aria-label': 'その他の操作', title: 'その他の操作', onclick: () => openSheet({ kind: 'note-menu', id }) }, icon('more')),
     repliesNode(state, id),
   ];
   const dock = el('footer', { class: 'dock' }, el('span', { class: 'glass glass--capsule toolbar' }, bookmark, heartButton(state, id), reply), compose);

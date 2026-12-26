@@ -1,0 +1,49 @@
+// パソコンの広い画面で、一覧と読む画面を並べるための部品（foundation.desktop）。
+// 並べるのは、マウスやトラックパッドで使う、幅 60em 以上の画面だけ。iPhone と iPad は、ここの条件に当たらない。
+// 並べているあいだは、左の一覧が .pane--list の中で、右の読む画面が文書（body）でスクロールする。
+import { pageScrollY } from './scroll-lock.js';
+
+export const DESKTOP = '(hover: hover) and (pointer: fine)';
+export const SIDE_BY_SIDE = `${DESKTOP} and (min-width: 60em)`;
+
+const matches = (query) => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+export const isDesktop = () => matches(DESKTOP);
+export const isSideBySide = () => matches(SIDE_BY_SIDE);
+
+// 並べているときの、左の一覧（スクロールする要素）。並べていなければ null
+export const listScroller = () => document.querySelector('.pane--list > .screen');
+
+export function listScrollY() {
+  const scroller = listScroller();
+  return scroller ? scroller.scrollTop : pageScrollY();
+}
+
+export function scrollListToTop(behavior) {
+  (listScroller() ?? window).scrollTo({ top: 0, behavior });
+}
+
+// 右に開いている投稿。左の一覧の、その行に印（aria-current）を付ける
+let openId = null;
+let pickedRow = null; // 押した行（同じ投稿の行が二つあるとき、押したほうに印を付ける）
+
+const signOf = (row) => row.dataset.key ?? row.dataset.id ?? null;
+
+export function pickRow(row) {
+  pickedRow = signOf(row);
+}
+
+export function setOpenNote(id) {
+  openId = id;
+  const scroller = listScroller();
+  if (scroller) markOpenRow(scroller);
+}
+
+export function markOpenRow(container) {
+  const same = [...container.querySelectorAll('[data-note]')].filter((row) => {
+    row.removeAttribute('aria-current');
+    return openId !== null && row.dataset.note === openId;
+  });
+  const row = same.find((item) => signOf(item) === pickedRow) ?? same[0] ?? null;
+  row?.setAttribute('aria-current', 'true');
+  return row;
+}

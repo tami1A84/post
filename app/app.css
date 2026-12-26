@@ -1,6 +1,6 @@
 /* 「ポスト」の画面の見た目。色・角丸・余白・時間はすべて tokens.css の変数（var(--…)）で書く。
    文字の大きさは rem（Dynamic Type の基準に従う）。線の太さ・細い境界だけ px を使う。
-   スクロールは文書（body）だけ。内側に overflow のスクロールを作らない（platform.safari）。 */
+   スクロールは文書（body）だけ。内側に overflow のスクロールを作らない（platform.safari）。例外は、パソコンで並べたときの左の一覧（foundation.desktop）。 */
 
 [hidden] {
   display: none !important;
@@ -1889,6 +1889,231 @@ dialog.sheet.compose--short .compose__dock {
   font: var(--text-label);
   text-align: center;
   pointer-events: none;
+}
+
+/* ── パソコン（foundation.desktop）。マウスやトラックパッドで使う画面だけ。iPhone と iPad には、ここから下は当たらない ──
+   幅 60em 以上では、main.js が html に data-split を付け、左に一覧（.pane--list）、右に読む画面（.pane--read）を置く */
+
+@media (hover: hover) and (pointer: fine) {
+  html {
+    /* シートを開いて文書を止めたとき、スクロールバーの分だけ横にずれないように */
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--label-tertiary) transparent;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* 一枚の画面：広げずに、中央の1列に収める。上下のバーも同じ列にそろえる */
+  .page,
+  .nav,
+  .dock {
+    --side: max(var(--inset-page), calc((100% - var(--column)) / 2));
+    padding-right: var(--side);
+    padding-left: var(--side);
+  }
+
+  .notice-line {
+    right: max(var(--inset-page), calc((100% - var(--column)) / 2));
+    left: max(var(--inset-page), calc((100% - var(--column)) / 2));
+  }
+
+  /* 重ねたとき・開いているときの行は、角丸の面で示す */
+  .rows {
+    margin: 0 calc(-1 * var(--gap-sm));
+  }
+
+  .row {
+    padding-right: var(--gap-sm);
+    padding-left: 0;
+    border-radius: var(--radius-surface);
+    scroll-margin: calc(var(--nav-button) + var(--gap-xl)) 0 calc(var(--dock-button) + var(--gap-xl));
+  }
+
+  .row:hover,
+  .popover__item:hover {
+    background: var(--surface-quote);
+  }
+
+  .row:active,
+  .row[aria-current="true"],
+  .cell:hover,
+  .sheet__item:not(:disabled):hover,
+  .emoji-button:hover,
+  .chip:not([aria-selected="true"]):hover,
+  .button--quiet:not(:disabled):hover,
+  .suggest__row:hover {
+    background: var(--surface-pressed);
+  }
+
+  .row:focus-visible,
+  .cell:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .group {
+    padding: 0 var(--gap-sm);
+  }
+
+  .cell {
+    padding: 0 var(--gap-sm);
+    border-radius: var(--radius-surface);
+  }
+
+  button.cell {
+    padding: 0 var(--gap-sm);
+  }
+
+  .button--primary:not(:disabled):hover,
+  .send:not(:disabled):hover {
+    background: var(--tint-pressed);
+  }
+
+  .button--text:not(:disabled):hover,
+  .toolbar__button:hover,
+  .stepper__button:not(:disabled):hover,
+  .more:hover,
+  .account__toggle:hover {
+    border-radius: var(--radius-control);
+    background: var(--surface-pressed);
+  }
+
+  .glass--circle:not(:disabled):hover,
+  button.glass--capsule:not(:disabled):hover {
+    background: var(--surface-pressed);
+  }
+
+  .account__name:hover,
+  .from__link:hover .from__name,
+  .person-row:hover .person-row__name {
+    text-decoration: underline;
+    text-underline-offset: 0.125em;
+  }
+
+  /* 写真1枚：縦長でも、画面の高さに収める */
+  .reader__photo {
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .reader__photo img {
+    width: auto;
+    max-width: 100%;
+    max-height: 70dvh;
+  }
+
+  .reader__video video {
+    max-height: 70dvh;
+  }
+
+  /* シート：下からではなく、画面の中央に出す */
+  dialog.sheet:not(.sheet--popover) {
+    inset: 0;
+    width: min(var(--dialog), calc(100% - 2 * var(--gap-lg)));
+    height: fit-content;
+    max-height: calc(100dvh - 2 * var(--gap-lg));
+    margin: auto;
+    border-radius: var(--radius-surface);
+  }
+
+  dialog.sheet:not(.sheet--popover)[open] {
+    animation: popover-in var(--dur-normal) var(--ease);
+  }
+
+  dialog.sheet .grabber {
+    display: none;
+  }
+
+  dialog.sheet:not(.sheet--popover) .sheet__inner {
+    padding-top: var(--gap-lg);
+  }
+
+  dialog.sheet--popover {
+    right: max(var(--inset-page), calc((100% - var(--column)) / 2));
+  }
+
+  dialog.sheet.compose,
+  dialog.sheet.compose--short {
+    inset: 0;
+    width: min(var(--column), calc(100% - 2 * var(--gap-lg)));
+    height: min(var(--column), calc(100dvh - 2 * var(--gap-lg)));
+    max-height: none;
+  }
+
+  dialog.sheet.compose .sheet__inner {
+    padding-top: 0;
+  }
+
+  .compose .page::after {
+    display: none;
+  }
+
+  /* 並べる形。左の一覧は iPhone とほぼ同じ幅で、その中だけがスクロールする。右の読む画面は文書がスクロールする */
+  .pane--list {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    width: var(--pane-list);
+    border-right: 0.5px solid var(--separator);
+    /* 中の固定の要素（上下のバー、「新しい投稿」）を、画面ではなくこの面に合わせる */
+    contain: layout;
+  }
+
+  .pane--list > .screen {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .pane--list[data-scrolled] .nav__title {
+    opacity: 1;
+  }
+
+  /* となりに中身が見えているので、行の「›」は要らない */
+  .pane--list .row__chevron {
+    display: none;
+  }
+
+  .pane--read {
+    margin-left: var(--pane-list);
+  }
+
+  .pane--read .nav,
+  .pane--read .dock {
+    --side: max(var(--inset-page), calc((100% - var(--pane-list) - var(--column)) / 2));
+    left: var(--pane-list);
+  }
+
+  /* 一覧がとなりにあるので、戻るボタンは要らない。新規ポストは、一覧の下の一つだけにする */
+  .pane--read .nav > .glass--circle,
+  .pane--read .dock__end {
+    display: none;
+  }
+
+  .pane--read .nav {
+    justify-content: flex-end;
+  }
+
+  .pane__empty {
+    display: grid;
+    place-content: center;
+    min-height: 100dvh;
+  }
+
+  html[data-split] .notice-line {
+    right: max(var(--inset-page), calc((100% - var(--pane-list) - var(--column)) / 2));
+    left: calc(var(--pane-list) + max(var(--inset-page), calc((100% - var(--pane-list) - var(--column)) / 2)));
+  }
+
+  html[data-split] dialog.sheet--popover {
+    right: auto;
+    left: calc(var(--pane-list) - 16rem - var(--inset-page));
+    border-radius: var(--radius-surface);
+  }
 }
 
 /* ── 画面の切り替え（View Transitions）。向きは history.js が決める。重ならないように、戻るのは押し出さない ── */
