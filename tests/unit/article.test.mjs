@@ -23,7 +23,7 @@ test('naddr を読む。d は日本語でも空でもよい', () => {
 test('naddr の参照は印にして、文字にしない', () => {
   const ref = naddr('a');
   const text = `読んで nostr:${ref} おすすめ nostr:${ref}`;
-  assert.deepEqual(rowSummaryOf(text), { text: '読んで おすすめ', photo: false, link: false, article: true, event: false, ref: false, quote: false });
+  assert.deepEqual(rowSummaryOf(text), { text: '読んで おすすめ', photo: false, video: false, link: false, article: true, event: false, ref: false, quote: false });
   assert.equal(previewOf(text), '読んで おすすめ');
   assert.deepEqual(cardsOf(text), [{ type: 'article', address: `30023:${AUTHOR}:a`, naddr: ref, kind: 30023, pubkey: AUTHOR, identifier: 'a', relays: [] }]);
   assert.equal(segmentsOf(`nostr:${npubFromHex(AUTHOR)}`)[0].type, 'mention');
@@ -35,7 +35,7 @@ test('予定（31922・31923）は予定の印、そのほかの naddr はリン
   const emojiSet = `nostr:${naddr('set', { kind: 30030 })}`;
   const text = `予定 ${day} ${timed} ${emojiSet}`;
   assert.deepEqual(cardsOf(text).map((card) => [card.type, card.kind]), [['event', 31922], ['event', 31923], ['address', 30030]]);
-  assert.deepEqual(rowSummaryOf(text), { text: '予定', photo: false, link: false, article: false, event: true, ref: true, quote: false });
+  assert.deepEqual(rowSummaryOf(text), { text: '予定', photo: false, video: false, link: false, article: false, event: true, ref: true, quote: false });
   assert.equal(previewOf(text), '予定');
 });
 

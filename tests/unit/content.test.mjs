@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasImage, isImageUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf } from '../../app/content.js';
+import { hasImage, isImageUrl, isVideoUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, videoHintsOf } from '../../app/content.js';
 import { npubFromHex, noteFromHex } from '../../app/bech32.js';
 
 const PUB = 'b'.repeat(64);
@@ -45,6 +45,28 @@ test('写真の URL を見つける', () => {
   assert.equal(hasImage('文字だけ'), false);
 });
 
+test('動画の URL を見つける。一覧や引用の頭では文字にせず、動画の印にする', () => {
+  assert.equal(isVideoUrl('https://v.example/a.MP4?x=1'), true);
+  assert.equal(isVideoUrl('https://v.example/a.mov#t=1'), true);
+  assert.equal(isVideoUrl('https://v.example/a.mp4.html'), false);
+  assert.equal(isVideoUrl('https://img.example/a.jpg'), false);
+  assert.equal(hasImage('見て https://v.example/a.mp4'), false);
+  assert.equal(previewOf('見て https://v.example/a.mp4 ね'), '見て ね');
+  const { text, photo, video, link } = rowSummaryOf('見て https://v.example/a.mp4');
+  assert.deepEqual({ text, photo, video, link }, { text: '見て', photo: false, video: true, link: false });
+});
+
+test('動画の手がかり（imeta）：止まった絵と縦横を読み、形の違うもの・極端な縦横は捨てる', () => {
+  const url = 'https://v.example/a.mp4';
+  const read = (...fields) => videoHintsOf([['imeta', `url ${url}`, ...fields]]).get(url);
+  assert.deepEqual(read('m video/mp4', 'dim 1080x1920', 'image https://v.example/a.jpg'), { poster: 'https://v.example/a.jpg', ratio: [1080, 1920] });
+  assert.deepEqual(read('thumb https://v.example/t.jpg'), { poster: 'https://v.example/t.jpg', ratio: null });
+  assert.deepEqual(read('dim 1x99999'), { poster: null, ratio: null });
+  assert.deepEqual(read('dim 0x0'), { poster: null, ratio: null });
+  assert.equal(videoHintsOf([['imeta', 'dim 10x10'], ['p', 'x'], null]).size, 0);
+  assert.equal(videoHintsOf(undefined).size, 0);
+});
+
 test('空や不正な入力でも落ちない', () => {
   assert.deepEqual(segmentsOf(undefined), []);
   assert.deepEqual(segmentsOf(''), []);
@@ -64,10 +86,10 @@ test('一覧や引用の頭では、写真の URL と、投稿の参照は文字
 });
 
 test('受信の行の頭では、写真・リンク・引用は文字にせず、印として数える', () => {
-  assert.deepEqual(rowSummaryOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), { text: '見て ね', photo: true, link: false, article: false, event: false, ref: false, quote: true });
-  assert.deepEqual(rowSummaryOf('読んで https://example.com/a?b=1 です'), { text: '読んで です', photo: false, link: true, article: false, event: false, ref: false, quote: false });
-  assert.deepEqual(rowSummaryOf('写真だけ https://img.example/a.jpg https://img.example/b.png'), { text: '写真だけ', photo: true, link: false, article: false, event: false, ref: false, quote: false });
-  assert.deepEqual(rowSummaryOf('  文字の\n\n続き  '), { text: '文字の 続き', photo: false, link: false, article: false, event: false, ref: false, quote: false });
-  assert.deepEqual(rowSummaryOf(''), { text: '', photo: false, link: false, article: false, event: false, ref: false, quote: false });
+  assert.deepEqual(rowSummaryOf(`見て https://img.example/cat.png  ね nostr:${noteFromHex(NOTE)}`), { text: '見て ね', photo: true, video: false, link: false, article: false, event: false, ref: false, quote: true });
+  assert.deepEqual(rowSummaryOf('読んで https://example.com/a?b=1 です'), { text: '読んで です', photo: false, video: false, link: true, article: false, event: false, ref: false, quote: false });
+  assert.deepEqual(rowSummaryOf('写真だけ https://img.example/a.jpg https://img.example/b.png'), { text: '写真だけ', photo: true, video: false, link: false, article: false, event: false, ref: false, quote: false });
+  assert.deepEqual(rowSummaryOf('  文字の\n\n続き  '), { text: '文字の 続き', photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false });
+  assert.deepEqual(rowSummaryOf(''), { text: '', photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false });
   assert.equal(rowSummaryOf('あいうえお', 3).text, 'あいう');
 });

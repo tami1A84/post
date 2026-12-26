@@ -196,6 +196,27 @@ test.describe('受信', () => {
     expect(Math.abs(bottom.bottom - large.bottom)).toBeLessThan(1);
   });
 
+  test('読む画面：動画は URL を文字にせず、再生の印を重ねた枠で出る。写真と並ぶときは同じ面に入る', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const one = signed(BOB.sk, { content: '一本の動画 https://v.example/a.mp4', created_at: now - 200 });
+    const mixed = signed(BOB.sk, { content: '混ざった投稿 https://img.example/a.png https://v.example/b.mp4', created_at: now - 210 });
+    await connectRelay(page, [...events, one, mixed]);
+    await page.route('https://img.example/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await page.route('https://v.example/**', () => {}); // 返事をしない（読み込みの途中のまま）
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await expect(page.getByRole('link', { name: /一本の動画/ }).getByRole('img', { name: '動画' })).toBeVisible();
+    await page.getByRole('link', { name: /一本の動画/ }).click();
+    await expect(page.locator('.reader__body')).toHaveText('一本の動画');
+    await page.getByRole('button', { name: '動画を再生' }).click();
+    await expect(page.locator('.reader__video video')).toHaveAttribute('controls', '');
+    await page.goto('/#/box/inbox');
+    await page.getByRole('link', { name: /混ざった投稿/ }).click();
+    await expect(page.locator('.photos > *')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: '動画を再生 2件のうち2件目' })).toBeVisible();
+  });
+
   test('読む画面：手元になく読めない投稿の参照は、本文にリンクのまま出る', async ({ page, context }) => {
     const { events } = eventsForInbox();
     const now = Math.floor(Date.now() / 1000);
