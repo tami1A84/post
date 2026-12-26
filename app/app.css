@@ -2002,6 +2002,7 @@ dialog.sheet.compose--short .compose__dock {
     width: auto;
     max-width: 100%;
     max-height: 70dvh;
+    border-radius: var(--radius-surface);
   }
 
   .reader__video video {
