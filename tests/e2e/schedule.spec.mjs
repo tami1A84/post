@@ -183,7 +183,7 @@ test.describe('予約投稿', () => {
     await reserveButton(page).click();
     await expect(composeOf(page)).toHaveCount(0);
     await page.evaluate(() => { location.hash = '#/keys'; });
-    await page.getByRole('button', { name: 'この端末からログアウト' }).click();
-    await expect(dialogOf(page, 'ログアウトしますか')).toContainText('予約した投稿はそのまま送られ、取り消せなくなります');
+    await page.getByRole('button', { name: 'サインアウト' }).click();
+    await expect(dialogOf(page, 'サインアウトしますか')).toContainText('予約した投稿はそのまま送られ、取り消せなくなります');
   });
 });

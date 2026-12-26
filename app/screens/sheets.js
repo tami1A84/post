@@ -100,6 +100,8 @@ export function renderSheets(s) {
     }
     const dialog = el('dialog', { class: active.popover ? 'sheet sheet--popover' : 'sheet' });
     dialog.addEventListener('cancel', (event) => {
+      // ファイル選びをやめたときの cancel も、ここまで上がってくる。シートは閉じない
+      if (event.target !== dialog) return;
       event.preventDefault();
       dismissCurrent();
     });
