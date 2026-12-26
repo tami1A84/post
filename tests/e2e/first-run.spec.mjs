@@ -87,10 +87,10 @@ test.describe('はじめて使うとき', () => {
     await importAccount(page);
     await page.getByRole('link', { name: '受信ボックス', exact: true }).click();
     await page.locator('.account__name').click();
-    // アカウントの一覧 →「鍵とセキュリティ」→「この端末からログアウト」→ 確認のシートの「ログアウト」
+    // アカウントの一覧 →「鍵とセキュリティ」→「サインアウト」→ 確認のシートの「サインアウト」
     await page.getByRole('dialog').getByRole('link', { name: '鍵とセキュリティ', exact: true }).click();
-    await page.getByRole('button', { name: 'この端末からログアウト', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'ログアウト', exact: true }).click();
+    await page.getByRole('button', { name: 'サインアウト', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'サインアウト', exact: true }).click();
     await expect(startButton(page)).toBeVisible();
     expect(await keyInfoOf(page)).toBeNull();
   });

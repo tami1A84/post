@@ -22,8 +22,7 @@ test.describe('鍵とセキュリティ', () => {
     await expect(heading(page, '鍵とセキュリティ')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '公開鍵（16進）をコピー', exact: true })).toContainText(`${ME.pubkey.slice(0, 8)}…${ME.pubkey.slice(-4)}`);
-    // 取り込んだ鍵なので、バックアップの行もある
-    for (const name of ['秘密鍵を取り込む', 'バックアップを保存', '秘密鍵を書き出す', 'この端末からログアウト', 'この端末からアカウントを削除']) {
+    for (const name of ['秘密鍵を取り込む', 'バックアップを保存', '秘密鍵を書き出す', 'サインアウト', 'この端末からアカウントを削除']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
     }
     // 戻るボタンで、受信ボックスに戻る
@@ -84,7 +83,7 @@ test.describe('鍵とセキュリティ', () => {
     expect(await page.evaluate(() => localStorage.getItem('nosskey_accounts') ?? '')).not.toContain(ME.pubkey);
   });
 
-  test('パスキーで作ったアカウントには、バックアップの行がなく、削除はパスキーが残ると伝える', async ({ page, context }) => {
+  test('パスキーで作ったアカウントにも、バックアップの行があり、削除はパスキーが残ると伝える', async ({ page, context }) => {
     await connectRelay(page);
     await useAuthenticator(context, page);
     await page.goto('/');
@@ -92,7 +91,7 @@ test.describe('鍵とセキュリティ', () => {
     await expect(heading(page, '受信')).toBeVisible();
     await openFromAccount(page, '鍵とセキュリティ');
     await expect(page.getByRole('button', { name: '秘密鍵を書き出す', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'バックアップを保存', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'バックアップを保存', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'この端末からアカウントを削除', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'この端末から削除しますか', exact: true })).toContainText('パスキーは消えないので');
   });
@@ -106,7 +105,7 @@ test.describe('アカウントの一覧', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('link', { name: '鍵とセキュリティ', exact: true })).toBeVisible();
     await expect(dialog.getByRole('link', { name: 'リレー', exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: 'ログアウト', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'サインアウト', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'バックアップを保存', exact: true })).toHaveCount(0);
   });
 });
