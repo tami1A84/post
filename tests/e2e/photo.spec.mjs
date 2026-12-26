@@ -71,7 +71,7 @@ async function photoWithLocation(page) {
 // 写真のボタンを押し、開いた選択の画面に、写真を渡す
 async function attachPhoto(page, dialog, file) {
   const chooser = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: '写真を添える', exact: true }).click();
+  await dialog.getByRole('button', { name: '写真か動画を添える', exact: true }).click();
   await (await chooser).setFiles(file);
 }
 
@@ -100,7 +100,7 @@ async function expectSheetInArea(dialog, { offsetTop, height }) {
   const box = await dialog.boundingBox();
   expect(box.y).toBeCloseTo(offsetTop + 8, 0);
   const close = await dialog.getByRole('button', { name: '閉じる', exact: true }).boundingBox();
-  const addPhoto = await dialog.getByRole('button', { name: '写真を添える', exact: true }).boundingBox();
+  const addPhoto = await dialog.getByRole('button', { name: '写真か動画を添える', exact: true }).boundingBox();
   expect(close.y).toBeGreaterThanOrEqual(offsetTop); // × は見えている場所の中にある
   expect(addPhoto.y + addPhoto.height).toBeLessThanOrEqual(offsetTop + height); // 写真のボタンは、キーボードの上にある
 }
@@ -129,9 +129,9 @@ test.describe('写真', () => {
     await expect(dialog.getByRole('button', { name: '写真を送る', exact: true })).toBeHidden();
     await expect(dialog.getByText(WARNING)).toHaveCount(0);
     await expect(sendButton(dialog)).toBeEnabled();
-    // 送り終わった写真の欄は、下までスクロールしなくても見える（取り消すは、写真を添えるボタンの上にある）
+    // 送り終わった写真の欄は、下までスクロールしなくても見える（取り消すは、写真か動画を添えるボタンの上にある）
     const cancel = await dialog.getByRole('button', { name: '取り消す', exact: true }).boundingBox();
-    const addPhotoButton = await dialog.getByRole('button', { name: '写真を添える', exact: true }).boundingBox();
+    const addPhotoButton = await dialog.getByRole('button', { name: '写真か動画を添える', exact: true }).boundingBox();
     expect(cancel.y + cancel.height).toBeLessThanOrEqual(addPhotoButton.y);
 
     // 認証：NIP-98（送り先・POST・写真のハッシュ）。署名は本物

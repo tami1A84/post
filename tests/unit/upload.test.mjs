@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ACCEPT,
   DEFAULT_SERVER,
   MAX_SERVERS,
   SERVER_LIST_KIND,
@@ -16,6 +17,7 @@ import {
   uploadErrorText,
   uploadImage,
   uploadUrlOf,
+  videoUrlOf,
   urlOfDescriptor,
   withPhoto,
 } from '../../app/upload.js';
@@ -277,4 +279,53 @@ test('PNG は PNG のまま送られる（Content-Type は image/png）', async 
   const { fetchFn, calls } = fetchQueue([accepted(`${A}/${PHOTO_SHA}.png`)]);
   await uploadImage(original(), deps({ fetchFn, strip: stripAs('image/png') }));
   assert.equal(calls[0].init.headers['Content-Type'], 'image/png');
+});
+
+// ---- 動画 ----
+
+const movie = () => new File([new Uint8Array([1, 2, 3])], 'IMG_0002.MOV', { type: 'video/quicktime' });
+
+test('写真も動画も選べる', () => {
+  for (const type of ['image/jpeg', 'video/mp4', 'video/quicktime']) assert.ok(ACCEPT.split(',').includes(type), type);
+});
+
+test('動画は、動画の種類のまま PUT され、認証は長めの期限になる', async () => {
+  const { fetchFn, calls } = fetchQueue([accepted(`${A}/${PHOTO_SHA}.mp4`)]);
+  const url = await uploadImage(movie(), deps({ fetchFn, strip: stripAs('video/mp4') }));
+  assert.equal(url, `${A}/${PHOTO_SHA}.mp4`);
+  assert.equal(calls[0].init.headers['Content-Type'], 'video/mp4');
+  const event = decodeAuth(calls[0].init.headers.Authorization);
+  assert.equal(event.content, 'Upload video');
+  assert.deepEqual(event.tags.find((tag) => tag[0] === 'expiration'), ['expiration', String(NOW + 3600)]);
+});
+
+test('動画の URL は、読む画面が動画と見分けられる終わりにする。ハッシュの URL でなければ、そのまま使う', () => {
+  const sha = 'ab'.repeat(32);
+  assert.equal(videoUrlOf(`${A}/${sha}.mov`, 'video/quicktime'), `${A}/${sha}.mov`);
+  assert.equal(videoUrlOf(`${A}/${sha}`, 'video/quicktime'), `${A}/${sha}.mov`);
+  assert.equal(videoUrlOf(`${A}/${sha}.bin`, 'video/mp4'), `${A}/${sha}.mp4`);
+  assert.equal(videoUrlOf(`${A}/files/1`, 'video/mp4'), `${A}/files/1`);
+});
+
+test('動画でないファイルや、情報を消せない動画は、送り先も見ずに止める', async () => {
+  const { fetchFn, calls } = fetchQueue([]);
+  const error = await uploadImage(movie(), deps({ fetchFn, strip: undefined })).catch((e) => e);
+  assert.equal(error.code, 'read');
+  assert.match(uploadErrorText(error), /この動画は読めませんでした/);
+  assert.equal(calls.length, 0);
+});
+
+test('動画の失敗の文言は「動画」と書き、サーバーの理由はそのまま添える', async () => {
+  const fail = async (response) => {
+    const { fetchFn } = fetchQueue([() => response]);
+    return uploadErrorText(await uploadImage(movie(), deps({ fetchFn, strip: stripAs('video/mp4') })).catch((e) => e));
+  };
+  assert.match(await fail(new Response('', { status: 413 })), /動画が大きすぎます/);
+  assert.match(await fail(new Response('', { status: 415 })), /この形式の動画を受け付けていません/);
+  assert.match(await fail(new Response('', { status: 500, headers: { 'X-Reason': 'photo only' } })), /^動画を送れませんでした（サーバーの返事：photo only）/);
+});
+
+test('大きいファイルのハッシュは、少しずつ読んでも、まとめて取ったものと同じ', async () => {
+  const bytes = new Uint8Array(9 * 1024 * 1024 + 5).map((_, index) => index % 251);
+  assert.equal(await sha256Hex(new Blob([bytes])), createHash('sha256').update(bytes).digest('hex'));
 });
