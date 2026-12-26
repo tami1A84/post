@@ -14,7 +14,7 @@ export const TEXT = {
   duplicate: 'この鍵は、この端末にもうあります。そのアカウントで開いてください',
   importFailed: '取り込めませんでした。もう一度お試しください',
   cancelled: 'パスキーの確認が取り消されました',
-  unsupported: 'このiPhoneでは使えません。iOS 18以降が必要です',
+  unsupported: 'このパスキーでは鍵を開けません。別のパスキーか、iOS 18以降のiPhoneでお試しください',
   notHere: 'この場所では、新しいパスキーは作れません',
   exportFailed: '表示できませんでした。もう一度お試しください',
   copied: 'コピーしました',

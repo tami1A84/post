@@ -10,7 +10,8 @@ import { takeTarget } from './after-signin.js';
 
 // 4つのアプリ（連絡先・メッセージ・ポスト・リレー）で同じ言葉。エラーは1文で、句点で終える（flow.signin）
 export const TEXT = {
-  unsupported: 'この端末ではパスキーを使えません。iOS 18以降が必要です。',
+  unsupported: 'このブラウザではパスキーを使えません。iPhoneではiOS 18以降が必要です。',
+  noPrf: 'このパスキーでは鍵を開けません。別のパスキーか、iOS 18以降のiPhoneでお試しください。',
   insecure: 'パスキーは、https でつないだときだけ使えます。',
   createFailed: '始められませんでした。もう一度お試しください。',
   loginFailed: 'サインインできませんでした。もう一度お試しください。',
@@ -37,7 +38,7 @@ function enter(keyInfo) {
 
 // 自分でやめた（Face ID を閉じた）ときは、何も出さない（4つのアプリで同じ）
 function describe(error, fallback) {
-  if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.unsupported;
+  if (String(error?.message ?? '').includes('PRF secret not available')) return TEXT.noPrf;
   if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return '';
   return fallback;
 }

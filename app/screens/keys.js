@@ -25,12 +25,12 @@ function row(title, onClick, destructive = false) {
 
 // ログアウトは、確認のシートを経由する（この端末の記録が消えるため）
 function logoutRow() {
-  return row('この端末からログアウト', () =>
+  return row('サインアウト', () =>
     openSheet({
       kind: 'confirm',
-      title: 'ログアウトしますか',
+      title: 'サインアウトしますか',
       message: scheduledCount(getState()) > 0 ? `${LOGOUT_MESSAGE}${SCHEDULED_LEAVE_NOTE}` : LOGOUT_MESSAGE,
-      label: 'ログアウト',
+      label: 'サインアウト',
       tone: 'quiet',
       run: () => keys.logoutNow(),
     }),
@@ -53,7 +53,7 @@ export function keysView(state) {
     );
 
     const keyRows = [row('秘密鍵を取り込む', () => keys.openImport())];
-    if (keyInfo?.wrapped) keyRows.push(row('バックアップを保存', () => keys.saveAccountBackup()));
+    if (keyInfo) keyRows.push(row('バックアップを保存', () => keys.saveAccountBackup()));
     if (keyInfo) keyRows.push(row('秘密鍵を書き出す', () => keys.openExport()));
 
     const accountRows = keyInfo ? [logoutRow(), row('この端末からアカウントを削除', () => keys.openDelete(), true)] : [];

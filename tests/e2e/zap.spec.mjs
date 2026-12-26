@@ -440,8 +440,8 @@ test('ZAP：ログアウトすると、この端末のウォレットの接続�
   const { errors } = await enter(page, context);
   await page.evaluate(([key, uri]) => localStorage.setItem(key, uri), [`post.nwc.${ME.pubkey}`, NWC_URI]);
   await page.goto('/#/keys');
-  await page.getByRole('button', { name: 'この端末からログアウト', exact: true }).click();
-  await page.getByRole('dialog', { name: 'ログアウトしますか', exact: true }).getByRole('button', { name: 'ログアウト', exact: true }).click();
+  await page.getByRole('button', { name: 'サインアウト', exact: true }).click();
+  await page.getByRole('dialog', { name: 'サインアウトしますか', exact: true }).getByRole('button', { name: 'サインアウト', exact: true }).click();
   await expect(page).toHaveURL(/#\/welcome$/);
   expect(await storedWallet(page, ME.pubkey)).toBeNull();
   expect(errors).toEqual([]);
