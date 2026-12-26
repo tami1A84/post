@@ -19,6 +19,7 @@ import { deskFrame } from './screens/desk.js';
 import { startShortcuts } from './shortcuts.js';
 import { pageScrollY } from './scroll-lock.js';
 import { followVisualViewport } from './keyboard.js';
+import { answerHere } from './here.js';
 import { rememberTarget } from './after-signin.js';
 
 const app = document.getElementById('app');
@@ -223,6 +224,15 @@ function paint({ animate = false, direction = 'none' } = {}) {
   mount(single, route, direction);
 }
 
+// 隅のゴーストに答える、いま開いている投稿（here.js）。3列のときは、一覧を替えても右に開いたままの投稿
+function opened() {
+  const me = getState().me?.pubkey;
+  if (!me) return null;
+  const route = parseRoute(location.hash);
+  const note = route.name === 'note' ? route : mode === 'three' ? readRoute : null;
+  return note ? { me, kind: 'post', id: note.id } : { me };
+}
+
 function start() {
   startHistory();
   window.addEventListener('hashchange', () => {
@@ -270,6 +280,8 @@ function start() {
 
   // キーボードが出ても、シートを見えている場所に収め、入力欄を見える位置に戻す（共通部品、foundation.family）
   followVisualViewport();
+
+  answerHere(opened);
 
   const remembered = rememberedMe();
   if (remembered) void startSession(remembered.pubkey);
