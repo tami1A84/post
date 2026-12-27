@@ -182,13 +182,15 @@ export async function syncAccount(
     if (people.length === 0) return;
     for (const pubkey of people) listAsked.add(pubkey);
     run(async () => {
-      const found = await relayLists(people, { known, signal });
-      for (const [pubkey, list] of found) {
-        const current = lists.get(pubkey)?.event;
-        if (!current || !list.event || isNewer(list.event, current)) lists.set(pubkey, list);
-      }
-      take([...found.values()].map((list) => list.event).filter(Boolean));
-      readNotes();
+      const use = (found) => {
+        for (const [pubkey, list] of found) {
+          const current = lists.get(pubkey)?.event;
+          if (!current || !list.event || isNewer(list.event, current)) lists.set(pubkey, list);
+        }
+        take([...found.values()].map((list) => list.event).filter(Boolean));
+        readNotes();
+      };
+      use(await relayLists(people, { known, signal, onFirst: use }));
     });
   };
 

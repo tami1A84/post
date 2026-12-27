@@ -37,10 +37,12 @@ export function matchesFilter(filter, event) {
 // 戻り値は { events, reached }。reached は EOSE を返したリレーの数（0 なら、どこにも届かなかった）。
 // maxEvents は条件（filter）ひとつごとの上限。条件で一つの上限を分け合うと、投稿で上限を使い切ったあとに届く
 // 同じ読みの kind:0（名前と写真）が捨てられ、いつまでも出なくなるため（条件が違えば、別に数える）。
+// onAnswer は、リレーの返事（EOSE）が届くたびに、それまでに届いたイベントで呼ぶ。残りのリレーをあと何ミリ秒待つかを返す
+// （いちばん早い締め切りで終える）。返さなければ、全部のリレーが終わるか、時間切れまで待つ。
 export function queryRelays(
   relays,
   filters,
-  { timeoutMs = DEFAULT_TIMEOUT_MS, maxEvents = DEFAULT_MAX_EVENTS, WebSocketImpl = globalThis.WebSocket } = {},
+  { timeoutMs = DEFAULT_TIMEOUT_MS, maxEvents = DEFAULT_MAX_EVENTS, onAnswer = null, WebSocketImpl = globalThis.WebSocket } = {},
 ) {
   const urls = [...new Set((relays ?? []).map(normalizeRelayUrl).filter(Boolean))].slice(0, MAX_RELAYS);
   if (urls.length === 0 || !Array.isArray(filters) || filters.length === 0) {
@@ -55,6 +57,7 @@ export function queryRelays(
     let waiting = urls.length;
     let finished = false;
     let timer = null;
+    let endsAt = Date.now() + timeoutMs;
 
     const finish = () => {
       if (finished) return;
@@ -80,6 +83,15 @@ export function queryRelays(
     const settle = () => {
       waiting -= 1;
       if (waiting === 0) finish();
+    };
+
+    const answered = () => {
+      reached += 1;
+      const rest = onAnswer?.([...events.values()]);
+      if (typeof rest !== 'number' || Date.now() + rest >= endsAt) return;
+      endsAt = Date.now() + rest;
+      clearTimeout(timer);
+      timer = setTimeout(finish, rest);
     };
 
     timer = setTimeout(finish, timeoutMs);
@@ -109,7 +121,7 @@ export function queryRelays(
         }
         if (!Array.isArray(data) || data[1] !== subId) return;
         if (data[0] === 'EOSE') {
-          reached += 1;
+          answered();
           doneHere();
         } else if (data[0] === 'EVENT' && counts.some((count) => count < maxEvents)) {
           const event = data[2];

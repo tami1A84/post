@@ -3,7 +3,7 @@
 // relay.js は連絡先と共通の部品なので変えず、ポストの同期だけが使うものをここに置く。
 import { isHex64, isNewer, isValidEvent } from './events.js';
 import { matchesFilter, normalizeRelayUrl } from './relay.js';
-import { INDEXER_RELAY, RELAY_LIST_KIND, parseRelayTags } from './relay-list.js';
+import { INDEXER_RELAYS, NEWER_WAIT_MS, RELAY_LIST_KIND, parseRelayTags, waitForOthers } from './relay-list.js';
 
 const MAX_RELAYS = 20;
 const TIMEOUT_MS = 8000;
@@ -18,11 +18,12 @@ const LIST_TIMEOUT_MS = 6000;
 // onEvents には、それを待たずに、確かめ済みのイベントを届いた分から渡す（同じイベントは一度だけ）。
 // known は、確かめ済みのイベント（id → イベント）。id は中身から決まるので、同じ id が届いたら手元のものを使い、
 // 署名を確かめ直さない（1件に数ミリ秒かかり、毎回何千件も届くため）。新しく確かめたものは、known に足す。
-// 断られたら（CLOSED）、時間切れまで待たずに、そのリレーを終える。signal で途中でやめられる
+// 断られたら（CLOSED）、時間切れまで待たずに、そのリレーを終える。signal で途中でやめられる。
+// onAnswer は relay.js の queryRelays と同じ（返事が届くたびに、残りをあと何ミリ秒待つかを決める）
 export function streamRelays(
   relays,
   filters,
-  { onEvents = () => {}, known = new Map(), timeoutMs = TIMEOUT_MS, maxEvents = MAX_EVENTS, signal = null, WebSocketImpl = globalThis.WebSocket } = {},
+  { onEvents = () => {}, known = new Map(), timeoutMs = TIMEOUT_MS, maxEvents = MAX_EVENTS, signal = null, onAnswer = null, WebSocketImpl = globalThis.WebSocket } = {},
 ) {
   const urls = [...new Set((relays ?? []).map(normalizeRelayUrl).filter(Boolean))].slice(0, MAX_RELAYS);
   if (urls.length === 0 || !Array.isArray(filters) || filters.length === 0 || signal?.aborted) {
@@ -56,7 +57,17 @@ export function streamRelays(
       flush();
       resolve({ events: [...events.values()], reached });
     };
-    const timer = setTimeout(finish, timeoutMs);
+    let endsAt = Date.now() + timeoutMs;
+    let timer = setTimeout(finish, timeoutMs);
+    const answered = () => {
+      reached += 1;
+      flush();
+      const rest = onAnswer?.([...events.values()]);
+      if (typeof rest !== 'number' || Date.now() + rest >= endsAt) return;
+      endsAt = Date.now() + rest;
+      clearTimeout(timer);
+      timer = setTimeout(finish, rest);
+    };
     signal?.addEventListener('abort', finish);
 
     const receive = (raw) => {
@@ -115,8 +126,7 @@ export function streamRelays(
         if (!Array.isArray(data) || data[1] !== subId) return;
         if (data[0] === 'EVENT') receive(data[2]);
         else if (data[0] === 'EOSE') {
-          reached += 1;
-          flush();
+          answered();
           settle();
         } else if (data[0] === 'CLOSED') settle();
       };
@@ -127,23 +137,43 @@ export function streamRelays(
   });
 }
 
-// 関係リスト（kind:10002）を、作者ごとにインデクサーから集める。形は relay-list.js の fetchRelayListsFor と同じ。
-// 手元にある一覧（known）は署名を確かめ直さず、まとまりを並べて問い合わせる
-export async function streamRelayLists(pubkeys, options = {}) {
+// 関係リスト（kind:10002）を、作者ごとに5か所の調べ先から集める。形は relay-list.js の fetchRelayListsFor と同じ。
+// 手元にある一覧（known）は署名を確かめ直さず、まとまりを並べて問い合わせる。
+// 返事をしない調べ先があっても、見つかった人を待たせない：どのまとまりにも最初の返事が届いたら、そこまでの一覧を onFirst に渡す。
+// まだ見つからない人は、そのあとも残りの調べ先を待ち、最後の結果に入れる
+export async function streamRelayLists(pubkeys, { onFirst = () => {}, ...options } = {}) {
   const lists = new Map();
+  const keep = (events) => {
+    for (const event of events) {
+      const current = lists.get(event.pubkey);
+      if (current && !isNewer(event, current.event)) continue;
+      lists.set(event.pubkey, { createdAt: event.created_at, event, ...parseRelayTags(event.tags) });
+    }
+  };
   const authors = [...new Set((pubkeys ?? []).filter(isHex64))];
   const chunks = [];
   for (let i = 0; i < authors.length; i += LIST_CHUNK) chunks.push(authors.slice(i, i + LIST_CHUNK));
+  const readings = [];
   const lane = async () => {
     for (let chunk = chunks.shift(); chunk; chunk = chunks.shift()) {
-      const { events } = await streamRelays([INDEXER_RELAY], [{ kinds: [RELAY_LIST_KIND], authors: chunk }], { timeoutMs: LIST_TIMEOUT_MS, maxEvents: 5000, ...options });
-      for (const event of events) {
-        const current = lists.get(event.pubkey);
-        if (current && !isNewer(event, current.event)) continue;
-        lists.set(event.pubkey, { createdAt: event.created_at, event, ...parseRelayTags(event.tags) });
-      }
+      await new Promise((next) => {
+        const reading = streamRelays(INDEXER_RELAYS, [{ kinds: [RELAY_LIST_KIND], authors: chunk }], {
+          timeoutMs: LIST_TIMEOUT_MS,
+          maxEvents: 5000,
+          ...options,
+          onEvents: keep,
+          onAnswer: (events) => {
+            setTimeout(next, NEWER_WAIT_MS);
+            return waitForOthers(events, chunk);
+          },
+        });
+        readings.push(reading);
+        void reading.then(next);
+      });
     }
   };
   await Promise.all(Array.from({ length: LIST_LANES }, lane));
+  onFirst(new Map(lists));
+  await Promise.all(readings);
   return lists;
 }

@@ -617,7 +617,7 @@ function setListEvent(kind, event) {
 // 一覧の読み先と送り先。フォローとブロックは、消すと取り返せないので、書くたびにご自身のリレーの一覧を取り直す
 async function listTargets(kind, s) {
   if (kind === KIND.bookmarks) return { urls: writeUrlsOf(s.relays) };
-  const fresh = await relaysFor(s.me.pubkey);
+  const fresh = await relaysFor(s.me.pubkey, { careful: true });
   const route = fresh.source === 'fallback' && s.relays.write.length ? s.relays : fresh;
   const urls = writeUrlsOf(route);
   return {
