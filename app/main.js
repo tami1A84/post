@@ -3,7 +3,7 @@
 import { getState, subscribe } from './store.js';
 import { parseRoute } from './router.js';
 import { replaceHash, settle, startHistory } from './history.js';
-import { clearNotice, openMention, refresh, saveNow, startSession } from './actions.js';
+import { clearNotice, noteHidden, openMention, refresh, setPressing, saveNow, startSession } from './actions.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeView } from './screens/welcome.js';
 import { mailboxesView } from './screens/mailboxes.js';
@@ -247,6 +247,7 @@ function start() {
   // 端末のアプリを閉じるとき：保存する。戻ってきたとき：読み直す（新しい投稿を取る）。隠れるときは、書き出した秘密鍵も消す
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      noteHidden();
       void saveNow();
       keys.hideRevealed();
     } else {
@@ -257,6 +258,10 @@ function start() {
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) void refresh();
   });
+  // 押しているあいだは、同期の途中の分で一覧を組み直さない（actions.js）
+  for (const [type, pressed] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) {
+    window.addEventListener(type, () => setPressing(pressed), { passive: true, capture: true });
+  }
   // 大きなタイトルが上へ行ったら、上のバーに小さなタイトルを出す（foundation.layout）
   window.addEventListener(
     'scroll',

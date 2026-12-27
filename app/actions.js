@@ -7,7 +7,7 @@ import { tellIfRefused } from './signer.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
 import { forgetPictures } from './pictures.js';
 import { forgetNwcUri } from './nwc-store.js';
-import { fetchNotesByIds, fetchPerson, fetchThread, syncAccount, threadUrls } from './sync.js';
+import { fetchNotesByIds, fetchPerson, fetchThread, patchOf, syncAccount, threadUrls } from './sync.js';
 import {
   HEART,
   KIND,
@@ -35,7 +35,7 @@ import { settleScheduled } from './schedule-flow.js';
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
 let persistTimer = null;
-let syncing = null;
+let syncing = null; // 走っている同期：{ pubkey, controller, stale, promise }
 
 const notice = (message) => update({ ui: { ...getState().ui, notice: message } });
 
@@ -152,6 +152,8 @@ export async function startSession(pubkey) {
 export async function leaveAccount() {
   const pubkey = getState().me?.pubkey ?? null;
   clearTimeout(persistTimer);
+  syncing?.controller.abort();
+  syncing = null;
   if (pubkey) book.forget(pubkey);
   resetAccount();
   if (pubkey) await forgetCache(pubkey, defaultStore());
@@ -169,42 +171,112 @@ function bookmarkedAuthorsOf(state) {
   return [...state.notes.values()].filter((event) => saved.has(event.id)).map((event) => event.pubkey);
 }
 
-// 同期：ご自身の情報、あなた宛て、フォローしている人の投稿を読む。二重には走らせない
+// フォローしている人のリレー（端末にある関係リストから。公開鍵 → { event, read, write }）
+function listsOf(s) {
+  return new Map([...s.relayLists].map(([pubkey, event]) => [pubkey, { event, ...parseRelayTags(event.tags) }]));
+}
+
+// 端末にある、確かめ済みのイベント（id → イベント）。同じものがまた届いたとき、署名を確かめ直さないため（stream.js）
+function verifiedOf(s) {
+  const own = [s.profile, s.followEvent, s.mutesEvent, s.bookmarksEvent, s.emojiEvent, s.relayEvent].filter(Boolean);
+  const maps = [s.notes, s.reactions, s.profiles, s.relayLists, s.emojiSets].flatMap((map) => [...map.values()]);
+  return new Map([...own, ...maps].filter((event) => !s.pending.has(event.id)).map((event) => [event.id, event]));
+}
+
+const PART_FIRST_MS = 100; // 最初に届いた分を出すまで
+const PART_GAP_MS = 1000; // そのあと、続けて届く分をまとめる間隔（一覧を何度も組み直さないため）
+const PRESS_WAIT_MS = 300;
+let pressing = false;
+// 指やマウスで押しているあいだは、途中の分で一覧を組み直さない（押した行やスワイプが、手元で入れ替わらないように）
+export function setPressing(value) {
+  pressing = value;
+}
+
+// 読んでいる途中で画面が隠れたら、しるしを付ける。iOS は裏に回ると接続を切るので、戻ったら、待たずに読み直す（platform.safari）
+export function noteHidden() {
+  if (syncing) syncing.stale = true;
+}
+
+// 初めての同期で、最初に何かが読めたとき。ここより前のものは、既読として扱う
+function startReading() {
+  const { local } = getState();
+  if (local.baseline !== 0) return;
+  update({ local: { ...local, baseline: now() } });
+  requestPersistentStorage();
+}
+
+// 同期：ご自身の情報、あなた宛て、フォローしている人の投稿を読む。届いた分から受信に出し、全部読み終わるまでは「読んでいます」のまま。
+// 二重には走らせない（隠れているあいだに途中だったものと、別の鍵のものは、やめて読み直す）
 export function refresh() {
   const s = getState();
   if (!s.me) return Promise.resolve();
-  if (syncing) return syncing;
   const pubkey = s.me.pubkey;
+  if (syncing && !syncing.stale && syncing.pubkey === pubkey) return syncing.promise;
+  syncing?.controller.abort();
+  const mine = { pubkey, controller: new AbortController(), stale: false, promise: null };
+  const { signal } = mine.controller;
+  const current = () => !signal.aborted && getState().me?.pubkey === pubkey;
+  syncing = mine;
   update({ sync: { ...s.sync, status: 'loading' } });
-  syncing = (async () => {
+
+  let parts = [];
+  let partTimer = null;
+  let shownAt = 0;
+  const show = () => {
+    partTimer = null;
+    if (!current() || parts.length === 0) return;
+    if (pressing) {
+      partTimer = setTimeout(show, PRESS_WAIT_MS);
+      return;
+    }
+    const events = parts;
+    parts = [];
+    shownAt = Date.now();
+    startReading();
+    absorb(patchOf(pubkey, events));
+    setBadge();
+  };
+  const onEvents = (events) => {
+    parts.push(...events);
+    partTimer ??= setTimeout(show, Math.max(PART_FIRST_MS, shownAt + PART_GAP_MS - Date.now()));
+  };
+
+  mine.promise = (async () => {
     try {
-      const knownIds = new Set(getState().notes.keys());
-      const patch = await syncAccount(pubkey, { knownIds, bookmarkedAuthors: bookmarkedAuthorsOf(getState()), blocked: getState().hiddenBlocks, now });
-      if (getState().me?.pubkey !== pubkey) return;
+      const patch = await syncAccount(pubkey, {
+        knownIds: new Set(s.notes.keys()),
+        bookmarkedAuthors: bookmarkedAuthorsOf(s),
+        blocked: s.hiddenBlocks,
+        saved: { relay: s.relayEvent, follow: s.followEvent, mutes: s.mutesEvent, bookmarks: s.bookmarksEvent, emoji: s.emojiEvent, lists: listsOf(s) },
+        known: verifiedOf(s),
+        // 本文が指す人と、返信先の人の名前（フォローもせず、投稿も届いていない人は、ここで読む）
+        unnamed: (events) => unnamedIn(getState(), [...getState().notes.values(), ...events.filter((event) => event.kind === 1)]),
+        onEvents,
+        signal,
+        now,
+      });
+      clearTimeout(partTimer);
+      if (!current()) return;
       if (patch.reached === 0) {
         update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
         return;
       }
-      const current = getState();
-      if (current.local.baseline === 0) {
-        update({ local: { ...current.local, baseline: now() } });
-        requestPersistentStorage();
-      }
+      startReading();
       absorb(patch);
       if (patch.own.mutes) book.take([patch.own.mutes]);
       update({ sync: { status: 'done', at: now(), emoji: patch.emojiOk ? 'ok' : 'failed' } });
       setBadge();
       saveSoon();
-      void loadMentionedNames(getState().notes.values());
     } catch {
-      update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
+      if (current()) update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
     } finally {
-      syncing = null;
+      clearTimeout(partTimer);
+      if (syncing === mine) syncing = null;
       // 予約した投稿が出たかを、読み直すたびに確かめる
-      if (getState().me?.pubkey === pubkey) void settleScheduled();
+      if (current()) void settleScheduled();
     }
   })();
-  return syncing;
+  return mine.promise;
 }
 
 // 読む画面を開いたとき：その投稿の返信・リアクション、投稿そのもの、返信の先を読む（端末に入れる）
