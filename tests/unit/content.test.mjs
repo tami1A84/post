@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasImage, isImageUrl, isVideoUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, videoHintsOf } from '../../app/content.js';
-import { npubFromHex, noteFromHex } from '../../app/bech32.js';
+import { hasImage, isImageUrl, isVideoUrl, mentionsOf, namedText, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, videoHintsOf } from '../../app/content.js';
+import { npubFromHex, noteFromHex, nprofileFromHex } from '../../app/bech32.js';
 
 const PUB = 'b'.repeat(64);
 const NOTE = 'c'.repeat(64);
@@ -92,4 +92,24 @@ test('受信の行の頭では、写真・リンク・引用は文字にせず�
   assert.deepEqual(rowSummaryOf('  文字の\n\n続き  '), { text: '文字の 続き', photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false });
   assert.deepEqual(rowSummaryOf(''), { text: '', photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false });
   assert.equal(rowSummaryOf('あいうえお', 3).text, 'あいう');
+});
+
+test('一覧や引用の頭では、本文の中の人（npub・nprofile）を「@名前」にする', () => {
+  const OTHER = 'd'.repeat(64);
+  const names = new Map([[PUB, '空'], [OTHER, 'もの']]);
+  const nameFor = (pubkey) => names.get(pubkey);
+  const text = `nostr:${npubFromHex(PUB)}\nnostr:${nprofileFromHex(OTHER)} おはよう https://example.com/a`;
+  assert.equal(rowSummaryOf(text, 160, nameFor).text, '@空 @もの おはよう');
+  assert.equal(previewOf(text, 160, nameFor), '@空 @もの おはよう https://example.com/a');
+  assert.equal(namedText(text, nameFor), '@空\n@もの おはよう https://example.com/a');
+  assert.deepEqual(mentionsOf(`${text} nostr:${npubFromHex(PUB)}`), [PUB, OTHER]);
+  // 長さは、名前にしたあとの文字で数える
+  assert.equal(rowSummaryOf(text, 6, nameFor).text, '@空 @もの');
+});
+
+test('名前が分からない人は、省略した Nostr ID で出す（全部の npub は出さない）', () => {
+  const npub = npubFromHex(PUB);
+  const short = `@${npub.slice(0, 7)}…${npub.slice(-4)}`;
+  assert.equal(rowSummaryOf(`nostr:${npub} やあ`).text, `${short} やあ`);
+  assert.equal(previewOf(`nostr:${npub} やあ`), `${short} やあ`);
 });

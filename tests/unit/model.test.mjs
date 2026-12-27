@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, pictureOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, pictureOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unnamedIn, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
-import { neventFromHex } from '../../app/bech32.js';
+import { neventFromHex, npubFromHex } from '../../app/bech32.js';
 
 const DAVE = keyFrom('4'.repeat(64));
 
@@ -358,4 +358,14 @@ test('暗号化した部分の人も、公開の部分の人と同じように�
   const state = { ...stateWith({ follows: [CAROL], notes: [hidden], mutes: [BOB] }), hiddenBlocks: [CAROL.pubkey] };
   assert.deepEqual(boxRows(state, 'inbox'), []);
   assert.deepEqual(boxRows(state, 'mutes').map((row) => row.pubkey).sort(), [BOB.pubkey, CAROL.pubkey].sort());
+});
+
+test('名前を読む人：本文が指す人と返信先のうち、まだ名前のない人だけ。自分は入れず、新しい投稿から、一度ずつ', () => {
+  const EVE = keyFrom('5'.repeat(64));
+  const older = signed(BOB, { content: `nostr:${npubFromHex(CAROL.pubkey)} nostr:${npubFromHex(ALICE.pubkey)}`, created_at: TIME });
+  const reply = signed(BOB, { content: `やあ nostr:${npubFromHex(CAROL.pubkey)}`, tags: [['e', 'a'.repeat(64), '', 'root'], ['p', DAVE.pubkey]], created_at: TIME + 1 });
+  const plain = signed(BOB, { content: 'タグだけ', tags: [['p', EVE.pubkey]], created_at: TIME + 2 });
+  assert.deepEqual(unnamedIn(stateWith(), [older, reply, plain]), [DAVE.pubkey, CAROL.pubkey]);
+  const carol = signed(CAROL, { kind: 0, content: JSON.stringify({ name: 'キャロル' }), created_at: TIME });
+  assert.deepEqual(unnamedIn(stateWith({ profiles: [carol] }), [older, reply, plain]), [DAVE.pubkey]);
 });
