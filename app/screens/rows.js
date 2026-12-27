@@ -7,7 +7,7 @@ import { isVideoUrl, rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
 import { markOpenRow } from '../panes.js';
-import { customEmojiOf, emojiSegmentsOf, nameOf, pictureOf, reactionKeyOf, showPhotos } from '../model.js';
+import { customEmojiOf, emojiSegmentsOf, nameOf, pictureOf, reactionKeyOf, replyTargetOf, showPhotos } from '../model.js';
 
 // 投稿へのリンク（#/e/…）。投稿の id が16進でないもの（送信中）はリンクにしない
 export function noteHref(id, author) {
@@ -31,6 +31,11 @@ export function headOf(content, max = 160) {
 // 行の見出し（名前）：自分の投稿は「自分」
 function authorName(state, pubkey) {
   return pubkey === state.me?.pubkey ? '自分' : nameOf(state, pubkey);
+}
+
+// 投稿の本文の頭と印。本文の中の人の参照は「@名前」で出す
+function noteSummary(state, note, max) {
+  return rowSummaryOf(note.content, max, (pubkey) => nameOf(state, pubkey));
 }
 
 // 行を、スワイプで操作できるようにする（ガイド：右で既読、左でブックマーク）。
@@ -178,9 +183,9 @@ export function replaceRows(list, nodes) {
 export function noteRow(state, row, { swipe = null } = {}) {
   const { event, id, author, unread, pending, addressed, label, mine } = row;
   const name = mine ? '自分' : nameOf(state, author);
-  const parentPubkey = event.tags.find((tag) => tag[0] === 'p' && isHex64(tag[1]) && tag[1] !== author)?.[1] ?? null;
+  const parentPubkey = replyTargetOf(event);
   const replyLine = label === 'reply' && parentPubkey ? `返信先：${authorName(state, parentPubkey)}` : label === 'reply' ? '返信' : null;
-  const bodyNodes = summaryNodes(rowSummaryOf(event.content), event.tags);
+  const bodyNodes = summaryNodes(noteSummary(state, event), event.tags);
   const href = noteHref(id, author);
   const stamp = addressed
     ? icon(label === 'reply' ? 'reply' : 'at', 'icon--stamp')
@@ -231,7 +236,7 @@ export function reactionRow(state, row, { swipe = null } = {}) {
     if (glyphs.length === 3) break;
   }
   const target = row.target;
-  const quote = target ? rowSummaryOf(target.content, 80) : null;
+  const quote = target ? noteSummary(state, target, 80) : null;
   const quoteNodes = quote ? summaryNodes(quote, target.tags) : [];
   const href = noteHref(row.targetId, target?.pubkey);
   const dot = row.unread ? el('span', { class: 'dot', role: 'img', 'aria-label': '未読' }) : el('span', { class: 'dot dot--off', 'aria-hidden': 'true' });
@@ -294,7 +299,7 @@ export function scheduledRow(state, row, onOpen) {
       el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: scheduleLabel(row.at) }), el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron'))),
       draft.replyTo ? el('span', { class: 'row__reply', text: `返信先：${authorName(state, draft.replyTo.pubkey)}` }) : null,
       late ? el('span', { class: 'row__pending', role: 'status', text: late }) : null,
-      el('span', { class: 'row__body' }, ...bodyOrFallback(rowSummaryOf(event.content), event.tags)),
+      el('span', { class: 'row__body' }, ...bodyOrFallback(noteSummary(state, event), event.tags)),
     ),
   );
 }

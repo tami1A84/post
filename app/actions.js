@@ -28,7 +28,7 @@ import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
 import { isHex64, tagValues } from './events.js';
-import { context, customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unreadCount } from './model.js';
+import { context, customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unnamedIn, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
 import { settleScheduled } from './schedule-flow.js';
 
@@ -111,9 +111,21 @@ function showBlocks() {
 // ブロックの箱に出す名前
 async function loadBlockedNames() {
   const s = getState();
-  const authors = s.hiddenBlocks.filter((pubkey) => !s.profiles.has(pubkey)).slice(0, 300);
+  await loadNames(s.hiddenBlocks.filter((pubkey) => !s.profiles.has(pubkey)), readUrlsOf(s.relays));
+}
+
+// 投稿の本文が指す人と、返信先の人の名前（フォローもせず、投稿も届いていない人は、同期では読まないので、ここで読む）
+async function loadMentionedNames(notes) {
+  const s = getState();
+  await loadNames(unnamedIn(s, notes), threadUrls(s.relays, null));
+}
+
+// 名前（kind:0）を読んで、端末に入れる
+async function loadNames(pubkeys, urls) {
+  const s = getState();
+  const authors = pubkeys.slice(0, 300);
   if (!authors.length) return;
-  const { events } = await queryRelays(readUrlsOf(s.relays), [{ kinds: [0], authors }]).catch(() => ({ events: [] }));
+  const { events } = await queryRelays(urls, [{ kinds: [0], authors }]).catch(() => ({ events: [] }));
   if (!events.length || getState().me?.pubkey !== s.me?.pubkey) return;
   absorb({ own: {}, notes: [], reactions: [], profiles: events, relayLists: [] });
   saveSoon();
@@ -183,6 +195,7 @@ export function refresh() {
       update({ sync: { status: 'done', at: now(), emoji: patch.emojiOk ? 'ok' : 'failed' } });
       setBadge();
       saveSoon();
+      void loadMentionedNames(getState().notes.values());
     } catch {
       update({ sync: { status: 'error', at: getState().sync.at, emoji: 'failed' } });
     } finally {
@@ -217,14 +230,16 @@ export async function loadThread(id) {
   const referenced = references.length ? await fetchNotesByIds(references, { urls }) : { notes: [] };
   const replyAuthors = [...new Set(thread.notes.map((event) => event.pubkey))].filter((pubkey) => !getState().profiles.has(pubkey));
   const names = replyAuthors.length ? await queryRelays(urls, [{ kinds: [0], authors: replyAuthors.slice(0, 200) }]) : { events: [] };
+  const notes = [...thread.notes, ...(found ? [found] : []), ...parentFound.notes, ...referenced.notes];
   absorb({
     own: {},
-    notes: [...thread.notes, ...(found ? [found] : []), ...parentFound.notes, ...referenced.notes],
+    notes,
     reactions: thread.reactions,
     profiles: names.events,
     relayLists: [],
   });
   saveSoon();
+  void loadMentionedNames(note ? [note, ...notes] : notes);
   return { found: Boolean(found || note) };
 }
 
@@ -239,6 +254,7 @@ export async function loadPerson(pubkey) {
     if (person.reached === 0) return false;
     absorb({ own: {}, notes: person.notes, reactions: [], profiles: person.profiles, relayLists: person.relayLists });
     saveSoon();
+    void loadMentionedNames(person.notes);
     return true;
   } catch {
     return false;

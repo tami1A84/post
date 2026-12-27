@@ -1,6 +1,7 @@
 // 投稿の本文を、安全な断片に分ける。HTML にはしない（画面では textContent で組み立てる）。
 // 認めるのは https の URL、nostr: の人・投稿・住所（naddr：長文記事、予定など）の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
 import { decodeEntity } from './bech32.js';
+import { shortNpub } from './format.js';
 
 // URL は、空白と、山括弧・引用符・全角の句読点と括弧で終わる（日本語の文の中の URL も、そこで切る）
 const TOKEN = /nostr:([a-z0-9]{8,})|(https?:\/\/[^\s<>"'`、。，．！？；：（）「」『』【】〈〉《》]+)|(^|\s)(#[\p{L}\p{N}_]{1,64})/giu;
@@ -118,11 +119,26 @@ export function cardsOf(text) {
   return [...found.values()];
 }
 
-// 引用や一覧の頭。写真と動画の URL と、nostr: の参照は、文字にしない（写真と動画は別に出し、参照は引用やカードで出す）
-export function previewOf(text, max = 160) {
+// 本文の nostr: が指す人の公開鍵。本文の順に、同じ人は一度だけ
+export function mentionsOf(text) {
+  return [...new Set(segmentsOf(text).filter((segment) => segment.type === 'mention').map((segment) => segment.pubkey))];
+}
+
+// 文字だけで出すところの、断片の文字。人の参照は「@名前」にする（foundation.identity）。nameFor は、公開鍵 → 名前
+const wordOf = (segment, nameFor) => (segment.type === 'mention' ? `@${nameFor(segment.pubkey)}` : segment.value);
+
+// 本文の人の参照だけを「@名前」にした文字。ほかは、そのまま残す
+export function namedText(text, nameFor = shortNpub) {
+  return segmentsOf(text)
+    .map((segment) => wordOf(segment, nameFor))
+    .join('');
+}
+
+// 引用や一覧の頭。写真と動画の URL と、nostr: の投稿や住所の参照は、文字にしない（写真と動画は別に出し、参照は引用やカードで出す）
+export function previewOf(text, max = 160, nameFor = shortNpub) {
   return segmentsOf(text)
     .filter((segment) => segment.type !== 'note' && !isCardSegment(segment) && !isMediaSegment(segment))
-    .map((segment) => segment.value)
+    .map((segment) => wordOf(segment, nameFor))
     .join('')
     .replace(/\s+/g, ' ')
     .trim()
@@ -132,7 +148,7 @@ export function previewOf(text, max = 160) {
 // 受信の行の頭：文字と、写真・動画・リンク・長文記事・予定・引用が入っているか。これらは文字にせず、印（アイコン）で出す。
 // 写真の URL は photo、動画の URL は video、そのほかの URL は link、nostr: の長文記事は article、予定は event、そのほかの naddr は ref（印はリンクと同じ）、投稿の参照は quote。
 // 印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
-export function rowSummaryOf(text, max = 160) {
+export function rowSummaryOf(text, max = 160, nameFor = shortNpub) {
   const marks = { photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false };
   const words = [];
   for (const segment of segmentsOf(text)) {
@@ -144,7 +160,7 @@ export function rowSummaryOf(text, max = 160) {
       if (isImageUrl(segment.href)) marks.photo = true;
       else if (isVideoUrl(segment.href)) marks.video = true;
       else marks.link = true;
-    } else words.push(segment.value);
+    } else words.push(wordOf(segment, nameFor));
   }
   return { text: words.join('').replace(/\s+/g, ' ').trim().slice(0, max), ...marks };
 }

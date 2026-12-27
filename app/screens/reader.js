@@ -103,9 +103,9 @@ function bodyNodes(state, note) {
 }
 
 // 引用の中身。動画や、長文記事・予定などを指す投稿は、受信の行と同じ印を頭に付ける（参照は文字にしないので、印がないと中身が空に見える）
-function quoteBody(note) {
+function quoteBody(state, note) {
   const { video, article, event, ref } = rowSummaryOf(note.content);
-  return [...markNodes({ video, article, event, ref }), ...textNodes(previewOf(note.content, 90), note.tags)];
+  return [...markNodes({ video, article, event, ref }), ...textNodes(previewOf(note.content, 90, (pubkey) => nameOf(state, pubkey)), note.tags)];
 }
 
 const KIND_NAMES = new Map([
@@ -178,7 +178,7 @@ function quoteNode(state, note, status) {
   if (!parentId) return null;
   const parent = state.notes.get(parentId);
   if (!parent) return status === 'loading' ? el('p', { class: 'quote quote--pending', role: 'status', text: '返信先を読んでいます…' }) : null;
-  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...quoteBody(parent));
+  return el('a', { class: 'quote', href: noteHref(parent.id, parent.pubkey) ?? undefined }, `${nameOf(state, parent.pubkey)}：`, ...quoteBody(state, parent));
 }
 
 // 差出人：アバターと名前（押すとその人の投稿の一覧）、確認済みのアドレス（確認できたときだけ）、時刻
@@ -284,7 +284,7 @@ function mediaNode(note) {
 function quotedNodes(state, note) {
   return quotedIdsOf(state, note).map((id) => {
     const quoted = state.notes.get(id);
-    return el('a', { class: 'quote', href: noteHref(quoted.id, quoted.pubkey) ?? undefined }, `${nameOf(state, quoted.pubkey)}：`, ...quoteBody(quoted));
+    return el('a', { class: 'quote', href: noteHref(quoted.id, quoted.pubkey) ?? undefined }, `${nameOf(state, quoted.pubkey)}：`, ...quoteBody(state, quoted));
   });
 }
 

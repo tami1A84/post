@@ -4,7 +4,7 @@
 import { displayName, httpsUrl, parseProfile } from './format.js';
 import { isReply, parentRefOf } from './nip10.js';
 import { SHORTCODE_NAME, isHex64, isNewer, lastTagValue, tagValues } from './events.js';
-import { hasImage } from './content.js';
+import { hasImage, mentionsOf } from './content.js';
 
 export const BOXES = Object.freeze({
   inbox: Object.freeze({ title: '受信', group: 'a', icon: 'inbox' }),
@@ -147,6 +147,19 @@ export function profileOf(state, pubkey) {
 
 export function nameOf(state, pubkey, { verified = false, fallback } = {}) {
   return displayName(pubkey, profileOf(state, pubkey), { verified, fallback });
+}
+
+// 返信の行の「返信先」に出す人（書いた人のほかで、最初の p タグ）
+export function replyTargetOf(event) {
+  return event.tags.find((tag) => tag[0] === 'p' && isHex64(tag[1]) && tag[1] !== event.pubkey)?.[1] ?? null;
+}
+
+// 投稿の中に名前で出す人（本文の参照と、返信先）のうち、名前をまだ読んでいない人。新しい投稿から順に
+export function unnamedIn(state, notes) {
+  const people = [...notes]
+    .sort((a, b) => b.created_at - a.created_at)
+    .flatMap((note) => [isReply(note) ? replyTargetOf(note) : null, ...mentionsOf(note.content)]);
+  return [...new Set(people)].filter((pubkey) => isHex64(pubkey) && pubkey !== state.me?.pubkey && !state.profiles.has(pubkey));
 }
 
 const hexTags = (event, name) => (event ? tagValues(event, name).filter(isHex64) : []);

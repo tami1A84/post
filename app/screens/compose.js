@@ -15,6 +15,7 @@ import { ACCEPT, uploadErrorText } from '../upload.js';
 import { isVideoFile } from '../video.js';
 import { isVideoUrl } from '../content.js';
 import { customEmojisOf, insertShortcode, nameOf, pictureOf, profileOf, rankCustomEmojis } from '../model.js';
+import { namedText } from '../content.js';
 import { glyphNode, headOf } from './rows.js';
 import { openSheet } from './sheets.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
@@ -451,7 +452,7 @@ function openView(compose, state) {
   );
 
   const replyName = compose.replyTo ? nameOf(state, compose.replyTo.pubkey) : '';
-  const quoteText = compose.quote ? `${nameOf(state, compose.quote.pubkey)}：${headOf(compose.quote.content, 120)}` : '';
+  const quoteText = compose.quote ? `${nameOf(state, compose.quote.pubkey)}：${headOf(namedText(compose.quote.content, (pubkey) => nameOf(state, pubkey)), 120)}` : '';
   const dialog = el(
     'dialog',
     { class: 'sheet compose', 'aria-labelledby': 'compose-title' },
