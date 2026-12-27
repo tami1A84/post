@@ -285,6 +285,7 @@ function signinBody(s, choice) {
       ],
     };
   }
+  if (choice.kind === 'other') return otherBody(choice, message);
   // unknown：この端末にないパスキー。「このパスキーの鍵で始める」は、確認の文を出してから
   if (choice.step === 'confirm') {
     return {
@@ -316,6 +317,49 @@ function signinBody(s, choice) {
         el('button', { class: 'button button--quiet', type: 'button', disabled: busy, text: 'このパスキーの鍵で始める', onclick: () => signin.askToOpen() }),
         cancel(),
       ),
+    ],
+  };
+}
+
+// 隠した入り口（flow.signin）：「Nostr Login」（署名アプリの接続先を入れる）と「拡張機能（NIP-07）」
+function otherBody({ step, waiting }, message) {
+  const title = 'ほかの方法ではじめる';
+  if (step !== 'address') {
+    return {
+      title,
+      nodes: [
+        notice(message),
+        actionsOf(
+          el('button', { class: 'button button--primary', type: 'button', text: 'Nostr Login', onclick: () => signin.askAddress() }),
+          el('button', { class: 'button button--quiet', type: 'button', disabled: waiting, text: '拡張機能（NIP-07）', onclick: () => signin.useExtension() }),
+          cancel(),
+        ),
+      ],
+    };
+  }
+  return {
+    title,
+    nodes: [
+      el('input', {
+        class: 'secret-input secret-input--line',
+        type: 'text',
+        inputmode: 'url',
+        value: signin.addressText(),
+        'aria-label': '接続先',
+        placeholder: 'bunker://…',
+        autocomplete: 'off',
+        autocapitalize: 'off',
+        autocorrect: 'off',
+        spellcheck: 'false',
+        enterkeyhint: 'go',
+        disabled: waiting,
+        oninput: (event) => signin.setAddress(event.target.value),
+        onkeydown: (event) => {
+          if (event.key === 'Enter' && !event.isComposing) signin.useSignerApp();
+        },
+      }),
+      notice(message),
+      actionsOf(el('button', { class: 'button button--primary', type: 'button', disabled: waiting, text: 'サインイン', onclick: () => signin.useSignerApp() }), cancel()),
     ],
   };
 }

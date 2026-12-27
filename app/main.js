@@ -20,6 +20,7 @@ import { startShortcuts } from './shortcuts.js';
 import { pageScrollY } from './scroll-lock.js';
 import { followVisualViewport } from './keyboard.js';
 import { answerHere } from './here.js';
+import { followSigner } from './signer-sheets.js';
 import { rememberTarget } from './after-signin.js';
 
 const app = document.getElementById('app');
@@ -280,6 +281,7 @@ function start() {
 
   // キーボードが出ても、シートを見えている場所に収め、入力欄を見える位置に戻す（共通部品、foundation.family）
   followVisualViewport();
+  followSigner();
 
   answerHere(opened);
 

@@ -346,6 +346,11 @@ img {
   min-height: 100dvh;
   box-sizing: border-box;
   padding: calc(var(--safe-top) + var(--gap-xl)) calc(var(--inset-page) + var(--safe-right)) calc(var(--gap-xl) + var(--safe-bottom)) calc(var(--inset-page) + var(--safe-left));
+  /* 続けて押しても、拡大や文字の選択が起きないように（隠した入り口、flow.signin） */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .welcome__hero {
@@ -1491,6 +1496,11 @@ dialog.sheet--popover .sheet__title {
   font: var(--text-mono);
   font-size: 1rem;
   resize: none;
+}
+
+/* 1行のもの（署名アプリの接続先） */
+.secret-input--line {
+  min-height: var(--hit-min);
 }
 
 .emoji-grid {

@@ -3,7 +3,7 @@
 // 状態のお知らせ（使えない場所、https でないとき）は、ボタンの上に一行で出す。
 import { el } from '../dom.js';
 import { canCreateHere } from '../passkey.js';
-import { TEXT, openExistingKey, startWithNewPasskey } from '../signin.js';
+import { TEXT, countTap, openExistingKey, startWithNewPasskey } from '../signin.js';
 
 function noticeFor(signin) {
   if (signin.notice) return signin.notice;
@@ -30,7 +30,7 @@ export function welcomeView(state) {
   let slot = actions(state);
   const node = el(
     'main',
-    { class: 'welcome screen--plain' },
+    { class: 'welcome screen--plain', onclick: countTap },
     el(
       'div',
       { class: 'welcome__hero' },

@@ -3,6 +3,7 @@
 import { getState, update } from './store.js';
 import * as passkey from './passkey.js';
 import { parseBackup } from './backup.js';
+import { SignerError, otherPubkey, signInWithApp, signInWithExtension } from './signer.js';
 import { replaceHash } from './history.js';
 import { openImport } from './keys.js';
 import { startSession } from './actions.js';
@@ -62,6 +63,7 @@ export async function checkSupport() {
 
 // 残っている鍵があれば、確認なしで一覧へ入れる（起動時）
 export function rememberedMe() {
+  if (otherPubkey()) return { pubkey: otherPubkey() };
   const keyInfo = passkey.rememberedKeyInfo();
   return keyInfo ? { pubkey: keyInfo.pubkey } : null;
 }
@@ -143,6 +145,60 @@ export function enterWithBackup(file) {
   });
 }
 
+// ---- 隠した入り口（「flow.signin」の「隠した入り口」）。初回の画面の、ボタンのないところを続けて5回押すと出る --------
+
+// 続けて押す回数と、次を押すまでの長さ。これより空いたら、1回目から数え直す
+const TAPS = 5;
+const GAP_MS = 700;
+let taps = 0;
+let lastTap = -Infinity;
+// 署名アプリの接続先の、入力の途中の値。組み直しても残し、入ったら捨てる（端末には残さない）
+let addressDraft = '';
+
+export function countTap(event) {
+  if (event.target.closest('button, label, dialog')) {
+    taps = 0;
+    return;
+  }
+  const at = event.timeStamp;
+  taps = at - lastTap < GAP_MS ? taps + 1 : 1;
+  lastTap = at;
+  if (taps < TAPS) return;
+  taps = 0;
+  patchSignin({ choice: { kind: 'other' }, notice: '' });
+}
+
+export function askAddress() {
+  patchSignin({ choice: { kind: 'other', step: 'address' }, notice: '' });
+}
+
+export const addressText = () => addressDraft;
+export function setAddress(text) {
+  addressDraft = text;
+}
+
+// 拡張機能か署名アプリの返事を待つ。パスキーの処理（attempt）とは分ける：返事が来なくても、ほかの始め方を選べるように。
+// 待っているあいだにシートを閉じていても、許可したのは自分なので、そのまま入る
+async function elsewhere(signIn) {
+  const { choice } = getState().signin;
+  if (choice?.kind !== 'other' || choice.waiting) return;
+  const waiting = { ...choice, waiting: true };
+  patchSignin({ choice: waiting, notice: '' });
+  try {
+    const account = await signIn();
+    addressDraft = '';
+    enter(account);
+  } catch (error) {
+    // 閉じたあと、または別のシートに替わったあとは、何も出さない
+    if (getState().signin.choice !== waiting) return;
+    patchSignin({ choice, notice: error instanceof SignerError ? error.message : TEXT.loginFailed });
+  }
+}
+
+export const useExtension = () => elsewhere(signInWithExtension);
+export const useSignerApp = () => elsewhere(() => signInWithApp(addressDraft));
+
 export function dismiss() {
+  addressDraft = '';
   patchSignin({ choice: null, notice: '' });
 }

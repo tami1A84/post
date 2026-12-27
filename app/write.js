@@ -29,9 +29,14 @@ export const TEXT = Object.freeze({
   'nothing-to-change': '変わるところがありません',
 });
 
-export const reasonText = (result) => TEXT[result?.reason] ?? TEXT.failed;
+export const reasonText = (result) => (result?.reason === 'signer' ? result.text : (TEXT[result?.reason] ?? TEXT.failed));
 
 const isCancel = (error) => error?.name === 'NotAllowedError' || error?.name === 'AbortError';
+// 鍵の操作の失敗を、理由にする。拡張機能か署名アプリが理由を持っているとき（signer.js）は、その文を出す（文の終わりの「。」は、呼ぶ側が付ける）
+function keyFailure(error, reason) {
+  if (error?.name === 'SignerError') return { ok: false, reason: 'signer', text: error.message.replace(/。$/, '') };
+  return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : reason };
+}
 const unique = (values) => [...new Set(values)];
 
 // 本文の「@名前」を nostr:npub… にし、その人の p タグを付ける（flow.publish）。
@@ -175,7 +180,7 @@ async function signAndPublish(template, { author, urls }, deps) {
   try {
     signed = await deps.sign(template);
   } catch (error) {
-    return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'sign-failed' };
+    return keyFailure(error, 'sign-failed');
   }
   if (!matchesTemplate(signed, template, author)) return { ok: false, reason: 'bad-signature' };
   const result = await deps.publish(signed, urls);
@@ -213,7 +218,7 @@ export function signOnly({ template, author }, deps) {
     try {
       signed = await deps.sign(template);
     } catch (error) {
-      return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'sign-failed' };
+      return keyFailure(error, 'sign-failed');
     }
     return matchesTemplate(signed, template, author) ? { ok: true, event: signed } : { ok: false, reason: 'bad-signature' };
   });
@@ -259,7 +264,7 @@ export function writeBlocks({ author, urls, readUrls = urls, add = [], remove = 
       try {
         priv = parsePrivate(await deps.open(latest.content));
       } catch (error) {
-        return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'no-open' };
+        return keyFailure(error, 'no-open');
       }
     }
     const draft = changeBlocks(latest, priv, { add, remove }, deps.now());
@@ -269,7 +274,7 @@ export function writeBlocks({ author, urls, readUrls = urls, add = [], remove = 
     try {
       content = plain ? await deps.seal(plain) : '';
     } catch (error) {
-      return { ok: false, reason: isCancel(error) ? 'sign-cancelled' : 'sign-failed' };
+      return keyFailure(error, 'sign-failed');
     }
     const sent = await signAndPublish({ ...template, content }, { author, urls }, deps);
     return sent.ok ? { ...sent, changed: true, plain } : sent;

@@ -115,6 +115,8 @@ const DEFAULT_FAILURE = 'ZAP を送れませんでした。もう一度お試し
 export function zapFailureText(error) {
   // WebAuthn の確認を取り消した（Face ID を閉じた・拒否した）ときは、送っていないことを伝える
   if (error?.name === 'NotAllowedError') return FAILURE_TEXT['confirm-cancelled'];
+  // 拡張機能か署名アプリが署名しなかった（signer.js）
+  if (error?.name === 'SignerError') return error.message;
   const code = typeof error?.code === 'string' ? error.code : '';
   return Object.hasOwn(FAILURE_TEXT, code) ? FAILURE_TEXT[code] : DEFAULT_FAILURE;
 }

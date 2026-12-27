@@ -1,11 +1,14 @@
 // Nosskey（パスキー）の操作をまとめる。画面は、ここの関数の結果だけを使う（flow.signin）。
 // 直接モード（createNostrKey）で鍵を作る。秘密鍵の値は、ここから外に出さない。
-import { NosskeyManager, hexToBytes } from './vendor/nostr.js';
+import { hexToBytes } from './vendor/nostr.js';
 import { canCreatePasskey, rpIdFor } from './origin.js';
 import { isValidEvent } from './events.js';
+import { Keys, otherPubkey } from './signer.js';
 
 // パスキーの名前（iCloud キーチェーンの一覧に出る）。SDK の初期値は使わない
 const PASSKEY_USER = { name: 'ポスト', displayName: 'ポスト' };
+// 書き込む種類。隠した入り口（signer.js）で、署名アプリに先に伝える
+const APP = { name: 'ポスト', kinds: [1, 3, 5, 7, 9734, 10000, 10003, 24242] };
 const IP_ADDRESS = /^\d+(\.\d+){3}$/;
 
 // rpId はアプリのドメインに結びつける。今は実行している場所のホスト名（IP アドレスではパスキーを作れない）
@@ -25,10 +28,13 @@ function assertCanCreate() {
 let manager = null;
 function nosskey() {
   // キャッシュは60秒。続けて行う操作（リアクションを続けて押す、など）では、Face ID の確認を1回で済ませる
-  manager ??= new NosskeyManager({
-    cacheOptions: { enabled: true, timeoutMs: 60000 },
-    prfOptions: { rpId: RP_ID, userVerification: 'required', residentKey: 'required', requireResidentKey: true },
-  });
+  manager ??= new Keys(
+    {
+      cacheOptions: { enabled: true, timeoutMs: 60000 },
+      prfOptions: { rpId: RP_ID, userVerification: 'required', residentKey: 'required', requireResidentKey: true },
+    },
+    APP,
+  );
   return manager;
 }
 
@@ -167,6 +173,7 @@ function hold(running) {
 }
 
 function currentPubkey() {
+  if (otherPubkey()) return otherPubkey();
   const keyInfo = nosskey().getCurrentKeyInfo();
   if (!keyInfo) throw new Error('No current NostrKeyInfo set');
   return keyInfo.pubkey;
@@ -182,6 +189,8 @@ export const sealOwn = (text) => withKey(async () => nosskey().nip44Encrypt(curr
 // 書き込みの前に、鍵を使える状態にしておく。ボタンを押した処理の中で、同じ場で呼ぶ（Safari は、操作の外で
 // WebAuthn を開けないことがあるため）。鍵は SDK で60秒キャッシュされるので、あとの署名では Face ID を求めない。
 export function unlockForWrite() {
+  // 拡張機能か署名アプリで入っているときは、署名のたびに、そちらが確かめる（signer.js）
+  if (otherPubkey()) return Promise.resolve('');
   const keyInfo = nosskey().getCurrentKeyInfo();
   if (!keyInfo) return Promise.reject(new Error('No current NostrKeyInfo set'));
   // 進んでいる確認があれば、その終わりを待つ（Safari は、2つ目の確認で1つ目を取り消してしまう）
