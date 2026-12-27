@@ -32,6 +32,64 @@ test('名前が本文に無いメンションは、タグを付けない', () =>
   assert.deepEqual(template.tags, []);
 });
 
+test('「@npub1…」は、候補から選んでいなくても（フォローしていない人でも）nostr:npub と p タグに変える', () => {
+  const bob = npubFromHex(BOB.pubkey);
+  const carol = npubFromHex(CAROL.pubkey);
+  const build = (text, rest = {}) => buildNoteTemplate({ text, now: NOW, ...rest });
+
+  const one = build(`こんにちは@${bob}さん、元気？`);
+  assert.equal(one.content, `こんにちはnostr:${bob}さん、元気？`);
+  assert.deepEqual(one.tags, [['p', BOB.pubkey]]);
+
+  const two = build(`@${bob} @${carol}\n@${bob.toUpperCase()}`);
+  assert.equal(two.content, `nostr:${bob} nostr:${carol}\nnostr:${bob}`);
+  assert.deepEqual(two.tags, [['p', BOB.pubkey], ['p', CAROL.pubkey]], '同じ人の p タグは一つ');
+
+  // 候補から選んだ短い名前（n）が、「@npub1…」の頭に当たらない
+  const mixed = build(`@${bob} と @n へ`, { mentions: [{ name: 'n', pubkey: CAROL.pubkey }] });
+  assert.equal(mixed.content, `nostr:${bob} と nostr:${carol} へ`);
+  assert.deepEqual(mixed.tags.map((tag) => tag[1]).sort(), [BOB.pubkey, CAROL.pubkey].sort());
+});
+
+test('はじめから nostr:npub… と書かれている人にも、p タグを付ける（本文は変えない）', () => {
+  const text = `これは nostr:${npubFromHex(BOB.pubkey)} の話`;
+  const template = buildNoteTemplate({ text, now: NOW });
+  assert.equal(template.content, text);
+  assert.deepEqual(template.tags, [['p', BOB.pubkey]]);
+});
+
+test('リンクの中の npub、メールアドレスの形、形の合わない npub、@ のない npub は、文字のまま（p タグも付けない）', () => {
+  const bob = npubFromHex(BOB.pubkey);
+  const broken = `${bob.slice(0, -1)}${bob.endsWith('q') ? 'p' : 'q'}`;
+  for (const text of [
+    `https://example.com/${bob}`,
+    `https://example.com/@${bob}`,
+    `https://example.com/?to=@${bob}&x=1`,
+    `example.com/@${bob}`,
+    `name@${bob}`,
+    `@${bob}@example.com`,
+    `@${bob}x`,
+    `@${broken}`,
+    `@${bob.slice(0, 40)}`,
+    bob,
+  ]) {
+    const template = buildNoteTemplate({ text, now: NOW });
+    assert.equal(template.content, text);
+    assert.deepEqual(template.tags, [], text);
+  }
+  const link = `https://example.com/@${bob}`;
+  assert.equal(buildNoteTemplate({ text: `${link} @${bob}`, now: NOW }).content, `${link} nostr:${bob}`, 'リンクのあとのメンションだけを替える');
+});
+
+test('「@npub1…」は、返信と引用でも同じに働く。返信先の人なら、p タグは増えない', () => {
+  const bob = npubFromHex(BOB.pubkey);
+  const parent = { id: ID_A, pubkey: BOB.pubkey, tags: [] };
+  const template = buildNoteTemplate({ text: `@${bob} @${npubFromHex(CAROL.pubkey)}`, replyTo: parent, quote: { id: ID_C, pubkey: ALICE.pubkey }, now: NOW });
+  assert.deepEqual(template.tags.filter((tag) => tag[0] === 'p'), [['p', BOB.pubkey], ['p', CAROL.pubkey]]);
+  assert.ok(template.content.startsWith(`nostr:${bob} nostr:npub1`));
+  assert.deepEqual(noteIdsOf(template.content), [ID_C]);
+});
+
 test('返信は NIP-10 のタグ（root と reply）、引用は q タグ', () => {
   const parent = { id: ID_A, pubkey: BOB.pubkey, tags: [] };
   const template = buildNoteTemplate({ text: '返信', replyTo: parent, quote: { id: ID_C }, now: NOW });

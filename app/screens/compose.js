@@ -1,6 +1,7 @@
 // 新規ポストのシート（pattern.compose）。<dialog> を showModal() で開く。開閉は状態（ui.compose）に従う。
 // 本文の入力は、この画面の中で持つ（入力のたびに状態を組み直すと、キーボードと文字が乱れるため）。
 // 「@」の候補は、フォローしている人の名前。選ぶと本文に「@名前」を入れ、送るときに nostr:npub と p タグへ変える。
+// 「@npub1…」と打つか貼ると、フォローしていない人でも、その人を候補に出す（選ばずに送っても、メンションになる。write.js）。
 // 写真は、選んで「写真を送る」を押すと、ご自身のサーバー一覧（kind:10063、Blossom。なければ規定のサーバー）の先頭から送られ、送れたら欄に画像を出す（URL は文字では出さず、送るとき本文の末尾に付く。upload.js）。
 // 動画も同じ欄と流れで送る（名前は photo のまま。video が true のもの）。見本は、押すと再生できる動画で出す。
 // 時計のボタンで、送る日時の欄を出すと、↑ は「予約」になる（schedule-flow.js）。欄をやめると、すぐ送る ↑ に戻る。
@@ -8,14 +9,13 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { closeCompose, keepDraft, noteEmojiUse, sendPhoto, sendPost } from '../actions.js';
+import { closeCompose, keepDraft, loadName, noteEmojiUse, sendPhoto, sendPost } from '../actions.js';
 import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
 import { fromLocalInput, toLocalInput } from '../format.js';
 import { ACCEPT, uploadErrorText } from '../upload.js';
 import { isVideoFile } from '../video.js';
-import { isVideoUrl } from '../content.js';
 import { customEmojisOf, insertShortcode, nameOf, pictureOf, profileOf, rankCustomEmojis } from '../model.js';
-import { namedText } from '../content.js';
+import { isVideoUrl, namedText, typedMentionsOf } from '../content.js';
 import { glyphNode, headOf } from './rows.js';
 import { openSheet } from './sheets.js';
 import { lockScroll, unlockScroll } from '../scroll-lock.js';
@@ -27,7 +27,7 @@ const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
 const CLIP_BROKEN = 'この動画の見本は、この端末では出せません。';
 
-let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, query, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
+let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, target, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
 
 // 状態の ui.compose が変わったときに呼ぶ（開く・閉じる）。入力の中身は、同じ token のあいだは触らない
 export function renderCompose(state) {
@@ -47,7 +47,7 @@ export function renderCompose(state) {
     refreshSend();
   }
   syncEmoji(state);
-  if (view.query !== null) showSuggest(getState());
+  if (view.target) showSuggest(getState());
 }
 
 function currentDraft() {
@@ -135,14 +135,27 @@ function itemsAbove(page, textarea) {
   return [...page.children].filter((child) => child.compareDocumentPosition(textarea) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
+// カーソルのすぐ前の「@…」。名前の途中なら { start, query }、「@npub1…」なら { start, pubkey }、どちらでもなければ null
+function targetAt(area) {
+  const before = area.value.slice(0, area.selectionStart);
+  const typed = typedMentionsOf(before).at(-1);
+  if (typed?.end === before.length) return { start: typed.start, pubkey: typed.pubkey };
+  const match = MENTION.exec(before);
+  return match ? { start: before.length - match[2].length - 1, query: match[2].toLowerCase() } : null;
+}
+
 // 「@」の途中かどうかを見る。途中なら、候補を出す
 function detectMention() {
-  const area = view.textarea;
-  const before = area.value.slice(0, area.selectionStart);
-  const match = MENTION.exec(before);
-  view.query = match ? match[2] : null;
-  if (view.query === null) hideSuggest();
-  else showSuggest(getState());
+  const asked = view.target?.pubkey;
+  view.target = targetAt(view.textarea);
+  if (!view.target) {
+    hideSuggest();
+    return;
+  }
+  // 名前をまだ読んでいない人なら、読む。読めたら、状態が変わって候補が描き直される（renderCompose）
+  const { pubkey } = view.target;
+  if (pubkey && pubkey !== asked) void loadName(pubkey);
+  showSuggest(getState());
 }
 
 function hideSuggest() {
@@ -151,12 +164,12 @@ function hideSuggest() {
 }
 
 function showSuggest(state) {
-  const query = (view.query ?? '').toLowerCase();
+  const { query = '', pubkey: typed } = view.target;
   const me = state.me?.pubkey ?? '';
-  const candidates = [...state.follows]
+  const candidates = (typed ? [typed] : [...state.follows])
     .filter((pubkey) => pubkey !== me)
     .map((pubkey) => ({ pubkey, name: nameOf(state, pubkey) }))
-    .filter(({ name }) => name && name.toLowerCase().includes(query))
+    .filter(({ name }) => name && (typed || name.toLowerCase().includes(query)))
     .slice(0, MAX_SUGGEST);
   if (candidates.length === 0) {
     hideSuggest();
@@ -184,16 +197,14 @@ function showSuggest(state) {
 function insertMention(pubkey, name) {
   const area = view.textarea;
   const caret = area.selectionStart;
-  const before = area.value.slice(0, caret);
-  const match = MENTION.exec(before);
-  if (!match) return;
-  const start = caret - match[2].length - 1; // 「@」の位置
+  const start = targetAt(area)?.start; // 「@」の位置
+  if (start === undefined) return;
   const insert = `@${name} `;
   area.value = area.value.slice(0, start) + insert + area.value.slice(caret);
   const position = start + insert.length;
   area.setSelectionRange(position, position);
   view.mentions.push({ name, pubkey });
-  view.query = null;
+  view.target = null;
   hideSuggest();
   refreshSend();
   grow();
@@ -557,7 +568,7 @@ function openView(compose, state) {
     when: { row: when, input: whenInput, toggle: whenToggle },
     busy: false, // 予約しているあいだ（閉じない・書き換えない）
     emojiKey: null, // 一覧の中身（前と同じなら、並べ直さない）
-    query: null,
+    target: null, // 候補を出している「@…」（targetAt）
     photo: restoredPhoto(compose.photoUrl), // 選んだ写真 { file, video, preview, url, busy, error, broken }（url があれば、送り終わった写真）
     addPhoto,
     attach: { row: attach, thumb, clip, text: attachText, send: attachSend, cancel: attachCancel },

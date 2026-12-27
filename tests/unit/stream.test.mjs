@@ -10,7 +10,7 @@ import { ALICE, BOB, CAROL, signed } from './helpers.mjs';
 globalThis.location ??= { hostname: 'localhost' };
 globalThis.window ??= { addEventListener() {} };
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-const { noteHidden, refresh, setPressing } = await import('../../app/actions.js');
+const { loadName, noteHidden, refresh, setPressing } = await import('../../app/actions.js');
 
 const TIME = 1_700_000_000;
 const YABU = 'wss://yabu.me/';
@@ -264,4 +264,17 @@ test('受信：続けて呼んでも一つだけ走る。途中で画面が隠�
   assert.ok(getState().notes.has(note.id));
   assert.equal(getState().sync.status, 'done');
   assert.ok(!seen.includes('error'), 'やめた方は、画面の状態を変えない');
+});
+
+test('「@npub1…」と書いた人の名前：ご自身のリレーになくても、その人の書き込み用リレーから読む。読んだ人と自分は、読み直さない', async () => {
+  const carolList = signed(CAROL, { kind: 10002, tags: [['r', 'wss://carol.example']], created_at: TIME });
+  const carolProfile = signed(CAROL, { kind: 0, content: '{"name":"きゃろる"}', created_at: TIME });
+  const { Socket, asks } = network({ [DIRECTORY]: { events: [carolList] }, 'wss://carol.example/': { events: [carolProfile] } });
+  openAccount(Socket);
+  await loadName(CAROL.pubkey);
+  assert.equal(getState().profiles.get(CAROL.pubkey)?.id, carolProfile.id);
+  const count = asks.length;
+  await loadName(CAROL.pubkey);
+  await loadName(ALICE.pubkey);
+  assert.equal(asks.length, count);
 });

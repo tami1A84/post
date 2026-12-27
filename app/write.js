@@ -7,7 +7,7 @@
 import { SHORTCODE_NAME, isHex64, isNewer, isValidEvent, newest, tagValues } from './events.js';
 import { httpsUrl } from './format.js';
 import { neventFromHex, npubFromHex } from './bech32.js';
-import { noteIdsOf } from './content.js';
+import { mentionsOf, noteIdsOf, typedMentionsOf } from './content.js';
 import { replyTagsFor } from './nip10.js';
 import { BLOCKS_KIND, changeBlocks, parsePrivate } from './blocks.js';
 
@@ -39,10 +39,14 @@ function keyFailure(error, reason) {
 }
 const unique = (values) => [...new Set(values)];
 
-// 本文の「@名前」を nostr:npub… にし、その人の p タグを付ける（flow.publish）。
-// 名前が本文に無いときは何もしない。戻り値は { content, pubkeys }
+// 本文の「@名前」（候補から選んだ人）と「@npub1…」（フォローしていない人も）を nostr:npub… にし、その人の p タグを付ける（flow.publish）。
+// 本文にはじめから nostr:npub… と書かれている人にも、p タグを付ける。名前が本文に無いときは何もしない。戻り値は { content, pubkeys }
 function resolveMentions(text, mentions) {
   let content = text;
+  // 後ろから替える（前の位置がずれないように）。名前より先に替える（「@n」のような短い名前が、「@npub1…」の頭に当たらないように）
+  for (const { start, end, pubkey } of typedMentionsOf(text).reverse()) {
+    content = `${content.slice(0, start)}nostr:${npubFromHex(pubkey)}${content.slice(end)}`;
+  }
   const pubkeys = [];
   for (const mention of mentions) {
     if (!isHex64(mention?.pubkey) || typeof mention.name !== 'string' || mention.name === '') continue;
@@ -51,7 +55,7 @@ function resolveMentions(text, mentions) {
     content = content.replace(token, `nostr:${npubFromHex(mention.pubkey)}`);
     pubkeys.push(mention.pubkey);
   }
-  return { content, pubkeys };
+  return { content, pubkeys: unique([...pubkeys, ...mentionsOf(content)]) };
 }
 
 // 本文の :名前: のうち、一覧（emojis。ご自身のカスタム絵文字）にあって https の画像があるものを、emoji タグ（NIP-30）にする。同じ名前は一つ。
