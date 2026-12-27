@@ -18,8 +18,11 @@ export const ACCEPT = `image/jpeg,image/png,image/webp,image/heic,image/heif,${V
 export const MAX_SIDE = 2048;
 // 試す送り先の上限（一覧の先頭から。ひとつでも受け付けられたら、そこで終わる）
 export const MAX_SERVERS = 5;
-// 一覧がないときに使う規定のサーバー（オーナーの指定）
-export const DEFAULT_SERVER = 'https://blossoml3001.site';
+// 一覧がないときに使う規定のサーバー。先頭から試し、2つめは予備（オーナーの指定、2026-12-27）
+export const DEFAULT_SERVERS = Object.freeze(['https://blossom.band', 'https://blossom.primal.net']);
+// 規定の先頭（blossom.band）が無料で受け付けるのは、1つ 20 MiB まで。大きい動画は、はじめから予備へ送る（二度送らない）
+const FIRST_MAX_BYTES = 20 * 1024 * 1024;
+export const defaultServersFor = (size) => (size > FIRST_MAX_BYTES ? DEFAULT_SERVERS.slice(1) : DEFAULT_SERVERS);
 // 認証の有効時間（秒）。送り終わるまでの余裕だけ付ける
 const AUTH_SECONDS = 300;
 // 動画は大きく、電波が弱いと送り終わるまで長くかかる
@@ -179,9 +182,12 @@ export function authTemplate({ sha256, now, video = false }) {
   };
 }
 
-// Authorization ヘッダー（"Nostr " と、署名したイベントの base64）
+// Authorization ヘッダー（"Nostr " と、署名したイベントの base64）。
+// base64 で読むサーバーにも、base64url（BUD-11、埋めなし）で読むサーバーにも通るように、2つの書き方で同じ文字になる JSON にする
+// （ASCII だけ、> ? ~ は \u で書く、長さは空白で3の倍数に）
 export function authorizationOf(signed) {
-  return `Nostr ${btoa(JSON.stringify(signed))}`;
+  const json = JSON.stringify(signed).replace(/[^\x20-\x7d]|[>?]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return `Nostr ${btoa(json.padEnd(Math.ceil(json.length / 3) * 3))}`;
 }
 
 export async function sha256Hex(blob) {
@@ -280,7 +286,7 @@ async function stripVideoFile(file) {
 }
 
 // 写真か動画を送る。描き直す（動画は情報だけを消す）→ SHA-256 → ご自身のサーバー一覧（kind:10063）を取る → 署名（kind:24242）→
-// 一覧の先頭から PUT する（受け付けられたら、その URL）。一覧がなければ規定のサーバー（DEFAULT_SERVER）。
+// 一覧の先頭から PUT する（受け付けられたら、その URL）。一覧がなければ規定のサーバー（DEFAULT_SERVERS）。
 // どこも受け付けなければ、最後の理由を返す。
 // 道具（署名・通信・描き直し・一覧の取得）は差し替えられる（テストで使う）
 export async function uploadImage(file, deps = {}) {
@@ -306,7 +312,7 @@ async function upload(file, video, deps) {
   const { blob, type } = await strip(file);
   const sha256 = await sha256Hex(blob);
   const listed = await fetchServerList(pubkey, { relays, query });
-  const servers = (listed.length ? listed : [DEFAULT_SERVER]).slice(0, MAX_SERVERS);
+  const servers = (listed.length ? listed : defaultServersFor(blob.size)).slice(0, MAX_SERVERS);
   const authorization = await authorizationFor(sign, authTemplate({ sha256, now: now(), video }));
   let lastError = new UploadError('failed');
   for (const server of servers) {

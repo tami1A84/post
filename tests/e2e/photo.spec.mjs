@@ -14,7 +14,7 @@ const WARNING = '一覧にも出ます'; // 写真の注意の文。出さない
 
 // ご自身の送り先の一覧（BUD-03）。テストのリレーに置く
 const serverList = () => signed(ME.sk, { kind: 10063, tags: [['server', SERVER]] });
-const DEFAULT_SERVER = 'https://blossoml3001.site'; // 一覧がないときの規定のサーバー
+const DEFAULT_SERVER = 'https://blossom.band'; // 一覧がないときの規定のサーバー（先頭）
 const FINAL = `${SERVER}/9d2c1e.jpg`; // 受け付けた写真の場所（固定。返事の sha256 は、送られた写真のもの）
 
 const published = (relay, kind) => relay.published.filter((event) => event.kind === kind);

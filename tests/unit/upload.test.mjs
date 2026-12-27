@@ -3,13 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACCEPT,
-  DEFAULT_SERVER,
+  DEFAULT_SERVERS,
   MAX_SERVERS,
   SERVER_LIST_KIND,
   UPLOAD_AUTH_KIND,
   UploadError,
   authTemplate,
   authorizationOf,
+  defaultServersFor,
   fetchServerList,
   latestServerList,
   serversOf,
@@ -135,6 +136,14 @@ test('Authorization は "Nostr " と、署名したイベントの base64', () =
   assert.deepEqual(decodeAuth(header), signedEvent);
 });
 
+test('Authorization は、base64 でも base64url でも同じ文字', () => {
+  for (const content of ['Upload photo', '写真を送る', 'a>b?c~d', 'x', 'xy']) {
+    const header = authorizationOf({ content });
+    assert.match(header, /^Nostr [A-Za-z0-9]+$/);
+    assert.deepEqual(decodeAuth(header), { content });
+  }
+});
+
 test('写真の URL は、送った写真の SHA-256 と合う返事からだけ使い、https だけ通す', () => {
   assert.equal(urlOfDescriptor({ url: `${A}/x.jpg`, sha256: 'aa' }, 'aa'), `${A}/x.jpg`);
   assert.equal(urlOfDescriptor({ url: `${A}/x.jpg`, sha256: 'bb' }, 'aa'), null);
@@ -176,12 +185,30 @@ test('写真は描き直され、先頭の送り先へ PUT され、受け付け
   assert.equal(event.tags.some((tag) => tag[0] === 'u' || tag[0] === 'method' || tag[0] === 'payload'), false, 'NIP-98 のタグは使わない');
 });
 
-test('送り先の一覧がなければ、規定のサーバー（blossoml3001.site）へ送る', async () => {
-  const { fetchFn, calls } = fetchQueue([accepted(`${DEFAULT_SERVER}/${PHOTO_SHA}.jpg`)]);
+test('送り先の一覧がなければ、規定のサーバー（blossom.band）へ送る', async () => {
+  const [first] = DEFAULT_SERVERS;
+  const { fetchFn, calls } = fetchQueue([accepted(`${first}/${PHOTO_SHA}.jpg`)]);
   const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([]).query }));
-  assert.equal(url, `${DEFAULT_SERVER}/${PHOTO_SHA}.jpg`);
-  assert.equal(calls[0].url, 'https://blossoml3001.site/upload');
-  assert.equal(DEFAULT_SERVER, 'https://blossoml3001.site');
+  assert.equal(url, `${first}/${PHOTO_SHA}.jpg`);
+  assert.deepEqual(calls.map((call) => call.url), ['https://blossom.band/upload']);
+});
+
+test('規定のサーバーの先頭がつながらなくても、断っても、予備（blossom.primal.net）へ送る', async () => {
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  for (const refuse of [down, () => json(401, {}), () => json(503, {})]) {
+    const { fetchFn, calls } = fetchQueue([refuse, accepted(`https://blossom.primal.net/${PHOTO_SHA}.jpg`)]);
+    const url = await uploadImage(original(), deps({ fetchFn, query: queryWith([]).query }));
+    assert.equal(url, `https://blossom.primal.net/${PHOTO_SHA}.jpg`);
+    assert.deepEqual(calls.map((call) => call.url), ['https://blossom.band/upload', 'https://blossom.primal.net/upload']);
+  }
+});
+
+test('blossom.band へ送るのは 20 MiB まで。大きい動画は、はじめから予備へ', () => {
+  const limit = 20 * 1024 * 1024;
+  assert.deepEqual(defaultServersFor(limit), ['https://blossom.band', 'https://blossom.primal.net']);
+  assert.deepEqual(defaultServersFor(limit + 1), ['https://blossom.primal.net']);
 });
 
 test('先頭の送り先が受け付けなければ、次の送り先へ送る。受け付けられたら、そこで止まる', async () => {
