@@ -1,9 +1,10 @@
 // 同期（ローカルファースト）。保存した内容を先に出し、リレーから新しい分を後から足す。
-// 読みは REQ と CLOSE だけ（relay.js）。受け取ったものは、そこで形・id・署名を確かめてある。
+// 読みは REQ と CLOSE だけ（relay.js、同期は stream.js）。受け取ったものは、そこで形・id・署名を確かめてある。
 // 送る先は決めない（書き込みは write.js）。ここは読むだけ。
-import { addressOf, isHex64, lastTagValue, newest, parseAddress, tagValues } from './events.js';
-import { queryRelays, normalizeRelayUrl } from './relay.js';
-import { FALLBACK_RELAY, fetchRelayListsFor, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
+import { addressOf, isHex64, isNewer, lastTagValue, newest, parseAddress, tagValues } from './events.js';
+import { matchesFilter, normalizeRelayUrl, queryRelays } from './relay.js';
+import { FALLBACK_RELAY, fetchRelayListsFor, parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
+import { streamRelayLists, streamRelays } from './stream.js';
 
 const NOTE_WINDOW_SECONDS = 14 * 86400; // フォローしている人の投稿は、直近14日を読む
 const MAX_FOLLOWS = 1000;
@@ -13,6 +14,9 @@ const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;
 const MAX_MENTION_AUTHORS = 500;
 const MAX_SAVED_AUTHORS = 500;
+const MAX_UNNAMED = 300;
+const AROUND_FIRST_MS = 300; // 投稿が届いてから、名前などを読みに行くまで（続けて届く分をまとめる）
+const AROUND_GAP_MS = 1200;
 const MAX_EMOJI_SET_REFS = 100; // カスタム絵文字の一覧が指すセットは、一覧の a タグから、この数まで読む（絵文字アプリと同じ）
 
 const unique = (values) => [...new Set(values)];
@@ -37,118 +41,291 @@ export function groupFollowsByRelay(follows, lists) {
   return out;
 }
 
-// 一回の同期。戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）。
-// blocked は、ブロックの一覧の暗号化された部分の人（名前を読むため）。
-// bookmarkedAuthors は、ブックマークした投稿のうち端末にあるものの書いた人（その人の名前と写真を読み直す）
-export async function syncAccount(me, { knownIds = new Set(), bookmarkedAuthors = [], blocked = [], now = () => Math.floor(Date.now() / 1000), query = queryRelays, relays = relaysFor, relayLists = fetchRelayListsFor } = {}) {
-  const own = await relays(me);
-  const readUrls = readUrlsOf(own);
-  const ownUrls = unique([...readUrls, ...writeUrlsOf(own)]);
-
-  const [mine, addressed] = await Promise.all([
-    query(ownUrls, [{ kinds: [0, 3, 10000, 10003, 10030], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }]),
-    query(readUrls, [{ kinds: [1, 7], '#p': [me], limit: 300 }]),
-  ]);
-  const follow = pick(mine.events, 3, me);
-  const follows = unique(tagValues(follow ?? { tags: [] }, 'p').filter(isHex64)).slice(0, MAX_FOLLOWS);
-  const bookmarks = pick(mine.events, 10003, me);
-  const mutes = pick(mine.events, 10000, me);
-  // カスタム絵文字の一覧（kind:10030）が指すセット（a タグ：30030:公開鍵:d）。指されたものだけを読む
-  const emoji = pick(mine.events, 10030, me);
-  const setRefs = tagValues(emoji ?? { tags: [] }, 'a')
+const setRefsOf = (event) =>
+  tagValues(event ?? { tags: [] }, 'a')
     .map(parseAddress)
     .filter((ref) => ref?.kind === 30030)
     .slice(0, MAX_EMOJI_SET_REFS);
-  // セットは、書いた人の書き込み用リレーにある。ご自身のセットは、ご自身の読みと書きのリレー（絵文字アプリは書き込み用へ送る）、
-  // ほかの人のセットは、その人の書き込み用リレー（上位のものだけ）からも読む
-  const setAuthors = unique(setRefs.map((ref) => ref.pubkey));
-  const otherSetAuthors = setAuthors.filter((pubkey) => pubkey !== me);
-  const setAuthorLists = otherSetAuthors.length ? await relayLists(otherSetAuthors) : new Map();
-  const setUrls = unique([
-    ...ownUrls,
-    ...otherSetAuthors.flatMap((pubkey) => writeUrlsOf({ write: (setAuthorLists.get(pubkey)?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR) })),
-  ]);
-  // 書いた人ごとに条件を分ける（書いた人と d の掛け合わせで、ほかの人の同じ名前のセットまで読んで、件数の上限を使わないように）
-  const setFilters = setAuthors.map((pubkey) => ({ kinds: [30030], authors: [pubkey], '#d': unique(setRefs.filter((ref) => ref.pubkey === pubkey).map((ref) => ref.d)) }));
-  const setResult = setRefs.length ? await query(setUrls, setFilters) : { events: [], reached: 0 };
-  const wantedSets = new Set(setRefs.map((ref) => `30030:${ref.pubkey}:${ref.d}`));
-  const emojiSets = setResult.events.filter((event) => event.kind === 30030 && wantedSets.has(addressOf(event)));
-  // カスタム絵文字を読めたか：ご自身の読み先（一覧）と、一覧が指すセットに、返事があったか。読めなければ、画面から読み直せる
-  const emojiOk = mine.reached > 0 && (setRefs.length === 0 || setResult.reached > 0);
+const followListOf = (event) => unique(tagValues(event ?? { tags: [] }, 'p').filter(isHex64)).slice(0, MAX_FOLLOWS);
+const latest = (current, events, kind, author) => {
+  const found = pick(events, kind, author);
+  return found && (!current || isNewer(found, current)) ? found : current;
+};
 
-  const lists = await relayLists(follows);
+// 読めたイベントを、端末に入れる形（store.js の absorb）に分ける。ご自身の一覧は、この中でいちばん新しいもの
+export function patchOf(me, events, own = {}) {
+  return {
+    own: {
+      profile: pick(events, 0, me),
+      follow: pick(events, 3, me),
+      mutes: pick(events, 10000, me),
+      bookmarks: pick(events, 10003, me),
+      emoji: pick(events, 10030, me),
+      relay: own.event ?? null,
+      read: own.read ?? [],
+      write: own.write ?? [],
+    },
+    notes: events.filter((event) => event.kind === 1),
+    reactions: events.filter((event) => event.kind === 7),
+    emojiSets: events.filter((event) => event.kind === 30030),
+    profiles: events.filter((event) => event.kind === 0 && event.pubkey !== me),
+    relayLists: events.filter((event) => event.kind === 10002),
+  };
+}
+
+// 一回の同期。読みは順番に待たせず、分かったところから並べて始める。
+// - 端末にあるもの（saved：ご自身のリレー、フォロー、絵文字の一覧、フォローの人のリレー）で、すぐに読み始める。
+//   新しい一覧が届いたら、まだ頼んでいない分（リレーと人の組）だけを足して読む。
+// - onEvents には、届いた分から渡す（端末にないものだけ）。遅いリレーや、絵文字・ブックマークの読みは、投稿を待たせない。
+// - 終わるのは、すべてのリレーが返事をするか、時間切れになったとき。そこまでは「読んでいます」のまま。取りこぼしはここで拾う。
+// 戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）。
+// blocked は、ブロックの一覧の暗号化された部分の人（名前を読むため）。
+// bookmarkedAuthors は、ブックマークした投稿のうち端末にあるものの書いた人（その人の名前と写真を読み直す）。
+// known は、端末にある確かめ済みのイベント（id → イベント）。unnamed は、投稿に出てくる人のうち、名前をまだ読んでいない人を返す
+export async function syncAccount(
+  me,
+  {
+    knownIds = new Set(),
+    bookmarkedAuthors = [],
+    blocked = [],
+    saved = {},
+    known = new Map(),
+    unnamed = () => [],
+    onEvents = () => {},
+    signal = null,
+    now = () => Math.floor(Date.now() / 1000),
+    query = streamRelays,
+    relays = relaysFor,
+    relayLists = streamRelayLists,
+  } = {},
+) {
+  const onDevice = new Set(known.keys());
+  const all = new Map(); // この同期で読めたもの（id → イベント）
+  const reached = { mine: 0, sets: 0, other: 0 };
+
+  // 並べて走る読み。読みの中から、次の読みを足してよい。settled は、足された分も含めて全部を待つ
   const jobs = [];
-  for (const [url, authors] of groupFollowsByRelay(follows, lists)) {
-    for (let i = 0; i < authors.length; i += CHUNK) {
-      const chunk = authors.slice(i, i + CHUNK);
-      jobs.push(
-        query([url], [
+  let waited = 0;
+  const run = (work) => {
+    const job = work();
+    job.catch(() => {}); // 失敗は、下の settled で伝える
+    jobs.push(job);
+  };
+  const settled = async () => {
+    while (waited < jobs.length) await jobs[waited++];
+  };
+
+  // 同じことを、同じリレーに二度は頼まない。items のうち、まだ頼んでいないものだけを、size ずつ読む
+  const asked = new Map();
+  const ask = (label, urls, items, filtersOf, { size = Infinity, count = 'other' } = {}) => {
+    const groups = new Map(); // 頼むものが同じリレーは、一つの読みにまとめる
+    for (const url of urls) {
+      const key = `${label} ${url}`;
+      if (!asked.has(key)) asked.set(key, new Set());
+      const before = asked.get(key);
+      const rest = items.filter((item) => !before.has(item));
+      if (rest.length === 0) continue;
+      for (const item of rest) before.add(item);
+      const sign = rest.join('\n');
+      if (!groups.has(sign)) groups.set(sign, { urls: [], rest });
+      groups.get(sign).urls.push(url);
+    }
+    for (const group of groups.values()) {
+      for (let i = 0; i < group.rest.length; i += size) {
+        const filters = filtersOf(group.rest.slice(i, i + size));
+        run(async () => {
+          const result = await query(group.urls, filters, { known, signal, onEvents: take });
+          reached[count] += result.reached;
+          take(result.events.filter((event) => filters.some((filter) => matchesFilter(filter, event))));
+        });
+      }
+    }
+  };
+
+  // ご自身のリレー。端末にある一覧で始め、インデクサーから新しい一覧が取れたら、増えたリレーだけを足して読む
+  let own = null;
+  let route = saved.relay ? { event: saved.relay, ...parseRelayTags(saved.relay.tags) } : null;
+  let routeKnown = route !== null;
+  const readMine = () => {
+    const readUrls = readUrlsOf(route);
+    ask(
+      'mine',
+      unique([...readUrls, ...writeUrlsOf(route)]),
+      [me],
+      () => [{ kinds: [0, 3, 10000, 10003, 10030], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }],
+      { count: 'mine' },
+    );
+    ask('addressed', readUrls, [me], () => [{ kinds: [1, 7], '#p': [me], limit: 300 }]);
+  };
+
+  // フォローしている人の投稿と名前。リレーが分からない人は、まず yabu.me で読み、一覧が取れたら、その人のリレーからも読む
+  let followEvent = saved.follow ?? null;
+  const lists = new Map(saved.lists ?? []);
+  const listAsked = new Set();
+  const readNotes = () => {
+    for (const [url, authors] of groupFollowsByRelay(followListOf(followEvent), lists)) {
+      ask(
+        'follows',
+        [url],
+        authors,
+        (chunk) => [
           { kinds: [1], authors: chunk, since: now() - NOTE_WINDOW_SECONDS, limit: 500 },
           { kinds: [0], authors: chunk },
-        ]),
+        ],
+        { size: CHUNK },
       );
     }
+  };
+  const readFollows = () => {
+    readNotes();
+    const people = followListOf(followEvent).filter((pubkey) => !listAsked.has(pubkey));
+    if (people.length === 0) return;
+    for (const pubkey of people) listAsked.add(pubkey);
+    run(async () => {
+      const found = await relayLists(people, { known, signal });
+      for (const [pubkey, list] of found) {
+        const current = lists.get(pubkey)?.event;
+        if (!current || !list.event || isNewer(list.event, current)) lists.set(pubkey, list);
+      }
+      take([...found.values()].map((list) => list.event).filter(Boolean));
+      readNotes();
+    });
+  };
+
+  // カスタム絵文字の一覧（kind:10030）が指すセット（a タグ：30030:公開鍵:d）。指されたものだけを読む。
+  // セットは、書いた人の書き込み用リレーにある。ご自身のセットは、ご自身の読みと書きのリレー（絵文字アプリは書き込み用へ送る）、
+  // ほかの人のセットは、その人の書き込み用リレー（上位のものだけ）からも読む
+  let emojiEvent = saved.emoji ?? null;
+  const setAuthorLists = new Map();
+  let emojiWork = Promise.resolve();
+  const readEmoji = () => {
+    if (!routeKnown || !emojiEvent) return;
+    const work = emojiWork.then(async () => {
+      const refs = setRefsOf(emojiEvent);
+      const authors = unique(refs.map((ref) => ref.pubkey));
+      const others = authors.filter((pubkey) => pubkey !== me);
+      const missing = others.filter((pubkey) => !setAuthorLists.has(pubkey));
+      const found = missing.length ? await relayLists(missing, { known, signal }) : new Map();
+      for (const pubkey of missing) setAuthorLists.set(pubkey, found.get(pubkey) ?? null);
+      const urls = unique([
+        ...readUrlsOf(route),
+        ...writeUrlsOf(route),
+        ...others.flatMap((pubkey) => writeUrlsOf({ write: (setAuthorLists.get(pubkey)?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR) })),
+      ]);
+      // 書いた人ごとに条件を分ける（書いた人と d の掛け合わせで、ほかの人の同じ名前のセットまで読んで、件数の上限を使わないように）
+      const filtersOf = (addresses) => {
+        const wanted = addresses.map(parseAddress);
+        return unique(wanted.map((ref) => ref.pubkey)).map((pubkey) => ({
+          kinds: [30030],
+          authors: [pubkey],
+          '#d': unique(wanted.filter((ref) => ref.pubkey === pubkey).map((ref) => ref.d)),
+        }));
+      };
+      ask('sets', urls, unique(refs.map((ref) => `30030:${ref.pubkey}:${ref.d}`)), filtersOf, { count: 'sets' });
+    });
+    emojiWork = work.catch(() => {});
+    run(() => work);
+  };
+
+  // 周りのもの：受信に出てくる人（返信やメンションの相手）・ブロックした人・ブックマークの相手の名前、
+  // 端末にないブックマークの投稿、リアクションの対象の投稿（最新の投稿の外にある自分の投稿も、引用して開けるように）。
+  // 投稿が届くたびに少し待ってまとめて読み、最後にもう一度、足りないものを読む
+  const readAround = ({ last = false } = {}) => {
+    if (!routeKnown) return;
+    const events = [...all.values()];
+    const bookmarkIds = tagValues(latest(saved.bookmarks ?? null, events, 10003, me) ?? { tags: [] }, 'e').filter(isHex64);
+    const marked = new Set(bookmarkIds);
+    const targetIds = events.filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e'));
+    // 上限は、同期一回の数（読めた分だけ次へ進むと、多いときに一度に読みすぎるため）
+    const missing = (ids) => unique(ids.filter((id) => isHex64(id) && !knownIds.has(id))).slice(0, 200).filter((id) => !all.has(id));
+    const ids = unique([...missing(bookmarkIds), ...missing(targetIds)]);
+    ask('ids', unique([...readUrlsOf(route), ...writeUrlsOf(route), FALLBACK_RELAY]), ids, (chunk) => [{ ids: chunk, kinds: [1] }], { size: 200 });
+
+    const others = (pubkeys, limit) => unique(pubkeys.filter((pubkey) => isHex64(pubkey) && pubkey !== me)).slice(0, limit);
+    const follows = new Set(followListOf(followEvent));
+    const named = new Set(events.filter((event) => event.kind === 0).map((event) => event.pubkey));
+    const mutes = latest(saved.mutes ?? null, events, 10000, me);
+    const authors = unique([
+      ...others(
+        [
+          ...events.filter((event) => (event.kind === 1 || event.kind === 7) && event.tags.some((tag) => tag[0] === 'p' && tag[1] === me)).map((event) => event.pubkey),
+          ...tagValues(mutes ?? { tags: [] }, 'p'),
+          ...blocked,
+        ],
+        MAX_MENTION_AUTHORS,
+      ),
+      ...others([...bookmarkedAuthors, ...events.filter((event) => marked.has(event.id)).map((event) => event.pubkey)], MAX_SAVED_AUTHORS),
+      ...others(unnamed(events), MAX_UNNAMED),
+    ]).filter((pubkey) => !named.has(pubkey) && (last || !follows.has(pubkey))); // フォローしている人の名前は、上の読みで届く
+    ask('names', readUrlsOf(route), authors, (chunk) => [{ kinds: [0], authors: chunk }], { size: 500 });
+  };
+  let aroundTimer = null;
+  let aroundAt = 0;
+  const aroundSoon = () => {
+    const wait = Math.max(AROUND_FIRST_MS, aroundAt + AROUND_GAP_MS - Date.now());
+    aroundTimer ??= setTimeout(() => {
+      aroundTimer = null;
+      aroundAt = Date.now();
+      readAround();
+    }, wait);
+  };
+
+  // 届いたイベント。一覧の新しい版なら、その先の読みを足す
+  let finished = false;
+  function take(events) {
+    if (finished || signal?.aborted) return;
+    const fresh = events.filter((event) => !all.has(event.id));
+    if (fresh.length === 0) return;
+    for (const event of fresh) all.set(event.id, event);
+    const news = fresh.filter((event) => !onDevice.has(event.id));
+    if (news.length) onEvents(news);
+    const follow = latest(followEvent, fresh, 3, me);
+    if (follow !== followEvent) {
+      followEvent = follow;
+      readFollows();
+    }
+    const emoji = latest(emojiEvent, fresh, 10030, me);
+    if (emoji !== emojiEvent) {
+      emojiEvent = emoji;
+      readEmoji();
+    }
+    aroundSoon();
   }
-  const followResults = await Promise.all(jobs);
-  const followReached = followResults.reduce((sum, result) => sum + result.reached, 0);
 
-  // 保存していない、ブックマークの投稿だけを取りに行く
-  const missingIds = tagValues(bookmarks ?? { tags: [] }, 'e').filter((id) => isHex64(id) && !knownIds.has(id));
-  const bookmarked = missingIds.length
-    ? await query(unique([...readUrls, FALLBACK_RELAY]), [{ ids: missingIds.slice(0, 200), kinds: [1] }])
-    : { events: [], reached: 0 };
+  try {
+    readMine();
+    if (followEvent) readFollows();
+    readEmoji();
+    run(async () => {
+      own = await relays(me);
+      // 取れなかったとき・手元より古いときは、端末にある一覧のまま
+      if (!route || (own.event && !isNewer(route.event, own.event))) route = own;
+      routeKnown = true;
+      readMine();
+      readEmoji();
+    });
+    await settled();
+    // 名前の先（取れた投稿の書いた人など）まで。増えなくなったら終わり
+    for (let round = 0; round < 3 && !signal?.aborted; round += 1) {
+      const before = jobs.length;
+      readAround({ last: true });
+      if (jobs.length === before) break;
+      await settled();
+    }
+  } finally {
+    finished = true;
+    clearTimeout(aroundTimer);
+  }
 
-  // ブックマークした投稿の相手の名前と写真（kind:0）。フォローしていない人でも、保存の一覧に名前と写真を出すため。
-  // 端末にある投稿の相手も読み直す（前の同期で読めなかった人も、次の同期で取れる）
-  const savedAuthors = unique([...bookmarkedAuthors, ...bookmarked.events.map((event) => event.pubkey)])
-    .filter((pubkey) => isHex64(pubkey) && pubkey !== me)
-    .slice(0, MAX_SAVED_AUTHORS);
-  const saved = savedAuthors.length
-    ? await query(unique([...readUrls, FALLBACK_RELAY]), [{ kinds: [0], authors: savedAuthors }])
-    : { events: [], reached: 0 };
-
-  // 受信に出てくる人（返信やメンションの相手）と、ブロックした人の名前
-  const nameAuthors = unique([
-    ...addressed.events.map((event) => event.pubkey),
-    ...tagValues(mutes ?? { tags: [] }, 'p'),
-    ...blocked,
-  ])
-    .filter((pubkey) => isHex64(pubkey) && pubkey !== me)
-    .slice(0, MAX_MENTION_AUTHORS);
-  const names = nameAuthors.length
-    ? await query(readUrls, [{ kinds: [0], authors: nameAuthors }])
-    : { events: [], reached: 0 };
-
-  const followEvents = followResults.flatMap((result) => result.events);
-  // リアクションの対象（投稿）で、まだ持っていないものを、ご自身のリレーから取る。最新の投稿の外にある自分の投稿も、引用して開けるように
-  const have = new Set([...knownIds, ...[...mine.events, ...addressed.events, ...followEvents, ...bookmarked.events].map((event) => event.id)]);
-  const targetIds = unique(addressed.events.filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e')).filter((id) => isHex64(id) && !have.has(id)));
-  const targets = targetIds.length ? await query(unique([...ownUrls, FALLBACK_RELAY]), [{ ids: targetIds.slice(0, 200), kinds: [1] }]) : { events: [], reached: 0 };
+  const patch = patchOf(me, [...all.values()], own ?? {});
+  const wantedSets = new Set(setRefsOf(emojiEvent).map((ref) => `30030:${ref.pubkey}:${ref.d}`));
   return {
-    reached: mine.reached + addressed.reached + followReached + bookmarked.reached + names.reached + saved.reached + targets.reached + setResult.reached,
-    own: {
-      profile: pick(mine.events, 0, me),
-      follow,
-      mutes,
-      bookmarks,
-      emoji,
-      relay: own.event ?? null,
-      read: own.read,
-      write: own.write,
-    },
-    follows,
-    notes: [
-      ...mine.events.filter((event) => event.kind === 1 && event.pubkey === me),
-      ...addressed.events.filter((event) => event.kind === 1),
-      ...followEvents.filter((event) => event.kind === 1),
-      ...bookmarked.events.filter((event) => event.kind === 1),
-      ...targets.events.filter((event) => event.kind === 1 && targetIds.includes(event.id)),
-    ],
-    reactions: addressed.events.filter((event) => event.kind === 7),
-    emojiSets,
-    emojiOk,
-    profiles: [...followEvents, ...names.events, ...saved.events].filter((event) => event.kind === 0),
-    relayLists: [...lists.values()].map((list) => list.event).filter(Boolean),
+    ...patch,
+    reached: reached.mine + reached.sets + reached.other,
+    follows: followListOf(followEvent),
+    emojiSets: patch.emojiSets.filter((event) => wantedSets.has(addressOf(event))),
+    // カスタム絵文字を読めたか：ご自身の読み先（一覧）と、一覧が指すセットに、返事があったか。読めなければ、画面から読み直せる
+    emojiOk: reached.mine > 0 && (wantedSets.size === 0 || reached.sets > 0),
   };
 }
 
