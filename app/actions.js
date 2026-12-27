@@ -3,6 +3,7 @@
 // 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
 import { absorb, followsOf, fromRecord, getState, keepAuthor, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
 import * as passkey from './passkey.js';
+import { tellIfRefused } from './signer.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
 import { forgetPictures } from './pictures.js';
 import { forgetNwcUri } from './nwc-store.js';
@@ -97,7 +98,7 @@ function requestPersistentStorage() {
 // ---- ブロックの一覧（@twig のアプリで共通。blocks.js）------------------------------
 
 // 暗号化された部分の人。中身が変わったときだけ、次に画面に触れたときに Face ID を1回求めて開く
-const book = new BlockBook('post', (payload) => passkey.openOwn(payload), () => {
+const book = new BlockBook('post', (payload) => tellIfRefused(passkey.openOwn(payload)), () => {
   showBlocks();
   void loadBlockedNames();
 });

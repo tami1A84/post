@@ -6,6 +6,7 @@ import {
   buildNoteTemplate,
   buildReactionTemplate,
   planListChange,
+  reasonText,
   writeList,
   writeSigned,
 } from '../../app/write.js';
@@ -161,6 +162,16 @@ test('ユーザーが署名を取り消したときは、取り消しとして�
     },
   );
   assert.equal(result.reason, 'sign-cancelled');
+});
+
+test('拡張機能か署名アプリが理由を持っているときは、その文を出す（文の終わりの「。」は、呼ぶ側が付ける）', async () => {
+  const template = buildReactionTemplate({ target: { id: ID_A, pubkey: BOB.pubkey, kind: 1 }, now: NOW });
+  const sign = async () => {
+    throw Object.assign(new Error('拡張機能が署名しませんでした。'), { name: 'SignerError' });
+  };
+  const publish = () => assert.fail('送ってはいけない');
+  const result = await writeSigned({ template, author: ALICE.pubkey, urls: ['wss://r.example'] }, { sign, publish, now: () => NOW });
+  assert.equal(reasonText(result), '拡張機能が署名しませんでした');
 });
 
 test('どのリレーも受け付けなければ、失敗として伝える', async () => {

@@ -6,13 +6,15 @@ import { copyText } from '../actions.js';
 import { shortHex } from '../format.js';
 import * as keys from '../keys.js';
 import * as passkey from '../passkey.js';
+import { otherPubkey } from '../signer.js';
 import { SCHEDULED_LEAVE_NOTE, openSheet } from './sheets.js';
 import { scheduledCount } from '../model.js';
 import { getState } from '../store.js';
 import { nwcStatus } from '../nwc-store.js';
 import { prepareWallet } from '../zap-flow.js';
 
-const LOGOUT_MESSAGE = 'この端末の受信・下書き・既読の記録が消えます。パスキーは残るので、同じパスキーでまた入れます。';
+const LOGOUT_MESSAGE = 'この端末の受信・下書き・既読の記録が消えます。';
+const PASSKEY_STAYS = 'パスキーは残るので、同じパスキーでまた入れます。';
 
 function row(title, onClick, destructive = false) {
   return el(
@@ -29,7 +31,7 @@ function logoutRow() {
     openSheet({
       kind: 'confirm',
       title: 'サインアウトしますか',
-      message: scheduledCount(getState()) > 0 ? `${LOGOUT_MESSAGE}${SCHEDULED_LEAVE_NOTE}` : LOGOUT_MESSAGE,
+      message: `${LOGOUT_MESSAGE}${otherPubkey() ? '' : PASSKEY_STAYS}${scheduledCount(getState()) > 0 ? SCHEDULED_LEAVE_NOTE : ''}`,
       label: 'サインアウト',
       tone: 'quiet',
       run: () => keys.logoutNow(),
@@ -52,11 +54,15 @@ export function keysView(state) {
       icon('copy', 'chev'),
     );
 
-    const keyRows = [row('秘密鍵を取り込む', () => keys.openImport())];
+    // 隠した入り口（signer.js）から入っているときは、秘密鍵がこの端末にないので、サインアウトだけ
+    const elsewhere = otherPubkey() !== null;
+    const keyRows = elsewhere ? [] : [row('秘密鍵を取り込む', () => keys.openImport())];
     if (keyInfo) keyRows.push(row('バックアップを保存', () => keys.saveAccountBackup()));
     if (keyInfo) keyRows.push(row('秘密鍵を書き出す', () => keys.openExport()));
 
-    const accountRows = keyInfo ? [logoutRow(), row('この端末からアカウントを削除', () => keys.openDelete(), true)] : [];
+    const accountRows = [];
+    if (keyInfo || elsewhere) accountRows.push(logoutRow());
+    if (keyInfo) accountRows.push(row('この端末からアカウントを削除', () => keys.openDelete(), true));
 
     // ウォレット（この端末だけに保存。行には、つながっているかとホスト名だけ。接続と外すのは、シートで）
     const wallet = nwcStatus(pubkey);
@@ -82,10 +88,12 @@ export function keysView(state) {
         { class: 'page' },
         el('h1', { class: 'large-title', text: '鍵とセキュリティ' }),
         el('div', { class: 'group' }, publicKey),
-        el('div', { class: 'group' }, ...keyRows),
+        keyRows.length ? el('div', { class: 'group' }, ...keyRows) : null,
         el('div', { class: 'group' }, walletRow),
         accountRows.length ? el('div', { class: 'group' }, ...accountRows) : null,
-        el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に送りません。取り込んだ鍵は、パスキーで暗号化してこの端末に保存します。' }),
+        elsewhere
+          ? null
+          : el('p', { class: 'keys-note', text: '秘密鍵は、この端末の外に送りません。取り込んだ鍵は、パスキーで暗号化してこの端末に保存します。' }),
       ),
     );
   };

@@ -76,6 +76,7 @@ const VIDEO_TEXT = Object.freeze({
 
 // 文言。理由の決まっていない失敗で、サーバーが理由を返したときは、その理由を添える（原因を確かめるため）
 export const uploadErrorText = (error) => {
+  if (error?.name === 'SignerError') return error.message;
   const word = (text) => (error?.video ? text.replaceAll('写真', '動画') : text);
   const text = (error?.video && VIDEO_TEXT[error.code]) || TEXT[error?.code];
   if (text) return word(text);
@@ -255,7 +256,9 @@ async function authorizationFor(sign, template) {
   let signed;
   try {
     signed = await sign(template);
-  } catch {
+  } catch (error) {
+    // 拡張機能か署名アプリが署名しなかった（signer.js）。理由の文は、そのまま出す
+    if (error?.name === 'SignerError') throw error;
     // 署名を取り消した、または確かめられなかった（送っていない）
     throw new UploadError('auth');
   }
