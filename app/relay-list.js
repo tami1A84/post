@@ -5,10 +5,23 @@ import { normalizeRelayUrl, queryRelays } from './relay.js';
 
 export { normalizeRelayUrl };
 
-// 関係リストを問い合わせる先（ガイド：flow.publish。連絡先アプリと同じ）
+// 調べるだけに使うリレー。読み・書きの先からは外す（ガイド：flow.publish。連絡先アプリと同じ）
 export const INDEXER_RELAY = 'wss://directory.yabu.me';
 // 取れなかったときに使うリレー。読みにも、書きにも使う（送り先の yabu.me）
 export const FALLBACK_RELAY = 'wss://yabu.me';
+
+// 関係リストを問い合わせる先。ほかの7つのアプリのアグリゲーターと同じ5か所（foundation.family。オーナーの依頼、2026-12-27）。
+// 1か所だけだと、そこが止まったときに調べられず、古い一覧が返ることもある。まとめて聞き、作者ごとにいちばん新しいものを使う
+export const INDEXER_RELAYS = [
+  INDEXER_RELAY,
+  FALLBACK_RELAY,
+  'wss://purplepag.es',
+  'wss://user.kindpag.es',
+  'wss://indexer.coracle.social',
+];
+// 返事をしない調べ先に、待たされないための長さ。どこかから返事が届いたあと、残りをここまで待つ
+export const NEWER_WAIT_MS = 300; // 頼んだ人の一覧がそろっているとき（もっと新しい版が、ほかにあるかもしれない）
+const MISSING_WAIT_MS = 2000; // まだ見つからない人がいるとき
 
 export const RELAY_LIST_KIND = 10002;
 const MAX_RELAYS = 20;
@@ -51,19 +64,27 @@ export function latestRelayList(events, pubkey) {
   return { createdAt: best.created_at, event: best, ...parseRelayTags(best.tags) };
 }
 
-// インデクサーに REQ を送り、有効な関係リストを作者ごとに集める（最大 CHUNK 人ずつ）。
+// 残りの調べ先を、あと何ミリ秒待つか（relay.js の onAnswer）。
+// careful は、書く前にご自身の一覧を調べるとき。古い一覧で送り先を決めないように、そろっていても長く待つ
+export function waitForOthers(events, authors, { careful = false } = {}) {
+  const found = new Set(events.map((event) => event.pubkey));
+  return !careful && authors.every((pubkey) => found.has(pubkey)) ? NEWER_WAIT_MS : MISSING_WAIT_MS;
+}
+
+// 5か所の調べ先に REQ を送り、有効な関係リストを作者ごとに集める（最大 CHUNK 人ずつ）。
 // 取れなかった人は Map に入らない。呼び出し側は FALLBACK_RELAY を使う
 export async function fetchRelayListsFor(
   pubkeys,
-  { relay = INDEXER_RELAY, timeoutMs = DEFAULT_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {},
+  { relays = INDEXER_RELAYS, careful = false, timeoutMs = DEFAULT_TIMEOUT_MS, WebSocketImpl = globalThis.WebSocket } = {},
 ) {
   const lists = new Map();
   const authors = [...new Set((pubkeys ?? []).filter(isHex64))];
   for (let i = 0; i < authors.length; i += CHUNK) {
     const chunk = authors.slice(i, i + CHUNK);
-    const { events } = await queryRelays([relay], [{ kinds: [RELAY_LIST_KIND], authors: chunk }], {
+    const { events } = await queryRelays(relays, [{ kinds: [RELAY_LIST_KIND], authors: chunk }], {
       timeoutMs,
       maxEvents: MAX_EVENTS_PER_QUERY,
+      onAnswer: (found) => waitForOthers(found, chunk, { careful }),
       WebSocketImpl,
     });
     for (const pubkey of chunk) {
@@ -93,6 +114,7 @@ export async function relaysFor(pubkey, options = {}) {
   };
 }
 
+// 調べ先に足した3つは、ご自身の一覧に入っていれば、今までどおり普通のリレーとして使う
 const notIndexer = (url) => url && url !== normalizeRelayUrl(INDEXER_RELAY);
 
 // 読みに使うリレー：ご自身の読み込み用リレーと、yabu.me（インデクサーは含めない）

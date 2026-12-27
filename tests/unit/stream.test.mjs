@@ -112,6 +112,46 @@ test('関係リスト：作者ごとに、いちばん新しいものを使う',
   assert.deepEqual(lists.get(BOB.pubkey).write, ['wss://new.example/']);
 });
 
+test('関係リスト：調べ先ごとに版が違えば、いちばん新しいものを使う', async () => {
+  const older = signed(BOB, { kind: 10002, tags: [['r', 'wss://old.example']], created_at: TIME });
+  const newer = signed(BOB, { kind: 10002, tags: [['r', 'wss://new.example', 'write']], created_at: TIME + 1 });
+  const { Socket } = network({ [DIRECTORY]: { events: [older] }, 'wss://purplepag.es/': { events: [newer], delay: 50 } });
+  const lists = await streamRelayLists([BOB.pubkey], { WebSocketImpl: Socket });
+  assert.deepEqual(lists.get(BOB.pubkey).write, ['wss://new.example/']);
+});
+
+test('関係リスト：返事をしない調べ先と、見つからない人がいても、見つかった人の一覧は先に渡す。遅れて見つかった人は、最後の結果に入る', async () => {
+  const bob = signed(BOB, { kind: 10002, tags: [['r', 'wss://bob.example']], created_at: TIME });
+  const carol = signed(CAROL, { kind: 10002, tags: [['r', 'wss://carol.example']], created_at: TIME });
+  const { Socket, closed } = network({
+    [DIRECTORY]: { reply: null },
+    [YABU]: { events: [bob] },
+    'wss://purplepag.es/': { events: [carol], delay: 900 },
+  });
+  const start = Date.now();
+  let first = null;
+  const lists = await streamRelayLists([ALICE.pubkey, BOB.pubkey, CAROL.pubkey], {
+    WebSocketImpl: Socket,
+    onFirst: (found) => (first = { keys: [...found.keys()], at: Date.now() - start }),
+  });
+  assert.deepEqual(first.keys, [BOB.pubkey]);
+  assert.ok(first.at < 700, `見つかった人は先に渡す（${first.at}ms）`);
+  assert.deepEqual([...lists.keys()], [BOB.pubkey, CAROL.pubkey]);
+  assert.ok(Date.now() - start < 3500, '返事のない調べ先を、時間切れまで待たない');
+  assert.equal(closed.length, 5);
+});
+
+test('関係リスト：人数が多くて問い合わせが分かれても、返事をしない調べ先のせいで、後のまとまりを待たせない', async () => {
+  const bob = signed(BOB, { kind: 10002, tags: [['r', 'wss://bob.example']], created_at: TIME });
+  const others = Array.from({ length: 1000 }, (_, i) => i.toString(16).padStart(64, '0')); // 一覧のない人たち
+  const { Socket } = network({ [DIRECTORY]: { reply: null }, [YABU]: { events: [bob] } });
+  const start = Date.now();
+  let first = null;
+  await streamRelayLists([...others, BOB.pubkey], { WebSocketImpl: Socket, onFirst: (found) => (first = { found, at: Date.now() - start }) });
+  assert.ok(first.found.has(BOB.pubkey));
+  assert.ok(first.at < 1800, `${first.at}ms`);
+});
+
 // ---- 同期 ----
 
 const relayEvent = signed(ALICE, { kind: 10002, tags: [['r', 'wss://mine.example']], created_at: TIME });
@@ -138,6 +178,25 @@ test('同期：端末にあるフォローとリレーで、すぐに投稿を�
   assert.ok(arrived !== null && arrived < 100, `投稿は先に届く（${arrived}ms）`);
   assert.ok(Date.now() - start >= 350, '返事のないリレーは、時間切れまで待ってから終える');
   assert.ok(result.notes.some((event) => event.id === note.id));
+});
+
+test('同期：調べ先の1つが返事をせず、一覧の見つからない人がいても、見つかった人のリレーからはすぐに読む', async () => {
+  const both = signed(ALICE, { kind: 3, tags: [['p', BOB.pubkey], ['p', CAROL.pubkey]], created_at: TIME });
+  const note = signed(BOB, { content: '本人のリレーにだけある', created_at: TIME + 50 });
+  const { Socket } = network({ 'wss://bob.example/': { events: [note] }, [YABU]: { events: [bobList] }, [DIRECTORY]: { reply: null } });
+  let arrived = null;
+  const start = Date.now();
+  await syncAccount(ALICE.pubkey, {
+    saved: { relay: relayEvent, follow: both },
+    now: () => TIME + 100,
+    query: queryOn(Socket, 400),
+    relays: async () => ({ event: relayEvent, read: ['wss://mine.example/'], write: ['wss://mine.example/'] }),
+    relayLists: (pubkeys, options) => streamRelayLists(pubkeys, { ...options, WebSocketImpl: Socket }),
+    onEvents: (events) => {
+      if (events.some((event) => event.id === note.id)) arrived ??= Date.now() - start;
+    },
+  });
+  assert.ok(arrived !== null && arrived < 1000, `${arrived}ms`);
 });
 
 test('同期：届いたフォローの一覧が新しければ、増えた人だけを足して読む。同じ人を同じリレーに二度は頼まない', async () => {
