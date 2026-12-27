@@ -148,11 +148,10 @@ export function clearKeyCache() {
 // 取り出しの途中で署名を始めると「A request is already pending」で失敗するため
 let unlocking = null;
 
-// 書き込みの署名（flow.passkey-signin）。書き込むときだけ呼ぶ。秘密鍵の値は SDK の中で使い、ここには出ない
-export async function signWithCurrentKey(template) {
-  if (unlocking) await unlocking;
-  return nosskey().signEvent(template);
-}
+// 書き込みの署名（flow.passkey-signin）。書き込むときだけ呼ぶ。秘密鍵の値は SDK の中で使い、ここには出ない。
+// 待っているあいだに次の確認が始まっていたら、それも待つ（withKey）。1回だけ待つと、ブロックの一覧の確認を閉じたあと、
+// 送信の確認と重なって、確認しても投稿が失敗する
+export const signWithCurrentKey = (template) => withKey(async () => nosskey().signEvent(template));
 
 // 鍵を取り出す処理を、終わるまでの目印を付けて始める。すでに進んでいれば、その終わりを待ってから始める（Face ID は、その1回で済む）。
 // 進んでいなければ、呼ばれたその場で始める（Safari は、押した処理の中でしか Face ID を出さないため）
