@@ -131,6 +131,16 @@ async function loadNames(pubkeys, urls) {
   saveSoon();
 }
 
+// 新規ポストに「@npub1…」と書かれた人の名前。名前は、ご自身のリレーか、その人の書き込み用リレーのどちらかにあればよいので、両方を並べて読む
+export async function loadName(pubkey) {
+  const { me, profiles, relays } = getState();
+  if (!me || me.pubkey === pubkey || profiles.has(pubkey)) return;
+  await Promise.all([
+    loadNames([pubkey], threadUrls(relays, null)),
+    relaysFor(pubkey).then((list) => (list.source === 'fallback' ? undefined : loadNames([pubkey], list.write.slice(0, 3)))),
+  ]).catch(() => {}); // 読めなければ、省略した Nostr ID のまま
+}
+
 // ---- アカウント ---------------------------------------------------------------
 
 // 鍵が決まったときに呼ぶ。保存から先に出し（500ms まで待つ）、そのあとリレーから読み直す

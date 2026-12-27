@@ -1,6 +1,6 @@
 // 投稿の本文を、安全な断片に分ける。HTML にはしない（画面では textContent で組み立てる）。
 // 認めるのは https の URL、nostr: の人・投稿・住所（naddr：長文記事、予定など）の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
-import { decodeEntity } from './bech32.js';
+import { decodeEntity, hexFromNpub } from './bech32.js';
 import { shortNpub } from './format.js';
 
 // URL は、空白と、山括弧・引用符・全角の句読点と括弧で終わる（日本語の文の中の URL も、そこで切る）
@@ -122,6 +122,29 @@ export function cardsOf(text) {
 // 本文の nostr: が指す人の公開鍵。本文の順に、同じ人は一度だけ
 export function mentionsOf(text) {
   return [...new Set(segmentsOf(text).filter((segment) => segment.type === 'mention').map((segment) => segment.pubkey))];
+}
+
+// 書いている本文の「@npub1…」が指す人。戻り値は { start, end, pubkey } の列（本文の順）。
+// リンクの中と、メールアドレスのように前後が続いているもの、読めない（打ち間違えた）npub は、入れない
+const TYPED_NPUB = /@(npub1[a-z0-9]{58})/gi;
+export function typedMentionsOf(text) {
+  const source = typeof text === 'string' ? text : '';
+  const found = [];
+  let offset = 0;
+  for (const segment of segmentsOf(source)) {
+    for (const match of segment.type === 'text' ? segment.value.matchAll(TYPED_NPUB) : []) {
+      const start = offset + match.index;
+      const end = start + match[0].length;
+      if (/[\w@/=]/.test(source.charAt(start - 1)) || /[\w@]/.test(source.charAt(end))) continue;
+      try {
+        found.push({ start, end, pubkey: hexFromNpub(match[1]) });
+      } catch {
+        // 形の合わない npub は、文字のまま
+      }
+    }
+    offset += segment.value.length;
+  }
+  return found;
 }
 
 // 文字だけで出すところの、断片の文字。人の参照は「@名前」にする（foundation.identity）。nameFor は、公開鍵 → 名前

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasImage, isImageUrl, isVideoUrl, mentionsOf, namedText, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, videoHintsOf } from '../../app/content.js';
+import { hasImage, isImageUrl, isVideoUrl, mentionsOf, namedText, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, typedMentionsOf, videoHintsOf } from '../../app/content.js';
 import { npubFromHex, noteFromHex, nprofileFromHex } from '../../app/bech32.js';
 
 const PUB = 'b'.repeat(64);
@@ -112,4 +112,12 @@ test('名前が分からない人は、省略した Nostr ID で出す（全部�
   const short = `@${npub.slice(0, 7)}…${npub.slice(-4)}`;
   assert.equal(rowSummaryOf(`nostr:${npub} やあ`).text, `${short} やあ`);
   assert.equal(previewOf(`nostr:${npub} やあ`), `${short} やあ`);
+});
+
+test('書いている本文の「@npub1…」の場所：前にリンクやタグがあっても、ずれない', () => {
+  const typed = `@${npubFromHex(PUB)}`;
+  const text = `https://example.com/a。 #tag nostr:${npubFromHex(PUB)} ${typed}`;
+  assert.deepEqual(typedMentionsOf(text), [{ start: text.length - typed.length, end: text.length, pubkey: PUB }]);
+  assert.deepEqual(typedMentionsOf(typed.slice(0, -1)), []);
+  assert.deepEqual(typedMentionsOf(null), []);
 });
