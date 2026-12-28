@@ -7,7 +7,7 @@ import { ALICE, BOB, signed } from './helpers.mjs';
 // 一覧を組み立てるのに要る分だけの、小さな代わりの文書
 class FakeNode {
   constructor(tag) {
-    Object.assign(this, { tag, children: [], attributes: {}, listeners: {}, className: '', style: {}, dataset: {}, own: '' });
+    Object.assign(this, { tag, children: [], attributes: {}, listeners: {}, className: '', style: { setProperty() {} }, dataset: {}, own: '' });
     this.classList = { toggle() {}, add() {}, remove() {} };
   }
   get textContent() {
@@ -55,6 +55,7 @@ globalThis.document = {
 globalThis.location = { hash: '#/box/inbox', href: 'https://post.atwig.xyz/', origin: 'https://post.atwig.xyz', hostname: 'post.atwig.xyz', protocol: 'https:' };
 globalThis.window = {
   scrollY: 0,
+  innerHeight: 800,
   scrollTo(first, y) {
     this.scrollY = typeof first === 'object' ? first.top : y;
   },
