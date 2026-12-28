@@ -3,7 +3,8 @@
 import { el, icon } from '../dom.js';
 import { glassCapsule, homeScreenNotice, nav, tip, updateLine } from '../components.js';
 import { BOXES, draftCount, nameOf, scheduledCount, unreadCount } from '../model.js';
-import { openCompose } from '../actions.js';
+import { openCompose, refresh } from '../actions.js';
+import { onPull } from '../pull.js';
 import { openSheet } from './sheets.js';
 
 let collapsed = false; // アカウントの下の箱をたたんでいるか（画面を開き直すと、また開く）
@@ -86,5 +87,6 @@ export function mailboxesView(state) {
   };
 
   build(state);
+  onPull(node, () => void refresh());
   return { node, update: build };
 }

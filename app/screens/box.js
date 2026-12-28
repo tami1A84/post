@@ -5,7 +5,7 @@ import { npubFromHex } from '../bech32.js';
 import { glassCapsule, glassCircle, nav, tip, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
-import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
+import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, refresh, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
 import { blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
@@ -13,6 +13,7 @@ import { listHead } from './desk.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
 import { deskMode, listScrollY, scrollListToTop } from '../panes.js';
+import { onPull } from '../pull.js';
 
 // 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
 const FILTERS = Object.freeze([
@@ -80,6 +81,7 @@ export function boxView(state, box) {
   const isInbox = box === 'inbox';
   const title = BOXES[box]?.title ?? '';
   const searchable = box !== 'mutes' && box !== 'drafts' && box !== 'scheduled';
+  const dated = isInbox || box === 'vip' || box === 'sent' || box === 'bookmarks'; // 題の下に「アップデート」の一行を出す箱
   let search = '';
   let shown = null; // 受信で、今表示している行の鍵（読んでいる位置では、行を入れ替えない）
   const seen = new Set(); // 「未読のみ」のあいだに出した行の鍵（並べているとき、読んだ行を消さないため）
@@ -120,7 +122,7 @@ export function boxView(state, box) {
   };
 
   const paint = (s) => {
-    status.textContent = isInbox || box === 'vip' || box === 'sent' || box === 'bookmarks' ? updateLine(s.sync) : '';
+    status.textContent = dated ? updateLine(s.sync) : '';
     if (chips) chips.hidden = s.local.view?.categories === false;
     for (const [value, button] of chipButtons) button.setAttribute('aria-selected', String(s.local.filter === value));
 
@@ -187,6 +189,7 @@ export function boxView(state, box) {
     ),
   );
   const node = deskMode() === 'one' ? phone() : desk();
+  if (dated) onPull(node, () => void refresh());
 
   // 受信で、一番上にいるときだけ、行を新しい状態に組み直す。下にいるときは「新しい投稿」の知らせだけを更新する
   const onScroll = () => {
@@ -266,13 +269,19 @@ export function personView(state, pubkey) {
   };
   paint(state);
   let alive = true;
-  // 画面を組み立て終わってから読む
-  queueMicrotask(() => {
+  const load = () =>
     void loadPerson(pubkey).then((ok) => {
       loading = false;
       failed = !ok;
       if (alive) paint(getState());
     });
+  // 画面を組み立て終わってから読む
+  queueMicrotask(load);
+  onPull(node, () => {
+    if (loading) return;
+    loading = true;
+    paint(getState());
+    load();
   });
   return {
     node,
