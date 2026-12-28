@@ -157,3 +157,38 @@ test('読んでいる途中の更新と、最初に描くとき（投稿から�
   assert.equal(window.scrollY, 900);
   assert.equal(rowsIn(view), 3);
 });
+
+test('先頭から下へ引っ張ると読み直し、題の下の一行が替わる。下書き・予約・ブロックの箱では働かない（pull.js）', async () => {
+  Object.defineProperty(globalThis, 'navigator', { value: { standalone: true }, configurable: true });
+  window.navigator = navigator;
+  // つながらないリレー（ここで見るのは、読み始めたことだけ）
+  globalThis.WebSocket = class {
+    constructor() {
+      setTimeout(() => this.onclose?.(), 0);
+    }
+    close() {}
+  };
+  const { leaveAccount } = await import('../../app/actions.js');
+  const { personView } = await import('../../app/screens/box.js');
+  const { mailboxesView } = await import('../../app/screens/mailboxes.js');
+  const statusOf = (view) => all(view.node).find((node) => node.className === 'status').textContent;
+  const pull = (view) => {
+    const row = make('a');
+    row.removeEventListener = () => {};
+    view.node.listeners.touchstart({ target: row, touches: [{ screenX: 100, screenY: 200 }] });
+    row.listeners.touchmove({ touches: [{ screenX: 100, screenY: 330 }] });
+  };
+  const views = [...['inbox', 'vip', 'sent', 'bookmarks'].map((box) => () => boxView(getState(), box)), () => mailboxesView(getState())];
+  for (const open of views) {
+    await leaveAccount(); // 前の読み直しをやめる
+    update({ me: { pubkey: ALICE.pubkey }, sync: { status: 'done', at: Math.floor(Date.now() / 1000) } });
+    const view = open();
+    assert.equal(statusOf(view), 'アップデート：たった今');
+    pull(view);
+    view.update(getState());
+    assert.equal(statusOf(view), 'リレーから読んでいます…');
+  }
+  await leaveAccount();
+  for (const box of ['drafts', 'scheduled', 'mutes']) assert.equal(boxView(getState(), box).node.listeners.touchstart, undefined);
+  assert.ok(personView(getState(), BOB.pubkey).node.listeners.touchstart);
+});
