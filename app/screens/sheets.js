@@ -4,9 +4,9 @@
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { BOXES, HEART, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, scheduledCount, symbolOf } from '../model.js';
-import { glyphNode, headOf, mediaOnlyText } from './rows.js';
-import { scheduleLabel, shortNpub } from '../format.js';
+import { BOXES, HEART, boxRows, context, customEmojiOf, customEmojisOf, inboxRows, nameOf, pictureOf, profileOf, rankCustomEmojis, reactionKeyOf, reactionsTo, scheduledCount, symbolOf } from '../model.js';
+import { draftHead, glyphNode, headOf, mediaOnlyText } from './rows.js';
+import { scheduleLabel, shortNpub, timeLabel } from '../format.js';
 import { cardState, invitationLink } from '../article.js';
 import { KIND } from '../write.js';
 import { personHref } from './rows.js';
@@ -22,6 +22,7 @@ import {
   copyText,
   deleteNote,
   discardDraft,
+  discardDrafts,
   keepDraft,
   markAllRead,
   placeBox,
@@ -485,7 +486,9 @@ function uiBody(s, sheet) {
     case 'scheduled':
       return scheduledBody(s, sheet);
     case 'box-menu':
-      return boxMenuBody(sheet.box);
+      return sheet.box === 'drafts' ? draftsMenuBody(s) : boxMenuBody(sheet.box);
+    case 'draft-picker':
+      return draftPickerBody(s);
     case 'inbox-filter':
       return inboxFilterBody(s);
     case 'inbox-view':
@@ -721,6 +724,68 @@ function scheduledBody(s, sheet) {
       ),
     ],
   };
+}
+
+// 下書きの「…」：下書きの削除だけを置く（pattern.inbox。オーナーの依頼、2026-12-28）。
+// 1件だけなら選ぶところがないので、そのまま確かめる
+function draftsMenuBody(s) {
+  const drafts = draftsOf(s);
+  const items =
+    drafts.length === 0
+      ? [text('下書きはありません。')]
+      : drafts.length === 1
+        ? [item('下書きを削除', () => confirmDraftDelete(drafts[0]))]
+        : [item('下書きを選んで削除', () => openSheet({ kind: 'draft-picker' })), item('すべての下書きを削除', () => confirmAllDraftsDelete(drafts))];
+  return { title: BOXES.drafts.title, nodes: [...items, actionsOf(cancel('閉じる'))] };
+}
+
+// 一覧と同じ順（新しい順）
+const draftsOf = (s) => boxRows(s, 'drafts').map((row) => row.draft);
+
+// 削除する下書きを選ぶ。押した一件を確かめてから消し、まだ残っていれば、続けて選べるようにここへ戻る
+function draftPickerBody(s) {
+  const drafts = draftsOf(s);
+  const again = () => {
+    if (draftsOf(getState()).length > 0) openSheet({ kind: 'draft-picker' });
+  };
+  const rows = drafts.map((draft) =>
+    el(
+      'button',
+      { class: 'sheet__item sheet__item--draft', type: 'button', onclick: () => confirmDraftDelete(draft, again) },
+      el('span', { class: 'sheet__item-text', text: draftHead(draft) }),
+      el('time', { class: 'row__time', text: timeLabel(draft.updated) }),
+    ),
+  );
+  return {
+    title: '削除する下書きを選ぶ',
+    aside: cancel('閉じる'),
+    nodes: rows.length ? rows : [text('下書きはありません。')],
+  };
+}
+
+// 下書きは端末にしかなく、消すと戻せないので、どちらも確かめてから消す
+function confirmDraftDelete(draft, then = () => {}) {
+  const head = draftHead(draft);
+  openSheet({
+    kind: 'confirm',
+    title: 'この下書きを削除しますか',
+    message: `「${head.length > 60 ? `${headOf(head, 60)}…` : head}」を削除します。元には戻せません。`,
+    label: '下書きを削除',
+    run: () => {
+      discardDraft(draft.id);
+      then();
+    },
+  });
+}
+
+function confirmAllDraftsDelete(drafts) {
+  openSheet({
+    kind: 'confirm',
+    title: 'すべての下書きを削除しますか',
+    message: `${drafts.length}件の下書きを削除します。元には戻せません。`,
+    label: 'すべての下書きを削除',
+    run: () => discardDrafts(drafts.map((draft) => draft.id)),
+  });
 }
 
 function boxMenuBody(box) {

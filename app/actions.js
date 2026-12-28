@@ -465,8 +465,13 @@ export function keepDraft(draft, message) {
 }
 
 export function discardDraft(id) {
+  discardDrafts([id]);
+}
+
+// 選んだ下書きだけを消す（確かめているあいだに増えた下書きは、残す）
+export function discardDrafts(ids) {
   const s = getState();
-  setLocal({ drafts: s.local.drafts.filter((draft) => draft.id !== id) });
+  setLocal({ drafts: s.local.drafts.filter((draft) => !ids.includes(draft.id)) });
 }
 
 // その人へのメンションを入れた新規ポスト（人の投稿の一覧の ✎ と、連絡先からの #/person/<公開鍵>/compose）。

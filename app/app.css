@@ -1334,6 +1334,7 @@ dialog.sheet[open] {
 .sheet__text {
   margin: 0;
   font: var(--text-body);
+  overflow-wrap: anywhere;
   color: var(--label-secondary);
 }
 
@@ -1383,6 +1384,19 @@ dialog.sheet[open] {
 
 .sheet__item--check[aria-checked="true"] .check-mark {
   visibility: visible;
+}
+
+/* 削除する下書きを選ぶ行：左に本文の頭（一行で省く）、右に時刻 */
+.sheet__item--draft {
+  justify-content: space-between;
+  gap: var(--gap-md);
+}
+
+.sheet__item-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 組の見出し（含める、宛先） */
