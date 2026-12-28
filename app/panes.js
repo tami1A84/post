@@ -3,7 +3,7 @@
 //   three：行き先・一覧・読む画面の3列。一覧は .pane--list の中で、読む画面は文書（body）でスクロールする
 //   two  ：行き先と、一覧か読む画面の2列。右は文書がスクロールする
 //   one  ：1枚（iPhone と同じ組み立て）
-import { pageScrollY } from './scroll-lock.js';
+import { pageScrollY, scrollPageToTop } from './scroll-lock.js';
 
 export const DESKTOP = '(hover: hover) and (pointer: fine)';
 export const TWO = `${DESKTOP} and (min-width: 40em)`;
@@ -22,7 +22,9 @@ export function listScrollY() {
 }
 
 export function scrollListToTop(behavior) {
-  (listScroller() ?? window).scrollTo({ top: 0, behavior });
+  const scroller = listScroller();
+  if (scroller) scroller.scrollTo({ top: 0, behavior });
+  else scrollPageToTop(behavior);
 }
 
 // 右に開いている投稿。一覧の、その行に印（aria-current）を付ける

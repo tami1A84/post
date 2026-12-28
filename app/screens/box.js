@@ -83,7 +83,7 @@ export function boxView(state, box) {
   let search = '';
   let shown = null; // 受信で、今表示している行の鍵（読んでいる位置では、行を入れ替えない）
   const seen = new Set(); // 「未読のみ」のあいだに出した行の鍵（並べているとき、読んだ行を消さないため）
-  let mode = ''; // フィルターと検索の組み。変わったら、行を一から組み直す
+  let mode = ''; // フィルターと検索の組み。変わったら、行を一から組み直し、先頭から見せる
 
   const status = el('p', { class: 'status', role: 'status' });
   const empty = el('p', { class: 'empty', hidden: true });
@@ -126,6 +126,8 @@ export function boxView(state, box) {
 
     const nextMode = `${categoryOf(s)}|${s.ui.unreadOnly}|${narrowKeyOf(s)}|${search}`;
     if (nextMode !== mode) {
+      // 別の一覧になるので、先頭から見せる。最初に描くときは動かさない（戻ったときの位置は、main.js が決める）
+      if (mode) scrollListToTop('auto');
       mode = nextMode;
       shown = null;
       seen.clear();

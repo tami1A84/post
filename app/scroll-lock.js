@@ -30,3 +30,14 @@ export function unlockScroll(holder) {
 export function pageScrollY() {
   return frozen ? frozen.y : window.scrollY;
 }
+
+// 文書を先頭へ戻す。止めているあいだ（シートで絞り込みを替えたときなど）は、後ろの一覧をその場で先頭にし、閉じても先頭のままにする
+export function scrollPageToTop(behavior) {
+  if (!frozen) {
+    window.scrollTo({ top: 0, behavior });
+    return;
+  }
+  frozen.y = 0;
+  document.body.style.top = '0px';
+  window.dispatchEvent(new Event('scroll')); // 文書は動かないので、上のバーの小さなタイトルなどに知らせる
+}
