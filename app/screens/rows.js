@@ -266,6 +266,9 @@ export function reactionRow(state, row, { swipe = null } = {}) {
 // 本文がなく、写真か動画だけの下書きや予約の、本文の代わりの文
 export const mediaOnlyText = (url) => (isVideoUrl(url) ? '（動画のみ）' : '（写真のみ）');
 
+// 下書きを一行で表す文（一覧の行と、削除する下書きを選ぶシート）
+export const draftHead = (draft) => headOf(draft.text) || (draft.photoUrl ? mediaOnlyText(draft.photoUrl) : '（本文なし）');
+
 // 下書きの行（押すと、新規ポストのシートで続きを書ける）
 export function draftRow(state, row, onOpen) {
   const draft = row.draft;
@@ -279,7 +282,7 @@ export function draftRow(state, row, onOpen) {
       'span',
       { class: 'row__text' },
       el('span', { class: 'row__top' }, el('span', { class: 'row__name', text: title }), el('time', { class: 'row__time', text: timeLabel(row.at) }), el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron'))),
-      el('span', { class: 'row__body', text: headOf(draft.text) || (draft.photoUrl ? mediaOnlyText(draft.photoUrl) : '（本文なし）') }),
+      el('span', { class: 'row__body', text: draftHead(draft) }),
     ),
   );
 }
