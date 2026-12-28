@@ -57,6 +57,81 @@ img {
   padding: calc(var(--safe-top) + var(--nav-button) + var(--gap-lg) * 2) calc(var(--inset-page) + var(--safe-right)) calc(var(--dock-button) + var(--safe-bottom) + var(--gap-xl) * 2) calc(var(--inset-page) + var(--safe-left));
 }
 
+/* 引っ張って更新（pull.js）：題と一覧が下がり、空いた場所に回る印を出す。上と下のバーは動かない。
+   印は、もとの題の場所に置く。線は、引っ張るほど上から時計回りに一本ずつ出て、読んでいるあいだは、濃い線が時計回りに進む */
+.page {
+  transition: transform var(--dur-slow) var(--ease);
+}
+
+.screen[data-pull="drag"] > .page {
+  transform: translateY(var(--pull));
+  transition: none;
+}
+
+.screen[data-pull="hold"] > .page {
+  transform: translateY(var(--pull-space));
+}
+
+.screen[data-pull] .row:active {
+  background: var(--bg-plain);
+}
+
+.pull-mark {
+  position: absolute;
+  top: calc(var(--safe-top) + var(--nav-button) + var(--gap-lg) * 2);
+  left: calc(50% - var(--pull-mark) / 2);
+  width: var(--pull-mark);
+  height: var(--pull-mark);
+  color: var(--label-secondary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-normal) var(--ease);
+}
+
+.screen[data-pull] > .pull-mark {
+  opacity: 1;
+}
+
+.pull-mark > span {
+  position: absolute;
+  inset: 0;
+  opacity: calc(clamp(0, var(--pull-progress, 0) * 8 - var(--spoke) + 1, 1) * (1.1 - var(--spoke) * 0.1));
+  transform: rotate(calc((var(--spoke) - 1) * 45deg));
+}
+
+.pull-mark > span::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 44%;
+  width: 12%;
+  height: 32%;
+  border-radius: var(--radius-control);
+  background: currentColor;
+}
+
+.pull-mark[data-turning] > span {
+  opacity: calc(0.2 + var(--spoke) * 0.1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pull-mark[data-turning] {
+    animation: pull-turn calc(var(--dur-fast) * 8) steps(8) infinite;
+  }
+
+  @keyframes pull-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    transition: none;
+  }
+}
+
 .large-title {
   font: var(--text-large-title);
   margin: 0 0 var(--gap-xs);

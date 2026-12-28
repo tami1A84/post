@@ -189,7 +189,7 @@ export function boxView(state, box) {
     ),
   );
   const node = deskMode() === 'one' ? phone() : desk();
-  if (dated) onPull(node, () => void refresh());
+  if (dated) onPull(node, refresh);
 
   // 受信で、一番上にいるときだけ、行を新しい状態に組み直す。下にいるときは「新しい投稿」の知らせだけを更新する
   const onScroll = () => {
@@ -269,19 +269,22 @@ export function personView(state, pubkey) {
   };
   paint(state);
   let alive = true;
-  const load = () =>
-    void loadPerson(pubkey).then((ok) => {
+  let reading = null;
+  const load = () => {
+    reading ??= loadPerson(pubkey).then((ok) => {
+      reading = null;
       loading = false;
       failed = !ok;
       if (alive) paint(getState());
     });
+    return reading;
+  };
   // 画面を組み立て終わってから読む
   queueMicrotask(load);
   onPull(node, () => {
-    if (loading) return;
     loading = true;
     paint(getState());
-    load();
+    return load();
   });
   return {
     node,

@@ -38,55 +38,57 @@ function boxesIn(state, group) {
 
 export function mailboxesView(state) {
   let last = state;
-  const node = el('section', { class: 'screen screen--plain', 'aria-label': '受信ボックス' });
+  // 上と下のバーと本文の入れ物は一度だけ作り、中身だけを組み直す（引っ張って更新の途中で、動きが切れないように）
+  const main = el('main', { class: 'page' });
 
   const build = (s) => {
     last = s;
     // 自分の見出しは名前だけを出す。名前がないときは npub でなく「ユーザー名」
     const name = s.me ? nameOf(s, s.me.pubkey, { fallback: 'ユーザー名' }) : '';
-    // ホーム画面への案内は、閉じたあとは出さない（端末に覚える。homeScreenNotice が判断する）
-    const extra = homeScreenNotice();
-    node.replaceChildren(
-      nav({
-        end: glassCapsule({ text: '編集', label: '受信ボックスを編集', onClick: () => openSheet({ kind: 'boxes' }) }),
-      }),
+    main.replaceChildren(
+      el('h1', { class: 'large-title', text: '受信ボックス' }),
+      el('p', { class: 'status', role: 'status', text: updateLine(s.sync) }),
+      el('div', { class: 'group' }, ...boxesIn(s, 'a').map((id) => cell(s, id))),
       el(
-        'main',
-        { class: 'page' },
-        el('h1', { class: 'large-title', text: '受信ボックス' }),
-        el('p', { class: 'status', role: 'status', text: updateLine(s.sync) }),
-        el('div', { class: 'group' }, ...boxesIn(s, 'a').map((id) => cell(s, id))),
+        'div',
+        { class: 'account' },
+        el('button', { class: 'account__name', type: 'button', text: name, onclick: () => openSheet({ kind: 'account' }) }),
         el(
-          'div',
-          { class: 'account' },
-          el('button', { class: 'account__name', type: 'button', text: name, onclick: () => openSheet({ kind: 'account' }) }),
-          el(
-            'button',
-            {
-              class: 'account__toggle',
-              type: 'button',
-              'aria-expanded': String(!collapsed),
-              'aria-label': collapsed ? 'アカウントの箱を開く' : 'アカウントの箱をたたむ',
-              onclick: () => {
-                collapsed = !collapsed;
-                build(last);
-              },
+          'button',
+          {
+            class: 'account__toggle',
+            type: 'button',
+            'aria-expanded': String(!collapsed),
+            'aria-label': collapsed ? 'アカウントの箱を開く' : 'アカウントの箱をたたむ',
+            onclick: () => {
+              collapsed = !collapsed;
+              build(last);
             },
-            icon(collapsed ? 'down' : 'up', 'chev'),
-          ),
+          },
+          icon(collapsed ? 'down' : 'up', 'chev'),
         ),
-        collapsed ? null : el('div', { class: 'group' }, ...boxesIn(s, 'b').map((id) => cell(s, id))),
       ),
-      el(
-        'footer',
-        { class: 'dock' },
-        el('button', { class: 'glass glass--circle dock__end', type: 'button', 'aria-label': '新規ポスト', title: tip('新規ポスト', 'N'), onclick: () => openCompose() }, icon('compose')),
-      ),
-      ...(extra ? [extra] : []),
+      ...(collapsed ? [] : [el('div', { class: 'group' }, ...boxesIn(s, 'b').map((id) => cell(s, id)))]),
     );
   };
 
+  const node = el(
+    'section',
+    { class: 'screen screen--plain', 'aria-label': '受信ボックス' },
+    nav({
+      end: glassCapsule({ text: '編集', label: '受信ボックスを編集', onClick: () => openSheet({ kind: 'boxes' }) }),
+    }),
+    main,
+    el(
+      'footer',
+      { class: 'dock' },
+      el('button', { class: 'glass glass--circle dock__end', type: 'button', 'aria-label': '新規ポスト', title: tip('新規ポスト', 'N'), onclick: () => openCompose() }, icon('compose')),
+    ),
+    // ホーム画面への案内は、閉じたあとは出さない（端末に覚える。homeScreenNotice が判断する）
+    homeScreenNotice(),
+  );
+
   build(state);
-  onPull(node, () => void refresh());
+  onPull(node, refresh);
   return { node, update: build };
 }

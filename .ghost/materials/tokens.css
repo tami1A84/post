@@ -83,6 +83,8 @@
   --avatar-reader: 48px;        /* 読む画面の差出人 */
   --icon-welcome: 112px;        /* 初回の画面のアプリアイコンの大きさ（4つのアプリで共通） */
   --unread-dot: 10px;           /* 未読の点 */
+  --pull-mark: 30px;            /* 引っ張って更新の、回る印 */
+  --pull-space: 60px;           /* 読み直しているあいだ、印のために空けておく高さ */
   --icon: 22px;                 /* 線のアイコン。線は1.75px */
 
   /* ── パソコンの画面（foundation.desktop） ── */
