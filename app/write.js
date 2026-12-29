@@ -1,17 +1,17 @@
-// 書き込み（flow.publish）：投稿と返信（kind:1）、リアクション（kind:7）とその取り消し（kind:5）、削除（kind:5）、
+// 書き込み（flow.publish）：投稿と返信（kind:1）、長文記事（kind:30023）、リアクション（kind:7）とその取り消し（kind:5）、削除（kind:5）、
 // ブックマーク（kind:10003）、ブロック（kind:10000。@twig のアプリで共通。blocks.js）、フォロー（kind:3）。
 // 頼まれたものだけを、頼まれたとおりに送る。リストは、送る直前に最新を取り直し、差分だけを当てる（最新が丸ごと置き換わるため）。
 // 送る先は、ご自身の書き込み用リレーと yabu.me（インデクサーには送らない）。
 // 署名は deps.sign（鍵の操作）で行い、署名の結果が作った下書きと同じかを確かめてから送る。
 // このファイルは、鍵にもネットワークにも直接は触れない（テストでは deps を差し替える）。
 import { SHORTCODE_NAME, isHex64, isNewer, isValidEvent, newest, tagValues } from './events.js';
-import { httpsUrl } from './format.js';
+import { cleanLine, httpsUrl } from './format.js';
 import { neventFromHex, npubFromHex } from './bech32.js';
-import { mentionsOf, noteIdsOf, typedMentionsOf } from './content.js';
+import { ARTICLE_KIND, mentionsOf, noteIdsOf, typedMentionsOf } from './content.js';
 import { replyTagsFor } from './nip10.js';
 import { BLOCKS_KIND, changeBlocks, parsePrivate } from './blocks.js';
 
-export const KIND = Object.freeze({ note: 1, reaction: 7, deletion: 5, follows: 3, blocks: BLOCKS_KIND, bookmarks: 10003 });
+export const KIND = Object.freeze({ note: 1, reaction: 7, deletion: 5, follows: 3, blocks: BLOCKS_KIND, bookmarks: 10003, article: ARTICLE_KIND });
 export const HEART = '+';
 
 export const TEXT = Object.freeze({
@@ -25,6 +25,7 @@ export const TEXT = Object.freeze({
   'sign-failed': 'Face IDで確認できませんでした。もう一度お試しください',
   rejected: 'どのリレーも受け付けませんでした。少し待ってから、もう一度お試しください',
   empty: '本文を入れてから送ってください',
+  'empty-article': '題と本文を入れてから送ってください',
   failed: '送れませんでした。もう一度お試しください',
   'nothing-to-change': '変わるところがありません',
 });
@@ -99,6 +100,21 @@ export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions
   for (const pubkey of pubkeys) tags.push(['p', pubkey]);
   tags.push(...emojiTagsOf(content, emojis));
   return { kind: KIND.note, created_at: now, tags: dedupe(tags), content };
+}
+
+// 長文記事（NIP-23、kind:30023）の下書き。text は Markdown のまま。題・本文・住所（d タグ）のどれかがなければ null。
+// 同じ住所で送ると、前の記事に置き換わる。住所は書きはじめたときに決めて下書きに残すので、送り直しても二つにならない（actions.js の newArticle）
+export function buildArticleTemplate({ title, text, image = null, identifier, mentions = [], now }) {
+  const name = cleanLine(title, 200);
+  const raw = String(text ?? '');
+  if (!name || raw.trim() === '' || !identifier) return null;
+  const { content, pubkeys } = resolveMentions(raw, mentions);
+  const picture = httpsUrl(image);
+  const tags = [['d', identifier], ['title', name]];
+  if (picture) tags.push(['image', picture]);
+  tags.push(['published_at', String(now)]);
+  for (const pubkey of pubkeys) tags.push(['p', pubkey]);
+  return { kind: KIND.article, created_at: now, tags, content };
 }
 
 // タグの重複を消す（同じ種類と値の組）

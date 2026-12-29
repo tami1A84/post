@@ -278,7 +278,8 @@ function start() {
   listPane.host.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const href = event.target.closest?.('a.row')?.getAttribute('href');
-    if (!href || parseRoute(location.hash).name !== 'note') return;
+    // 長文記事の行は、アプリの外のページ（/a/…）を開くので、そのまま
+    if (!href?.startsWith('#') || parseRoute(location.hash).name !== 'note') return;
     event.preventDefault();
     replaceHash(href, 'none');
   });

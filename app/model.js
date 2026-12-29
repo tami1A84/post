@@ -1,10 +1,10 @@
 // 画面に出す行の組み立て（純粋な関数。状態から作り、画面はこの結果だけを描く）。
 // 受信＝フォローしている人の投稿 ＋ あなた宛ての返信・メンション（誰からでも）＋ あなたの投稿へのリアクション（まとめて1行）。ブックマークした投稿は入れない。
 // 未読は、端末の記録（既読の鍵）と、初回の同期の時刻（baseline）で決める。Nostr には何も送らない（foundation/flow の決まり）。
-import { displayName, httpsUrl, parseProfile } from './format.js';
+import { cleanLine, displayName, httpsUrl, parseProfile } from './format.js';
 import { isReply, parentRefOf } from './nip10.js';
 import { SHORTCODE_NAME, isHex64, isNewer, lastTagValue, tagValues } from './events.js';
-import { hasImage, mentionsOf } from './content.js';
+import { hasImage, mentionsOf, publishedAtOf } from './content.js';
 
 export const BOXES = Object.freeze({
   inbox: Object.freeze({ title: '受信', group: 'a', icon: 'inbox' }),
@@ -200,6 +200,13 @@ function noteRow(state, event, me) {
   };
 }
 
+const titleOf = (event) => cleanLine(tagValues(event, 'title')[0] ?? '', 200);
+
+// ご自身の長文記事の行（送信済み）。時刻は、最初に公開した時刻（記事のページと同じ）
+function articleRow(state, event) {
+  return { type: 'article', key: `a:${event.id}`, event, at: publishedAtOf(event), title: titleOf(event), pending: state.pending.has(event.id) };
+}
+
 // 同じ人の最新のリアクションだけを残す。新しい順
 function latestPerPerson(events) {
   const latest = new Map();
@@ -292,8 +299,8 @@ export function filterRows(state, rows, { filter = 'all', unreadOnly = false, se
   const query = String(search ?? '').trim().toLowerCase();
   if (query) {
     out = out.filter((row) => {
-      const note = row.type === 'note' ? row.event : row.target;
-      const text = note ? `${nameOf(state, note.pubkey)} ${note.content}` : '';
+      const note = row.type === 'reaction' ? row.target : row.event;
+      const text = note ? `${nameOf(state, note.pubkey)} ${row.type === 'article' ? `${titleOf(note)} ` : ''}${note.content}` : '';
       const names = row.type === 'reaction' ? row.items.map((item) => nameOf(state, item.pubkey)).join(' ') : '';
       return `${text} ${names}`.toLowerCase().includes(query);
     });
@@ -357,7 +364,8 @@ export function boxRows(state, box) {
     const pubkey = box.slice('person:'.length);
     picked = notes.filter((e) => e.pubkey === pubkey);
   } else picked = [];
-  return picked.map((event) => noteRow(state, event, v.me)).sort(byNewest);
+  const articles = box === 'sent' ? [...state.articles.values()].map((event) => articleRow(state, event)) : [];
+  return [...picked.map((event) => noteRow(state, event, v.me)), ...articles].sort(byNewest);
 }
 
 // 箱ごとの未読（件数を出すのは、受信のあなた宛ての未読だけ。ガイド：pattern.mailboxes）

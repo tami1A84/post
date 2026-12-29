@@ -13,7 +13,8 @@ import { VIDEO_ACCEPT, VideoError, isVideoFile, stripVideo } from './video.js';
 export const SERVER_LIST_KIND = 10063;
 export const UPLOAD_AUTH_KIND = 24242;
 // 選べる写真と動画。iPhone の写真は、JPEG に換えられて渡ることが多い。読めないものは、描き直すときに止める
-export const ACCEPT = `image/jpeg,image/png,image/webp,image/heic,image/heif,${VIDEO_ACCEPT}`;
+export const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
+export const ACCEPT = `${IMAGE_ACCEPT},${VIDEO_ACCEPT}`;
 // 描き直すときの、長い辺の上限（大きすぎる写真を送らない。キャンバスの大きさの限りにも合う）
 export const MAX_SIDE = 2048;
 // 試す送り先の上限（一覧の先頭から。ひとつでも受け付けられたら、そこで終わる）

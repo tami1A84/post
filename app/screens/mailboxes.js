@@ -1,10 +1,11 @@
 // メールボックス（pattern.mailboxes）：箱を選ぶだけの画面。受信の戻るボタンからここへ来る（いちばん上の親）。
 // 件数を出すのは、受信のあなた宛ての未読と、下書き・予約の数だけ（フォローしている人の未読は数えない）。
 import { el, icon } from '../dom.js';
-import { glassCapsule, homeScreenNotice, nav, tip, updateLine } from '../components.js';
+import { glassCapsule, homeScreenNotice, nav, updateLine } from '../components.js';
 import { BOXES, draftCount, nameOf, scheduledCount, unreadCount } from '../model.js';
 import { openCompose, refresh } from '../actions.js';
 import { onPull } from '../pull.js';
+import { composeButton } from './compose-button.js';
 import { openSheet } from './sheets.js';
 
 let collapsed = false; // アカウントの下の箱をたたんでいるか（画面を開き直すと、また開く）
@@ -82,7 +83,7 @@ export function mailboxesView(state) {
     el(
       'footer',
       { class: 'dock' },
-      el('button', { class: 'glass glass--circle dock__end', type: 'button', 'aria-label': '新規ポスト', title: tip('新規ポスト', 'N'), onclick: () => openCompose() }, icon('compose')),
+      composeButton({ className: 'glass glass--circle dock__end', onClick: () => openCompose() }),
     ),
     // ホーム画面への案内は、閉じたあとは出さない（端末に覚える。homeScreenNotice が判断する）
     homeScreenNotice(),

@@ -11,6 +11,7 @@ import { fetchNotesByIds, fetchPerson, fetchThread, patchOf, syncAccount, thread
 import {
   HEART,
   KIND,
+  buildArticleTemplate,
   buildDeletionTemplate,
   buildNoteTemplate,
   buildReactionTemplate,
@@ -27,7 +28,7 @@ import { parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list
 import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
 import { neventFromHex, noteFromHex } from './bech32.js';
-import { isHex64, tagValues } from './events.js';
+import { addressOf, isHex64, tagValues } from './events.js';
 import { context, customEmojisOf, keysToRead, nameOf, placedBoxes, reactionKeyOf, reactionsTo, symbolOf, unnamedIn, unreadCount } from './model.js';
 import { uploadImage, withPhoto } from './upload.js';
 import { settleScheduled } from './schedule-flow.js';
@@ -227,7 +228,7 @@ function listsOf(s) {
 // 端末にある、確かめ済みのイベント（id → イベント）。同じものがまた届いたとき、署名を確かめ直さないため（stream.js）
 function verifiedOf(s) {
   const own = [s.profile, s.followEvent, s.mutesEvent, s.bookmarksEvent, s.emojiEvent, s.relayEvent].filter(Boolean);
-  const maps = [s.notes, s.reactions, s.profiles, s.relayLists, s.emojiSets].flatMap((map) => [...map.values()]);
+  const maps = [s.notes, s.articles, s.reactions, s.profiles, s.relayLists, s.emojiSets].flatMap((map) => [...map.values()]);
   return new Map([...own, ...maps].filter((event) => !s.pending.has(event.id)).map((event) => [event.id, event]));
 }
 
@@ -497,7 +498,8 @@ export function keepDraft(draft, message) {
     replyTo: draft.replyTo ?? null,
     quote: draft.quote ?? null,
     mentions: draft.mentions ?? [],
-    photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く）
+    photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く。長文記事なら、見出しの写真）
+    article: draft.article ?? null, // 長文記事なら { title, d }（newArticle）。短い投稿なら null
     updated: now(),
   };
   const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);
@@ -524,9 +526,9 @@ export function openMention(pubkey) {
   openCompose({ text: `@${name} `, mentions: [{ name, pubkey }] });
 }
 
-// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真
-export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null, photoUrl = null } = {}) {
-  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, photoUrl, token: newId() } } });
+// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真。article は、長文記事の下書き
+export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null, photoUrl = null, article = null } = {}) {
+  update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, photoUrl, article, token: newId() } } });
 }
 
 export function closeCompose() {
@@ -578,6 +580,51 @@ export function sendPost(draft) {
     }
     keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, `${reasonText(result)}。下書きに残してあります。`);
     touch();
+  });
+}
+
+// 書きはじめる長文記事。d は記事の住所で、下書きに残し、送り直しても同じものを使う（同じ記事が二つ出ないように）。
+// 前に書いた記事を置き換えないように、毎回ちがう値にする
+export function newArticle() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return { title: '', d: [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
+}
+
+// 長文記事（kind:30023）を送る。流れは投稿（sendPost）と同じ：すぐに閉じて送信済みに「送信中」で出し、送れなければ下書きに戻す
+export function sendArticle(draft) {
+  const s = getState();
+  const me = s.me?.pubkey;
+  if (!me) return undefined;
+  const { text, mentions, photoUrl, article } = draft;
+  const keep = (message) => keepDraft({ id: draft.draftId, text, mentions, photoUrl, article }, message);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    closeCompose();
+    keep('オフラインのため、下書きに残しました。つながったら、下書きから送れます。');
+    return undefined;
+  }
+  const template = buildArticleTemplate({ title: article.title, text, image: photoUrl, identifier: article.d, mentions, now: now() });
+  if (!template) {
+    notice(WRITE_TEXT['empty-article']);
+    return undefined;
+  }
+  unlockNow();
+  const tempId = `pending:${newId()}`;
+  s.articles.set(tempId, { ...template, id: tempId, pubkey: me, sig: '' });
+  s.pending.set(tempId, true);
+  closeCompose();
+  touch();
+  return writeSigned({ template, author: me, urls: writeUrlsOf(s.relays) }, deps()).then((result) => {
+    s.articles.delete(tempId);
+    s.pending.delete(tempId);
+    if (getState().me?.pubkey !== me) return;
+    if (!result.ok) {
+      keep(`${reasonText(result)}。下書きに残してあります。`);
+      return;
+    }
+    const current = getState();
+    current.articles.set(addressOf(result.event), result.event);
+    if (draft.draftId) discardDraft(draft.draftId);
+    notice('記事を公開しました。「送信済み」から開けます。');
   });
 }
 

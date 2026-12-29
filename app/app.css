@@ -1574,6 +1574,20 @@ dialog.sheet--popover .sheet__title {
   color: var(--label-secondary);
 }
 
+/* 新規ポストの長押しのメニュー。ボタンのすぐ上に出す */
+dialog.sheet--compose-menu {
+  inset: auto calc(var(--inset-page) + var(--safe-right)) calc(var(--safe-bottom) + var(--dock-button) + 2 * var(--gap-sm)) auto;
+  transform-origin: bottom right;
+}
+
+/* 長く押したとき、文字の選択や、システムのメニューが出ないように */
+.compose-button {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .popover__item {
   display: flex;
   align-items: center;
@@ -1788,6 +1802,27 @@ dialog.sheet.compose--short {
 .field b {
   font-weight: 400;
   color: var(--label);
+}
+
+/* 長文記事の題（返信先と同じ形の行）。文字は 16px 相当以上（foundation.type） */
+.compose__title-row {
+  display: flex;
+  align-items: baseline;
+}
+
+.compose__title-row > span {
+  flex: none;
+}
+
+.compose__title {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--label);
+  font: var(--text-body);
 }
 
 .quote--compose {

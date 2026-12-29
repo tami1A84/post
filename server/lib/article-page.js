@@ -2,7 +2,7 @@
 // 読むだけで、何も送らない・残さない。だれでも呼べるページなので、読みに行くリレーは、外から見える wss:// だけにする。
 // このページはアプリと同じ場所（オリジン）にあるので、CSP でスクリプトを一切動かさない。
 import { decodeEntity } from '../../app/bech32.js';
-import { ARTICLE_KIND, segmentsOf } from '../../app/content.js';
+import { ARTICLE_KIND, publishedAtOf, segmentsOf } from '../../app/content.js';
 import { isWellFormed, newest, tagValues } from '../../app/events.js';
 import { cleanLine, displayName, httpsUrl, parseProfile } from '../../app/format.js';
 import { FALLBACK_RELAY, fetchRelayListsFor } from '../../app/relay-list.js';
@@ -94,13 +94,11 @@ export async function articlePage(naddr, { query = queryRelays, relayLists = fet
   const tag = (name) => tagValues(article, name)[0] ?? '';
   const title = cleanLine(tag('title'), 200) || '（題のない記事）';
   const image = httpsUrl(tag('image'));
-  const published = Number(tag('published_at'));
-  const at = Number.isSafeInteger(published) && published > 0 && published <= article.created_at ? published : article.created_at;
   const body = renderMarkdown(article.content, names);
 
   const main = `<article>
 <h1>${escapeHtml(title)}</h1>
-<p class="story__by">${escapeHtml(nameFrom(events, author))}　${escapeHtml(dateText(at))}</p>
+<p class="story__by">${escapeHtml(nameFrom(events, author))}　${escapeHtml(dateText(publishedAtOf(article)))}</p>
 ${image ? `<img class="story__cover" src="${escapeHtml(image)}" alt="" referrerpolicy="no-referrer">` : ''}
 ${body}
 </article>`;

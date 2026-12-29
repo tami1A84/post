@@ -1,5 +1,5 @@
 // NIP-19 の bech32 を、外部ライブラリなしで扱う（BIP-173）。
-// npub・nsec（鍵）、note・nevent（投稿）、nprofile（人）を読み書きする。naddr（長文記事などの住所）は読むだけ。nevent・nprofile・naddr は TLV なので、長さは BIP-173 の 90 字を超えうる。
+// npub・nsec（鍵）、note・nevent（投稿）、nprofile（人）、naddr（長文記事などの住所）を読み書きする。nevent・nprofile・naddr は TLV なので、長さは BIP-173 の 90 字を超えうる。
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -119,20 +119,31 @@ export function noteFromHex(hex) {
 }
 
 const tlv = (type, value) => [type, value.length, ...value];
-const asciiBytes = (text) => [...new TextEncoder().encode(text)];
+const utf8Bytes = (text) => [...new TextEncoder().encode(text)];
+const kindBytes = (kind) => [(kind >>> 24) & 255, (kind >>> 16) & 255, (kind >>> 8) & 255, kind & 255];
 
 // 投稿の場所（nevent）。relays・author・kind は分かるときだけ付ける（NIP-19）
 export function neventFromHex(id, { relays = [], author, kind } = {}) {
   const parts = [...tlv(TLV_SPECIAL, bytesOfHex(id))];
-  for (const relay of relays.slice(0, 4)) parts.push(...tlv(TLV_RELAY, asciiBytes(relay)));
+  for (const relay of relays.slice(0, 4)) parts.push(...tlv(TLV_RELAY, utf8Bytes(relay)));
   if (author !== undefined) parts.push(...tlv(TLV_AUTHOR, bytesOfHex(author)));
-  if (kind !== undefined) parts.push(...tlv(TLV_KIND, [(kind >>> 24) & 255, (kind >>> 16) & 255, (kind >>> 8) & 255, kind & 255]));
+  if (kind !== undefined) parts.push(...tlv(TLV_KIND, kindBytes(kind)));
   return encodeBech32('nevent', parts);
+}
+
+// 置き換えられるイベントの住所（naddr）。identifier は d タグの値（UTF-8 で 255 バイトまで。NIP-19）
+export function naddrFrom({ identifier, author, kind, relays = [] }) {
+  const name = utf8Bytes(identifier);
+  if (name.length > 255) throw new Error('naddr: d タグが長すぎます');
+  const parts = [...tlv(TLV_SPECIAL, name)];
+  for (const relay of relays.slice(0, 4)) parts.push(...tlv(TLV_RELAY, utf8Bytes(relay)));
+  parts.push(...tlv(TLV_AUTHOR, bytesOfHex(author)), ...tlv(TLV_KIND, kindBytes(kind)));
+  return encodeBech32('naddr', parts);
 }
 
 export function nprofileFromHex(pubkey, { relays = [] } = {}) {
   const parts = [...tlv(TLV_SPECIAL, bytesOfHex(pubkey))];
-  for (const relay of relays.slice(0, 4)) parts.push(...tlv(TLV_RELAY, asciiBytes(relay)));
+  for (const relay of relays.slice(0, 4)) parts.push(...tlv(TLV_RELAY, utf8Bytes(relay)));
   return encodeBech32('nprofile', parts);
 }
 

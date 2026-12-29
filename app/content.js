@@ -1,12 +1,18 @@
 // 投稿の本文を、安全な断片に分ける。HTML にはしない（画面では textContent で組み立てる）。
 // 認めるのは https の URL、nostr: の人・投稿・住所（naddr：長文記事、予定など）の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
 import { decodeEntity, hexFromNpub } from './bech32.js';
+import { tagValues } from './events.js';
 import { shortNpub } from './format.js';
 
 // URL は、空白と、山括弧・引用符・全角の句読点と括弧で終わる（日本語の文の中の URL も、そこで切る）
 const TOKEN = /nostr:([a-z0-9]{8,})|(https?:\/\/[^\s<>"'`、。，．！？；：（）「」『』【】〈〉《》]+)|(^|\s)(#[\p{L}\p{N}_]{1,64})/giu;
 const TRAILING = /[)\]}.,!?;:。、）」』】〉》'"]+$/u;
 export const ARTICLE_KIND = 30023; // 長文記事（NIP-23）
+// 長文記事を最初に公開した時刻（published_at タグ）。なければ、または後の時刻なら、いまの版の時刻
+export function publishedAtOf(event) {
+  const at = Number(tagValues(event, 'published_at')[0]);
+  return Number.isSafeInteger(at) && at > 0 && at <= event.created_at ? at : event.created_at;
+}
 export const EVENT_KINDS = [31922, 31923]; // カレンダーの予定（NIP-52：終日、時刻つき）
 // naddr の参照の区切り。文字にせず、本文の下のカードで出す
 const CARD_TYPES = new Set(['article', 'event', 'address']);

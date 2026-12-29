@@ -8,7 +8,7 @@ import { Keys, otherPubkey } from './signer.js';
 // パスキーの名前（iCloud キーチェーンの一覧に出る）。SDK の初期値は使わない
 const PASSKEY_USER = { name: 'ポスト', displayName: 'ポスト' };
 // 書き込む種類。隠した入り口（signer.js）で、署名アプリに先に伝える
-const APP = { name: 'ポスト', kinds: [1, 3, 5, 7, 9734, 10000, 10003, 24242] };
+const APP = { name: 'ポスト', kinds: [1, 3, 5, 7, 9734, 10000, 10003, 24242, 30023] };
 const IP_ADDRESS = /^\d+(\.\d+){3}$/;
 
 // rpId はアプリのドメインに結びつける。今は実行している場所のホスト名（IP アドレスではパスキーを作れない）

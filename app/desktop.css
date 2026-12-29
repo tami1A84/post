@@ -482,3 +482,9 @@ html[data-desk="three"] dialog.sheet--popover {
   right: auto;
   left: calc(var(--read-left) - 16rem - var(--gap-lg));
 }
+
+/* 新規ポストの長押しのメニュー：上の帯のボタンの下 */
+html[data-desk] dialog.sheet--popover.sheet--compose-menu {
+  inset: calc(var(--bar) + var(--gap-xs)) var(--gap-lg) auto auto;
+  transform-origin: top right;
+}
