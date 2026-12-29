@@ -27,6 +27,9 @@ export function scrollListToTop(behavior) {
   else scrollPageToTop(behavior);
 }
 
+// 押して先頭へ戻す（上のバーの小さなタイトル、「新しい投稿」）。動きを減らす設定のときは、滑らせない
+export const glideListToTop = () => scrollListToTop(matches('(prefers-reduced-motion: reduce)') ? 'auto' : 'smooth');
+
 // 右に開いている投稿。一覧の、その行に印（aria-current）を付ける
 let openId = null;
 let pickedRow = null; // 押した行（同じ投稿の行が二つあるとき、押したほうに印を付ける）

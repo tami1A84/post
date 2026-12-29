@@ -159,6 +159,43 @@ test('読んでいる途中の更新と、最初に描くとき（投稿から�
   assert.equal(rowsIn(view), 3);
 });
 
+test('上のバーの小さなタイトルは、名前のあるボタン。押すと、滑らかに先頭へ戻る', async () => {
+  const { nav } = await import('../../app/components.js');
+  const titleIn = (node) => all(node).find((item) => /(^| )nav__title( |$)/.test(item.className));
+  for (const [box, name] of [['inbox', '受信'], ['vip', 'VIP'], ['drafts', '下書き']]) {
+    const title = titleIn(boxView(getState(), box).node);
+    assert.equal(title.tag, 'button', box);
+    assert.equal(title.textContent, name);
+    assert.equal(title.attributes['aria-label'], `${name}の先頭へ戻る`);
+    assert.equal(title.attributes['aria-hidden'], undefined);
+    assert.match(title.className, /(^| )glass( |$)/);
+    window.scrollY = 900;
+    title.listeners.click();
+    assert.equal(window.scrollY, 0, box);
+  }
+  // 並べているとき（3列）は、左の一覧だけが動く
+  pane = newPane();
+  pane.scrollTop = 900;
+  window.scrollY = 300;
+  titleIn(nav({ title: '鍵とセキュリティ' })).listeners.click();
+  assert.equal(pane.scrollTop, 0);
+  assert.equal(window.scrollY, 300);
+  // 題のない画面（読む画面など）には、ボタンを作らない
+  assert.equal(titleIn(nav()), undefined);
+});
+
+test('先頭へ戻すときは滑らかに。動きを減らす設定のときは、滑らせない', async () => {
+  const { glideListToTop } = await import('../../app/panes.js');
+  const { scrollTo, matchMedia } = window;
+  const seen = [];
+  window.scrollTo = ({ behavior }) => seen.push(behavior);
+  glideListToTop();
+  window.matchMedia = (query) => ({ matches: query.includes('prefers-reduced-motion') });
+  glideListToTop();
+  Object.assign(window, { scrollTo, matchMedia });
+  assert.deepEqual(seen, ['smooth', 'auto']);
+});
+
 test('先頭から下へ引っ張ると読み直し、題の下の一行が替わる。下書き・予約・ブロックの箱では働かない（pull.js）', async () => {
   Object.defineProperty(globalThis, 'navigator', { value: { standalone: true }, configurable: true });
   window.navigator = navigator;

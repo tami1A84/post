@@ -19,6 +19,7 @@ materials:
 ## Rules
 
 - 上部：左にガラスの円の戻る（`aria-label="受信ボックス"`）、右にガラスの円の「…」（`aria-label="その他"`）。「…」は「表示オプション」のポップオーバーを開く（オーナーの指示、2026-12-20。送られた画像と同じく、「…」の真下に右寄せで出す。外を押すと閉じる。閉じるボタンはない）：✓「カテゴリを表示」（オフのとき、カテゴリの段を隠し、フィルターのカテゴリでは絞らず「すべてのイベント」で並べる）、✓「連絡先の写真を表示」（オフのとき、どの人の写真も出さず、頭文字の丸も出さない。行は左に詰める）、「カテゴリについて」（四つの説明のシート）、「すべて既読にする」。「受信ボックスを編集」は置かない（受信ボックスの一覧の「編集」から開く。オーナーの指示、2026-12-20 09:33）。この二つの設定は端末に残す。
+- スクロールして大きなタイトルが上へ行ったら、上部の真ん中に、ガラスのカプセルの「受信」（`aria-label="受信の先頭へ戻る"`）を出す。押すと先頭へ戻る（オーナーの依頼、2026-12-29）。VIP などの箱も同じ。
 - 大きなタイトル「受信」、その下に「アップデート：たった今」。先頭から下へ引っ張ると、読み直す（`foundation.motion`）。
 - フィルター（横に並ぶカプセル、横にスクロール）：「フォロー」「あなた宛て」「リアクション」「すべてのイベント」。選んだ項目だけ文字を出し、ほかはアイコンだけ（名前は `aria-label`）。最初は「すべてのイベント」（オーナーの指示、2026-12-20）。「フォロー」は、フォローしている人の投稿だけで、返信は入れない。「すべてのイベント」には、投稿・返信・リアクションと、自分の投稿が入る（オーナーの指示、2026-12-20）。「フォロー」と「あなた宛て」には、自分の投稿は入らない。
   選んだフィルターは端末に保存する。
@@ -55,7 +56,8 @@ materials:
 <body class="screen screen--plain">
   <header class="nav">
     <a class="glass glass--circle" href="#/mailboxes" aria-label="受信ボックス"><svg class="icon" aria-hidden="true"><!-- chevron-left --></svg></a>
-    <span class="nav__title" aria-hidden="true">受信</span>
+    <!-- スクロール中だけ見える -->
+    <button class="glass glass--capsule nav__title" type="button" aria-label="受信の先頭へ戻る"><span class="nav__title-text">受信</span></button>
     <button class="glass glass--circle" type="button" aria-label="その他"><svg class="icon" aria-hidden="true"><!-- ellipsis --></svg></button>
   </header>
 

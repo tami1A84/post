@@ -381,7 +381,8 @@ html[data-desk] #app .nav .glass {
   box-shadow: none;
 }
 
-html[data-desk] #app .nav .glass--circle:hover {
+html[data-desk] #app .nav .glass--circle:hover,
+html[data-desk] #app .nav .nav__title:hover {
   background: var(--surface-pressed);
 }
 
