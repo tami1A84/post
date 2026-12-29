@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keysToRead, nameOf, pictureOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unnamedIn, unreadCount } from '../../app/model.js';
+import { boxRows, customEmojiOf, customEmojisOf, emojiSegmentsOf, filterRows, inboxRows, insertShortcode, keepPlace, keysToRead, nameOf, pictureOf, placedBoxes, rankCustomEmojis, reactionKeyOf, reactionSummary, reactionsTo, repliesOf, showPhotos, symbolOf, unnamedIn, unreadCount } from '../../app/model.js';
 import { ALICE, BOB, CAROL, keyFrom, signed } from './helpers.mjs';
 import { neventFromHex, npubFromHex } from '../../app/bech32.js';
 
@@ -52,6 +52,37 @@ test('受信：フォローしている人の投稿、あなた宛ての投稿�
   assert.equal(rows.find((row) => row.key === mention.id).label, 'mention');
   assert.equal(rows.find((row) => row.key === own.id).mine, true);
   assert.equal(rows.find((row) => row.key === own.id).unread, false);
+});
+
+test('受信：ブックマークした投稿は、新しくても、誰の投稿でも、どの種類でも出さない。外すと戻る。ほかの箱には出る', () => {
+  const plain = signed(BOB, { content: 'フォローの投稿', created_at: TIME });
+  const followed = signed(BOB, { content: '保存したフォローの投稿', created_at: TIME + 10 });
+  const mention = signed(CAROL, { content: '保存した@あなた', tags: [['p', ALICE.pubkey]], created_at: TIME + 20 });
+  const own = signed(ALICE, { content: '保存した自分の投稿', created_at: TIME + 30 });
+  const heart = signed(BOB, { kind: 7, content: '+', tags: [['e', own.id], ['p', ALICE.pubkey]], created_at: TIME + 40 });
+  const base = { follows: [BOB], vip: [BOB.pubkey], notes: [plain, followed, mention, own], reactions: [heart] };
+  const saved = stateWith({ ...base, bookmarks: [followed.id, mention.id, own.id] });
+  const keys = (state, filter) => filterRows(state, inboxRows(state), { filter }).map((row) => row.key);
+  assert.deepEqual(keys(saved, 'all'), [`r:${own.id}`, plain.id], 'リアクションの行は残る');
+  assert.deepEqual(keys(saved, 'follow'), [plain.id]);
+  assert.deepEqual(keys(saved, 'addressed'), []);
+  assert.equal(unreadCount(saved), 1, '未読の数も、一覧と同じ（リアクションの1件だけ）');
+  assert.deepEqual(boxRows(saved, 'bookmarks').map((row) => row.id), [own.id, mention.id, followed.id]);
+  assert.deepEqual(boxRows(saved, 'vip').map((row) => row.id), [followed.id, plain.id]);
+  assert.deepEqual(boxRows(saved, 'sent').map((row) => row.id), [own.id]);
+  assert.deepEqual(boxRows(saved, `person:${BOB.pubkey}`).map((row) => row.id), [followed.id, plain.id]);
+
+  const removed = stateWith({ ...base, bookmarks: [mention.id, own.id] });
+  assert.deepEqual(keys(removed, 'follow'), [followed.id, plain.id]);
+  assert.equal(unreadCount(stateWith(base)), 2);
+});
+
+test('読んでいる投稿が並びから抜けても、前後の投稿は変わらない', () => {
+  assert.deepEqual(keepPlace(['a', 'b', 'c'], ['a', 'c'], 'b'), ['a', 'b', 'c']);
+  assert.deepEqual(keepPlace(['a', 'b', 'c'], ['b', 'c'], 'a'), ['a', 'b', 'c']);
+  assert.deepEqual(keepPlace(['a', 'b', 'c'], ['new', 'a', 'b'], 'c'), ['new', 'a', 'b', 'c'], '新しい投稿が届いたとき');
+  assert.deepEqual(keepPlace(['a', 'b'], ['a', 'b'], 'b'), ['a', 'b']);
+  assert.deepEqual(keepPlace(['a', 'b'], ['a', 'b'], 'x'), ['a', 'b'], 'この並びになかった投稿は、足さない');
 });
 
 test('ご自身の投稿は「すべてのイベント」に出る。フォローとあなた宛てには出ない', () => {
@@ -254,7 +285,7 @@ test('フォロー：フォローしている人の投稿だけ。返信は入�
   assert.equal(filterRows(state, rows, { filter: 'all' }).length, 4);
 });
 
-test('フィルターの条件：投稿の行だけを絞る。保存済み・宛先（返信かメンション）・画像・VIP・今日。選んだものは、すべてに合う（宛先の中は、どれか）', () => {
+test('フィルターの条件：投稿の行だけを絞る。宛先（返信かメンション）・画像・VIP・今日。選んだものは、すべてに合う（宛先の中は、どれか）', () => {
   const now = Math.floor(Date.now() / 1000);
   const mine = signed(ALICE, { content: '自分の投稿', created_at: now - 9000 });
   const reply = signed(BOB, { content: '返信です', tags: [['e', mine.id, '', 'reply'], ['p', ALICE.pubkey]], created_at: now });
@@ -266,13 +297,11 @@ test('フィルターの条件：投稿の行だけを絞る。保存済み・�
     follows: [BOB],
     notes: [mine, reply, mention, vipMention, photo, old],
     vip: [CAROL.pubkey],
-    bookmarks: [reply.id],
   });
   const rows = inboxRows(state);
   const ids = (narrow) => filterRows(state, rows, { narrow }).map((row) => row.id).sort();
   const of = (...events) => events.map((event) => event.id).sort();
   assert.equal(ids({}).length, rows.length);
-  assert.deepEqual(ids({ saved: true }), of(reply));
   assert.deepEqual(ids({ reply: true }), of(reply));
   assert.deepEqual(ids({ mention: true }), of(mention, vipMention));
   assert.deepEqual(ids({ reply: true, mention: true }), of(reply, mention, vipMention));
@@ -290,7 +319,7 @@ test('フィルターの条件は投稿の行だけを絞る。条件を選ぶ�
   const rows = inboxRows(state);
   // すべてのイベントには、自分の投稿とリアクションの二つが並ぶ
   assert.equal(filterRows(state, rows, {}).length, 2);
-  assert.equal(filterRows(state, rows, { narrow: { saved: true } }).length, 0);
+  assert.equal(filterRows(state, rows, { narrow: { today: true } }).length, 0);
   assert.equal(filterRows(state, rows, { unreadOnly: true }).length, 1);
 });
 

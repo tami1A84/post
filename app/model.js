@@ -1,5 +1,5 @@
 // 画面に出す行の組み立て（純粋な関数。状態から作り、画面はこの結果だけを描く）。
-// 受信＝フォローしている人の投稿 ＋ あなた宛ての返信・メンション（誰からでも）＋ あなたの投稿へのリアクション（まとめて1行）。
+// 受信＝フォローしている人の投稿 ＋ あなた宛ての返信・メンション（誰からでも）＋ あなたの投稿へのリアクション（まとめて1行）。ブックマークした投稿は入れない。
 // 未読は、端末の記録（既読の鍵）と、初回の同期の時刻（baseline）で決める。Nostr には何も送らない（foundation/flow の決まり）。
 import { displayName, httpsUrl, parseProfile } from './format.js';
 import { isReply, parentRefOf } from './nip10.js';
@@ -250,12 +250,13 @@ function reactionRows(state, { me, blocks }) {
 
 const byNewest = (a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
-// 受信の行（すべて）：フォローしている人の投稿、あなた宛ての投稿、リアクション、ご自身の投稿（「すべてのイベント」に出す。オーナーの指示、2026-12-20）。ブロックした人は出さない
+// 受信の行（すべて）：フォローしている人の投稿、あなた宛ての投稿、リアクション、ご自身の投稿（「すべてのイベント」に出す。オーナーの指示、2026-12-20）。ブロックした人は出さない。
+// ブックマークした投稿も出さず、ブックマークの箱だけに出す（オーナーの依頼、2026-12-29）。外すと、受信に戻る
 export function inboxRows(state) {
   const v = context(state);
   const rows = [];
   for (const event of state.notes.values()) {
-    if (v.blocks.has(event.pubkey)) continue;
+    if (v.blocks.has(event.pubkey) || v.bookmarks.has(event.id)) continue;
     const mine = event.pubkey === v.me;
     const addressed = addressedTo(event, v.me);
     if (!mine && !addressed && !v.follows.has(event.pubkey)) continue;
@@ -263,6 +264,15 @@ export function inboxRows(state) {
   }
   rows.push(...reactionRows(state, v));
   return rows.sort(byNewest);
+}
+
+// 読んでいる投稿をブックマークすると、受信の並びから抜ける。前後へ移れるように、読んでいるあいだは、元の場所に残す
+export function keepPlace(before, ids, id) {
+  const at = before.indexOf(id);
+  if (at < 0 || ids.includes(id)) return ids;
+  const above = before.slice(0, at).findLast((other) => ids.includes(other));
+  const place = ids.indexOf(above) + 1; // 上に何も残っていなければ、先頭
+  return [...ids.slice(0, place), id, ...ids.slice(place)];
 }
 
 // 写真の欄を出すか（「連絡先の写真を表示」）。オフのときは、どの人の写真も、頭文字の丸も出さず、行の文字を左に詰める
@@ -291,8 +301,8 @@ export function filterRows(state, rows, { filter = 'all', unreadOnly = false, se
   return out;
 }
 
-// フィルターのシートの条件（端末に残さない）。含める（保存済み）、宛先（返信・メンション）、絞り込み（画像・VIP・今日）
-export const NARROW_KEYS = Object.freeze(['saved', 'reply', 'mention', 'image', 'vip', 'today']);
+// フィルターのシートの条件（端末に残さない）。宛先（返信・メンション）、絞り込み（画像・VIP・今日）
+export const NARROW_KEYS = Object.freeze(['reply', 'mention', 'image', 'vip', 'today']);
 
 // 条件のうち選んだものだけを使う。宛先の中は「どれか」（返信か、メンション）、ほかの条件はすべてに合う（投稿の行だけ）
 function narrowRows(state, rows, narrow) {
@@ -302,7 +312,6 @@ function narrowRows(state, rows, narrow) {
   return rows.filter((row) => {
     if (row.type !== 'note') return false;
     if (addressed && !((narrow.reply && row.label === 'reply') || (narrow.mention && row.label === 'mention'))) return false;
-    if (narrow.saved && !v.bookmarks.has(row.id)) return false;
     if (narrow.image && !hasImage(row.event.content)) return false;
     if (narrow.vip && !v.vip.has(row.author)) return false;
     if (narrow.today && row.at < today) return false;

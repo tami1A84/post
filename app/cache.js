@@ -9,7 +9,7 @@ import { isHex64, isWellFormed } from './events.js';
 const DB_NAME = 'post-cache';
 const STORE = 'accounts';
 const VERSION = 1;
-// 一つの記録の文字数の上限。超えたら、大きい一覧から後ろを減らす
+// 一つの記録の文字数の上限。超えたら、一覧の後ろを減らす（writeCache）
 export const MAX_CHARS = 2_000_000;
 
 function openDatabase() {
@@ -82,7 +82,9 @@ export async function readCache(pubkey, store = defaultStore()) {
   }
 }
 
-// 保存する。大きすぎるときは、一覧の後ろ（古いもの）から減らす。保存できたら true
+// 保存する。大きすぎるときは、一覧の後ろから減らす（先に残すものを前に並べるのは、渡す側。store.js の toRecord）。
+// 投稿と絵文字のセットは、開いてすぐに使うので、なるべく残す：リアクション・名前・関係リストのうち、文字数の多いものから半分にし、
+// 投稿か絵文字のセットが、その三つの合計より大きくなったら、そちらを減らす。保存できたら true
 export async function writeCache(pubkey, record, store = defaultStore()) {
   if (!isHex64(pubkey) || !store) return false;
   const lists = {
@@ -92,9 +94,13 @@ export async function writeCache(pubkey, record, store = defaultStore()) {
     relayLists: [...record.relayLists],
     emojiSets: [...(record.emojiSets ?? [])],
   };
+  const sizeOf = (list) => (list.length ? JSON.stringify(list).length : 0);
   let text = serialize(pubkey, { ...record, ...lists });
   while (text.length > MAX_CHARS) {
-    const key = Object.keys(lists).reduce((a, b) => (lists[a].length >= lists[b].length ? a : b));
+    const sizes = Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, sizeOf(list)]));
+    const bigger = (a, b) => (sizes[a] >= sizes[b] ? a : b);
+    const kept = bigger('notes', 'emojiSets');
+    const key = sizes[kept] > sizes.reactions + sizes.profiles + sizes.relayLists ? kept : ['reactions', 'profiles', 'relayLists'].reduce(bigger);
     if (lists[key].length === 0) return false;
     lists[key] = lists[key].slice(0, Math.floor(lists[key].length / 2));
     text = serialize(pubkey, { ...record, ...lists });
