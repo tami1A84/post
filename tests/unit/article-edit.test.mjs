@@ -1,4 +1,4 @@
-// 公開した長文記事を直す：触っていないものを変えない、新しい版を黙って消さない、送れなくても失わない。
+// 公開した記事を直す：触っていないものを変えない、新しい版を黙って消さない、送れなくても失わない。
 // リレーは偽のもの（下の Relay）だけ。外へは送らない。
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -225,4 +225,12 @@ test('変わったところがなければ、送らない', async () => {
   await saveArticle(draftFrom());
   assert.equal(relay.sent.length, 0);
   assert.match(getState().ui.notice, /変わるところがありません/);
+});
+
+test('何も直さずに保存を押しても、送らず、下書きも残さない', async () => {
+  await open();
+  await saveArticle(draftFrom({}));
+  assert.equal(relay.sent.length, 0);
+  assert.deepEqual(getState().local.drafts, []);
+  assert.equal(compose().draftId, null);
 });

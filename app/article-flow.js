@@ -1,13 +1,13 @@
-// 公開した長文記事を直す流れ（flow.publish の「長文記事」）。
+// 公開した記事を直す流れ（flow.publish の「記事」）。
 // 開くときと保存する直前に、リレーのいまの版を読む。開いた版より新しいものが出ていたら、確かめてからでないと置き換えない。
 // 直しかけは、保存する前に端末の下書きに残す。どの記事のどの版を直しているか（article.edit）も一緒に残すので、
 // 送れなくても、途中でアプリが閉じても、公開した記事は前のままで、続きから直せる。
 import { getState, update } from './store.js';
 import { closeCompose, deps, discardDraft, keepDraft, loadNames, openCompose, saveNow, unlockNow } from './actions.js';
 import { patchCompose } from './schedule-flow.js';
-import { articleImageOf, editableArticle, latestArticle, reasonText, writeArticleEdit } from './write.js';
+import { articleEvent, articleImageOf, buildArticleEdit, editableArticle, latestArticle, reasonText, writeArticleEdit } from './write.js';
 import { addressOf, tagValues } from './events.js';
-import { mentionsOf } from './content.js';
+import { mentionsOf, publishedAtOf } from './content.js';
 import { cleanLine } from './format.js';
 import { nameOf } from './model.js';
 import { forgetCard } from './article.js';
@@ -67,6 +67,34 @@ export async function editArticle(address) {
   });
 }
 
+const addressFor = (me, d) => addressOf({ kind: 30023, pubkey: me, tags: [['d', d]] });
+
+// プレビューに出す記事。公開（保存）するときと同じ作り方で組み立てる。署名も送信もしない。
+// タイトルか本文がまだなければ、あるものだけで組み立てる
+export function previewOf(draft) {
+  const s = getState();
+  const me = s.me?.pubkey ?? '';
+  const { text, mentions, photoUrl, article } = draft;
+  const { title, edit } = article;
+  const now = Math.floor(Date.now() / 1000);
+  const known = edit ? s.articles.get(addressFor(me, article.d)) : null;
+  const latest = known?.id === edit?.id ? known : null;
+  const event = latest && buildArticleEdit({ latest, title, text, photoUrl, image: edit.image, mentions, now });
+  if (event) return event;
+  // 元の版が端末にないとき（オフラインで下書きを開いたとき）は、最初に公開した日が分からないので、直しはじめた版の日を出す
+  return articleEvent({ title, text, image: photoUrl, identifier: article.d, mentions, now: latest ? publishedAtOf(latest) : (edit?.created_at ?? now) });
+}
+
+// 書いている記事を、端末の下書きに残す。下書きの id を返す
+export function keepWork(draft) {
+  const { ui } = getState();
+  const { text, mentions, photoUrl, article } = draft;
+  const draftId = keepDraft({ id: draft.draftId, text, mentions, photoUrl, article }, ui.notice);
+  patchCompose(ui.compose?.token, { busy: false, message: ui.notice, draftId });
+  void saveNow();
+  return draftId;
+}
+
 // 直した記事を保存する（同じ住所で送り、前の版と置き換える）。できるまで、書いている画面は閉じない
 export async function saveArticle(draft) {
   const s = getState();
@@ -74,7 +102,7 @@ export async function saveArticle(draft) {
   const token = s.ui.compose?.token;
   if (!me || !token || s.ui.compose.busy) return;
   const { text, mentions, photoUrl, article } = draft;
-  const address = addressOf({ kind: 30023, pubkey: me, tags: [['d', article.d]] });
+  const address = addressFor(me, article.d);
   unlockNow();
   const draftId = keepDraft({ id: draft.draftId, text, mentions, photoUrl, article }, '');
   const stop = (message) => patchCompose(token, { busy: false, message });
@@ -104,6 +132,12 @@ export async function saveArticle(draft) {
     discardDraft(draftId);
     if (getState().ui.compose?.token === token) closeCompose();
     update({ ui: { ...getState().ui, notice: TEXT.saved } });
+    return;
+  }
+  if (result.reason === 'nothing-to-change' && !draft.draftId) {
+    // 開いただけで、何も直していない。ここで作った下書きは残さない
+    discardDraft(draftId);
+    patchCompose(token, { busy: false, message: `${reasonText(result)}。`, draftId: null });
     return;
   }
   if (result.reason !== 'newer') {

@@ -1,4 +1,4 @@
-// 長文記事（kind:30023）を書く：下書きの形、住所（naddr）、送る・送れないときの流れ、送信済みの行、記事のページでの見え方。
+// 記事（kind:30023）を書く：下書きの形、住所（naddr）、送る・送れないときの流れ、送信済みの行、記事のページでの見え方。
 // リレーは偽のもの（下の Relay）だけ。外へは送らない。
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -132,10 +132,10 @@ test('署名を断ったときは、何も送らず、下書きに戻す', async
 test('題か本文がなければ、送らずに伝える', async () => {
   await sendArticle(draftOf({ article: { title: '', d: D } }));
   assert.equal(sent.length, 0);
-  assert.equal(getState().ui.notice, '題と本文を入れてから送ってください');
+  assert.equal(getState().ui.notice, 'タイトルと本文を入れてから送ってください');
 });
 
-test('同期：ご自身の記事だけを読み、住所ごとに新しい版を残す。送信済みで題と本文から探せる', async () => {
+test('同期：ご自身の記事だけを読み、住所ごとに新しい版を残す。送信済みでタイトルと本文から探せる', async () => {
   const article = (key, title, created_at, extra = []) => signed(key, { kind: 30023, tags: [['d', D], ['title', title], ...extra], content: '畑の話', created_at });
   const old = article(ALICE, '前の題', NOW);
   const fresh = article(ALICE, '新しい題', NOW + 100, [['published_at', String(NOW)]]);

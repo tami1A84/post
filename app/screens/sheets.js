@@ -459,7 +459,7 @@ function uiBody(s, sheet) {
       return eventBody(sheet.ref);
     case 'compose-menu':
       // 新規ポストの長押しから（compose-button.js）
-      return { title: '新規ポスト', nodes: [popoverItem('長文記事', 'article', () => openCompose({ article: newArticle() }))] };
+      return { title: '新規ポスト', nodes: [popoverItem('記事', 'article', () => openCompose({ article: newArticle() }))] };
     case 'article':
       return articleBody(s, sheet);
     case 'note-menu':
@@ -550,15 +550,15 @@ function zapItem(s, id) {
   );
 }
 
-// ご自身の長文記事のメニュー（送信済みの行の長押しから）
+// ご自身の記事のメニュー（送信済みの行の長押しから）
 function articleBody(s, { address, busy = false, message = '' }) {
-  const title = '長文記事';
+  const title = '記事';
   const event = s.articles.get(address);
   if (!event) return { title, nodes: [text('記事を読めませんでした。'), actionsOf(cancel('閉じる'))] };
   return {
     title,
     nodes: [
-      text(headOf(tagValues(event, 'title')[0]) || '（題のない記事）'),
+      text(headOf(tagValues(event, 'title')[0]) || '（タイトルのない記事）'),
       item(editDraftOf(s, event) ? '直しかけの続きを書く' : '記事を直す', () => void editArticle(address), { disabled: busy }),
       notice(message),
       actionsOf(cancel()),
@@ -694,7 +694,7 @@ function draftChoiceBody(draft) {
   return {
     title: '下書き',
     nodes: [
-      text(draft.article?.edit ? '直しかけの長文記事があります。公開した記事は、まだ前のままです。' : draft.article ? '書きかけの長文記事があります。' : '書きかけの投稿があります。'),
+      text(draft.article?.edit ? '直しかけの記事があります。公開した記事は、まだ前のままです。' : draft.article ? '書きかけの記事があります。' : '書きかけの投稿があります。'),
       actionsOf(
         el('button', {
           class: 'button button--primary',

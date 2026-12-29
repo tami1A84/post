@@ -49,7 +49,7 @@ function freshState() {
     relayEvent: null, // 自分の kind:10002
     relays: { read: [], write: [] },
     notes: new Map(), // id → kind:1
-    articles: new Map(), // 住所（30023:公開鍵:d）→ ご自身の長文記事（送信済みに出す。端末には保存せず、同期のたびに読む）
+    articles: new Map(), // 住所（30023:公開鍵:d）→ ご自身の記事（送信済みに出す。端末には保存せず、同期のたびに読む）
     reactions: new Map(), // id → kind:7
     profiles: new Map(), // 公開鍵 → kind:0
     relayLists: new Map(), // 公開鍵 → kind:10002

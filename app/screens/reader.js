@@ -62,7 +62,7 @@ function quotedIdsOf(state, note) {
   return noteIdsOf(note.content).filter((id) => id !== note.id && state.notes.has(id));
 }
 
-// 本文の文字と、そのリンク。写真・動画・カード（長文記事、予定など）・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
+// 本文の文字と、そのリンク。写真・動画・カード（記事、予定など）・引用に出したものは文字に出さず、その前後の空白は一つにまとめる
 function bodyNodes(state, note) {
   const quoted = new Set(quotedIdsOf(state, note));
   const segments = segmentsOf(note.content);
@@ -104,7 +104,7 @@ function bodyNodes(state, note) {
   return nodes;
 }
 
-// 引用の中身。動画や、長文記事・予定などを指す投稿は、受信の行と同じ印を頭に付ける（参照は文字にしないので、印がないと中身が空に見える）
+// 引用の中身。動画や、記事・予定などを指す投稿は、受信の行と同じ印を頭に付ける（参照は文字にしないので、印がないと中身が空に見える）
 function quoteBody(state, note) {
   const { video, article, event, ref } = rowSummaryOf(note.content);
   return [...markNodes({ video, article, event, ref }), ...textNodes(previewOf(note.content, 90, (pubkey) => nameOf(state, pubkey)), note.tags)];
@@ -121,7 +121,7 @@ const kindLine = (name, label) => el('span', { class: 'article__kind' }, icon(na
 const cardTitle = (status, title, loading, missing, none) => el('span', { class: 'article__title', text: title || (status === 'loading' ? loading : status === 'missing' ? missing : none) });
 const cardLine = (text) => (text ? el('span', { class: 'article__summary', text }) : null);
 
-// 長文記事のカード：サムネイル、題、要約。押すと Safari で記事を開く（リーダー表示で読めるように）。
+// 記事のカード：サムネイル、タイトル、要約。押すと Safari で記事を開く（リーダー表示で読めるように）。
 // 記事を読めていないあいだも、読めなかったときも、カードは押せる
 function articleCard(ref, { status, data }) {
   const image = data?.image
@@ -131,7 +131,7 @@ function articleCard(ref, { status, data }) {
     'a',
     { class: 'article', ...articleLink(ref.naddr) },
     image,
-    el('span', { class: 'article__text' }, kindLine('article', '長文記事'), cardTitle(status, data?.title, '長文記事を読んでいます…', '記事の題を読めませんでした', '（題のない記事）'), cardLine(data?.summary)),
+    el('span', { class: 'article__text' }, kindLine('article', '記事'), cardTitle(status, data?.title, '記事を読んでいます…', '記事のタイトルを読めませんでした', '（タイトルのない記事）'), cardLine(data?.summary)),
   );
 }
 

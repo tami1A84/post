@@ -1,4 +1,4 @@
-/* 長文記事のページ（/a/<naddr>）。読むだけのページで、色・角丸・余白は tokens.css の変数で書く */
+/* 記事のページ（/a/<naddr>）。読むだけのページで、色・角丸・余白は tokens.css の変数で書く */
 html {
   font-size: 17px;
   font: -apple-system-body;
@@ -100,6 +100,10 @@ body {
 
 .story .story__cover {
   width: 100%;
+}
+
+.story a {
+  text-decoration: underline;
 }
 
 .story a,

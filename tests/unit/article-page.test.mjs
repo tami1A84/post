@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { articlePage } from '../../server/lib/article-page.js';
-import { renderMarkdown } from '../../server/lib/markdown.js';
+import { renderMarkdown } from '../../app/markdown.js';
 import { npubFromHex } from '../../app/bech32.js';
 import { naddr } from './naddr.mjs';
 
@@ -32,10 +32,10 @@ test('リンクと画像は http(s) だけ。書かれた HTML はタグにし�
   assert.equal(/<script|<img|href="javascript|src="data|"onmouseover="/.test(attack), false, attack);
 });
 
-test('nostr: の参照：人は @名前、長文記事はこのサイトのページ、投稿は引用とだけ出す', () => {
+test('nostr: の参照：人は @名前、記事はこのサイトのページ、投稿は引用とだけ出す', () => {
   const ref = naddr('next', { author: AUTHOR });
   const html = renderMarkdown(`nostr:${npubFromHex(AUTHOR)} の nostr:${ref}`, new Map([[AUTHOR, '<ボブ>']]));
-  assert.equal(html, `<p><span class="story__ref">@&lt;ボブ&gt;</span> の <a href="/a/${ref}" rel="noopener noreferrer nofollow">長文記事</a></p>`);
+  assert.equal(html, `<p><span class="story__ref">@&lt;ボブ&gt;</span> の <a href="/a/${ref}" rel="noopener noreferrer nofollow">記事</a></p>`);
 });
 
 test('記号の長い並びでも、すぐに終わる', () => {

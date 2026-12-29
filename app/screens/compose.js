@@ -5,13 +5,16 @@
 // 写真は、選んで「写真を送る」を押すと、ご自身のサーバー一覧（kind:10063、Blossom。なければ規定のサーバー）の先頭から送られ、送れたら欄に画像を出す（URL は文字では出さず、送るとき本文の末尾に付く。upload.js）。
 // 動画も同じ欄と流れで送る（名前は photo のまま。video が true のもの）。見本は、押すと再生できる動画で出す。
 // 時計のボタンで、送る日時の欄を出すと、↑ は「予約」になる（schedule-flow.js）。欄をやめると、すぐ送る ↑ に戻る。
-// 長文記事（kind:30023）も、このシートで書く（ui.compose.article があるとき。新規ポストの長押しから。compose-button.js）：題の欄が増え、写真は見出しの写真になる。予約とカスタム絵文字は出さない。
+// 記事（kind:30023）も、このシートで書く（ui.compose.article があるとき。新規ポストの長押しから。compose-button.js）：タイトルの欄が増え、写真は見出しの写真になる。予約とカスタム絵文字は出さない。
+// 記事では、× と ↑ のあいだの「編集」「プレビュー」で、書きながら記事の見た目を確かめられる（setPreview）。
 // 写真を送り終わるまで、送信は押せない。キーボードが出ても、シートは見えている場所（visualViewport）に合わせる。見出し・× ↑ は見えたまま、下端をキーボードの上に置く。
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { closeCompose, keepDraft, loadName, noteEmojiUse, sendArticle, sendPhoto, sendPost } from '../actions.js';
-import { saveArticle } from '../article-flow.js';
+import { closeCompose, discardDraft, keepDraft, loadName, noteEmojiUse, sendArticle, sendPhoto, sendPost } from '../actions.js';
+import { keepWork, previewOf, saveArticle } from '../article-flow.js';
+import { mentionedIn } from '../article-html.js';
+import { loadPreviewStyles, previewFrame } from './article-preview.js';
 import { npubFromHex } from '../bech32.js';
 import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
 import { fromLocalInput, toLocalInput } from '../format.js';
@@ -30,7 +33,7 @@ const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
 const CLIP_BROKEN = 'この動画の見本は、この端末では出せません。';
 
-const NO_CLIP = '長文記事に添えられるのは、写真だけです。';
+const NO_CLIP = '記事に添えられるのは、写真だけです。';
 
 let view = null; // { token, dialog, textarea, article, title, send, suggest, notice, mentions, target, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
 
@@ -76,7 +79,7 @@ function currentDraft() {
 function refreshSend() {
   const noText = view.textarea.value.trim() === '';
   const photoWaits = Boolean(view.photo) && !view.photo.url;
-  // 長文記事は、題と本文の両方が要る
+  // 記事は、タイトルと本文の両方が要る
   const empty = view.article ? photoWaits || noText || view.title.value.trim() === '' : view.photo ? photoWaits : noText;
   const noTime = !view.when.row.hidden && fromLocalInput(view.when.input.value) === null;
   view.send.disabled = view.busy || empty || noTime;
@@ -99,12 +102,63 @@ function setWhenOpen(open) {
   view.reveal();
 }
 
-// ↑ を押した。日時の欄が出ていれば予約、なければすぐ送る
+// ↑ を押した（Ctrl+Enter も、ここを通る）。日時の欄が出ていれば予約、なければすぐ送る
 function submit() {
   if (view.article?.edit) void saveArticle(currentDraft());
   else if (view.article) void sendArticle(currentDraft());
   else if (view.when.row.hidden) sendPost(currentDraft());
   else void schedulePost(currentDraft(), fromLocalInput(view.when.input.value));
+}
+
+// 記事の「編集」と「プレビュー」を切り替える。書く欄は、作り直さずに隠すだけ
+// （戻ったとき、文字・カーソル・画面の位置・取り消しの履歴が、離れたときのまま）
+function setPreview(on) {
+  if (on === Boolean(view.preview)) return;
+  const { page, dock, notice, box, modes } = view.parts;
+  modes.edit.setAttribute('aria-pressed', String(!on));
+  modes.preview.setAttribute('aria-pressed', String(on));
+  if (on) {
+    keepWritten();
+    view.preview = { scrollTop: page.scrollTop, field: view.field };
+    hideSuggest();
+    drawPreview();
+    modes.preview.focus(); // 打っていた欄から離れて、キーボードを閉じる
+  }
+  page.hidden = on;
+  dock.hidden = on;
+  box.hidden = !on;
+  if (on) return;
+  const { scrollTop, field } = view.preview;
+  view.preview = null;
+  page.append(notice);
+  box.replaceChildren();
+  grow();
+  if (field) field.focus({ preventScroll: true });
+  page.scrollTop = scrollTop;
+}
+
+// 切り替えを押す直前に、打っていた欄。戻ったときに、その欄へ戻す（打っていなければ、キーボードを出さない）
+function noteField() {
+  const field = document.activeElement;
+  view.field = field === view.textarea || field === view.title ? field : null;
+}
+
+// プレビューの中身を描く。タイトルや本文がまだなくても、あるものだけで出す
+function drawPreview() {
+  const event = previewOf(currentDraft());
+  const s = getState();
+  const names = new Map(mentionedIn(event.content).map((pubkey) => [pubkey, nameOf(s, pubkey)]));
+  const { notice, box } = view.parts;
+  box.replaceChildren(notice, previewFrame(event, { author: nameOf(s, s.me?.pubkey ?? ''), names })); // 保存できなかったときの知らせは、プレビューの上に出す
+}
+
+// プレビューを見ているあいだにアプリが閉じても消えないように、書いたものを端末の下書きに残す
+function keepWritten() {
+  const draft = currentDraft();
+  const empty = draft.text.trim() === '' && draft.article.title.trim() === '' && !draft.photoUrl;
+  if (view.busy || empty || unchangedEdit()) return;
+  const id = keepWork(draft);
+  if (!draft.draftId) view.kept = id;
 }
 
 // 欄の高さを、中身に合わせる。欄そのものは縮めない（フォーカスのある欄を縮めると、ブラウザが打っている所へ画面をずらすため）
@@ -126,7 +180,7 @@ function typingLineBottom(area, mirror) {
   return area.getBoundingClientRect().top + Math.max(contentHeight(area, mirror), line * (Number(area.rows) || 3));
 }
 
-// 長文記事で、本文の途中（末尾でないところ）を打っているとき：カーソルの行が見えていれば動かさず、隠れた分だけずらす。
+// 記事で、本文の途中（末尾でないところ）を打っているとき：カーソルの行が見えていれば動かさず、隠れた分だけずらす。
 // 末尾に合わせると、一文字打つたびに、直している所から離れてしまうため
 function revealCaret(page, area, mirror) {
   const style = getComputedStyle(area);
@@ -143,7 +197,7 @@ function revealCaret(page, area, mirror) {
 // キーボードが出ると見えている場所は縮む。返信では「返信先」の行が入力欄の上に入るため、入力欄が下に隠れていた（issue #28）。
 // 下に隠れた分だけ下へずらし、余っている分は上へ戻す。見出しは、3 行の入力欄が見えるのに必要な分だけ隠す。
 // そのとき、見出しや「返信先」の行が半分だけ残って切れないように、切れる項目は下端まで隠す（「返信」が見切れていた）
-// field は、打っている欄（本文か、長文記事の題の行）。lineBottom は、打っている行の下端
+// field は、打っている欄（本文か、記事のタイトルの行）。lineBottom は、打っている行の下端
 function revealInput(page, field, lineBottom) {
   const pane = page.getBoundingClientRect();
   const now = page.scrollTop;
@@ -158,7 +212,7 @@ function revealInput(page, field, lineBottom) {
   page.scrollTop = target;
 }
 
-// 打っている欄より上の項目（見出し・「返信先」・引用。長文記事の題と写真）。上から順に並んだまま返す
+// 打っている欄より上の項目（見出し・「返信先」・引用。記事のタイトルと写真）。上から順に並んだまま返す
 function itemsAbove(page, field) {
   return [...page.children].filter((child) => child.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
@@ -306,6 +360,7 @@ function requestClose() {
   if (view.photo?.busy || view.busy) return;
   const empty = view.textarea.value.trim() === '' && !view.photo?.url && !(view.article && view.title.value.trim());
   if (empty || unchangedEdit()) {
+    if (view.kept) discardDraft(view.kept); // プレビューを出したときに残した下書き。書いたものは、もう消してある
     closeCompose();
     return;
   }
@@ -383,6 +438,7 @@ function finishPhoto(token, photo, { url, error }) {
   photo.error = '';
   renderPhoto();
   refreshSend();
+  if (view.preview) drawPreview();
 }
 
 // 写真の欄。送る前は、見本と「写真を送る」「取り消す」（送っているあいだは、送っていると出す）。
@@ -487,13 +543,13 @@ function openView(compose, state) {
     whenInput,
     el('button', { class: 'button button--text', type: 'button', onclick: () => setWhenOpen(false) }, 'やめる'),
   );
-  // 長文記事を書く形（新規ポストの長押しか、長文記事の下書きから）：題の欄が出て、写真は見出しの写真になる。
+  // 記事を書く形（新規ポストの長押しか、記事の下書きから）：タイトルの欄が出て、写真は見出しの写真になる。
   // 予約とカスタム絵文字は出さない（予約で預けられるのは短い投稿だけ。カスタム絵文字は、記事のページでは絵にならない）
   const { article = null } = compose;
-  const titleInput = el('input', { class: 'compose__title', type: 'text', 'aria-label': '題', enterkeyhint: 'next', maxlength: '200', autocomplete: 'off' });
+  const titleInput = el('input', { class: 'compose__title', type: 'text', 'aria-label': 'タイトル', enterkeyhint: 'next', maxlength: '200', autocomplete: 'off' });
   titleInput.value = article?.title ?? '';
-  const titleRow = el('label', { class: 'field compose__title-row' }, el('span', { 'aria-hidden': 'true', text: '題：' }), titleInput);
-  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: article?.edit ? '記事を直す' : article ? '長文記事' : compose.replyTo ? '返信' : '新規ポスト' });
+  const titleRow = el('label', { class: 'field compose__title-row' }, el('span', { 'aria-hidden': 'true', text: 'タイトル：' }), titleInput);
+  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: article?.edit ? '記事を直す' : article ? '記事' : compose.replyTo ? '返信' : '新規ポスト' });
   const dock = el('footer', { class: 'compose__dock' }, addPhoto, article ? null : whenToggle, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
@@ -511,6 +567,11 @@ function openView(compose, state) {
     el('div', { class: 'compose__attach-body' }, attachText, el('div', { class: 'compose__attach-actions' }, attachSend, attachCancel)),
   );
 
+  // 記事のプレビューと、「編集」「プレビュー」の切り替え（setPreview）。短い投稿には出さない
+  const box = el('div', { class: 'compose__preview', hidden: true });
+  const modeButton = (preview, text) =>
+    el('button', { class: 'compose__mode', type: 'button', 'aria-pressed': String(!preview), onpointerdown: () => noteField(), onclick: () => setPreview(preview), text });
+  const modes = { edit: modeButton(false, '編集'), preview: modeButton(true, 'プレビュー') };
   const replyName = compose.replyTo ? nameOf(state, compose.replyTo.pubkey) : '';
   const quoteText = compose.quote ? `${nameOf(state, compose.quote.pubkey)}：${headOf(namedText(compose.quote.content, (pubkey) => nameOf(state, pubkey)), 120)}` : '';
   const dialog = el(
@@ -524,7 +585,7 @@ function openView(compose, state) {
         'header',
         { class: 'nav' },
         el('button', { class: 'glass glass--circle', type: 'button', 'aria-label': '閉じる', onclick: () => requestClose() }, icon('x')),
-        el('span', { class: 'nav__slot' }),
+        article ? el('div', { class: 'compose__modes', role: 'group', 'aria-label': '表示' }, modes.edit, modes.preview) : el('span', { class: 'nav__slot' }),
         send,
       ),
       el(
@@ -534,13 +595,14 @@ function openView(compose, state) {
         replyName ? el('p', { class: 'field' }, '返信先：', el('b', { text: replyName })) : null,
         quoteText ? el('p', { class: 'quote quote--compose', text: quoteText }) : null,
         article ? titleRow : null,
-        article ? attach : null, // 見出しの写真は、記事のページと同じく、題と本文のあいだ
+        article ? attach : null, // 見出しの写真は、記事のページと同じく、タイトルと本文のあいだ
         textarea,
         mirror,
         article ? null : attach,
         when,
         notice,
       ),
+      box,
       suggest,
       emojiPanel,
       dock,
@@ -583,11 +645,11 @@ function openView(compose, state) {
   };
   const onViewportChange = () => {
     place();
-    reveal();
+    if (!view?.preview) reveal();
   };
   // 幅が変わったとき（回転など）は、折り返しが変わるので、高さを中身に合わせ直す。合わせないと、下の行が欄の中で隠れる（issue #22）
   const onViewportResize = () => {
-    grow();
+    if (!view?.preview) grow(); // 隠しているあいだは、測れない（戻るときに合わせる）
     onViewportChange();
   };
   place();
@@ -606,13 +668,13 @@ function openView(compose, state) {
     event.preventDefault();
     if (!view.send.disabled) submit();
   };
-  textarea.addEventListener('keydown', sendByKey);
+  (article ? dialog : textarea).addEventListener('keydown', sendByKey); // 記事では、プレビューを見ているときも効くように、シートで受ける
   titleInput.addEventListener('input', () => refreshSend());
   titleInput.addEventListener('focus', () => reveal());
-  // 題で Enter（キーボードの「次へ」）を押すと、本文へ移る。変換を決める Enter では動かさない（keyCode 229 は、Safari の変換の Enter）
+  // タイトルで Enter（キーボードの「次へ」）を押すと、本文へ移る。変換を決める Enter では動かさない（keyCode 229 は、Safari の変換の Enter）
   titleInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
-    if (event.ctrlKey || event.metaKey) return sendByKey(event);
+    if (event.ctrlKey || event.metaKey) return; // sendByKey
     event.preventDefault();
     textarea.focus();
     reveal();
@@ -629,8 +691,12 @@ function openView(compose, state) {
     suggest,
     notice,
     mentions: [...(compose.mentions ?? [])],
-    article, // 長文記事なら { title, d }（actions.js の newArticle）。公開した記事の直しなら、edit も付く（article-flow.js）。短い投稿なら null
+    article, // 記事なら { title, d }（actions.js の newArticle）。公開した記事の直しなら、edit も付く（article-flow.js）。短い投稿なら null
     title: titleInput,
+    preview: null, // プレビューを出しているあいだ { scrollTop, field }
+    field: null, // 切り替えを押したときに、打っていた欄（noteField）
+    kept: null, // プレビューを出したときに、新しく残した下書き
+    parts: { page, dock, notice, box, modes },
     emojiToggle,
     emojiPanel,
     when: { row: when, input: whenInput, toggle: whenToggle },
@@ -646,6 +712,7 @@ function openView(compose, state) {
       viewport?.removeEventListener('scroll', onViewportChange);
     },
   };
+  if (article) void loadPreviewStyles();
   renderPhoto();
   refreshSend();
   lockScroll('compose');

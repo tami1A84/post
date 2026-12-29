@@ -1,18 +1,18 @@
-// 長文記事（kind:30023）を読むページを組み立てる。本文まで HTML にして返すので、Safari のリーダー表示で読める。
+// 記事（kind:30023）を読むページを組み立てる。本文まで HTML にして返すので、Safari のリーダー表示で読める。
 // 読むだけで、何も送らない・残さない。だれでも呼べるページなので、読みに行くリレーは、外から見える wss:// だけにする。
 // このページはアプリと同じ場所（オリジン）にあるので、CSP でスクリプトを一切動かさない。
 import { decodeEntity } from '../../app/bech32.js';
-import { ARTICLE_KIND, publishedAtOf, segmentsOf } from '../../app/content.js';
+import { articleHtml, articleTitle, mentionedIn } from '../../app/article-html.js';
+import { ARTICLE_KIND } from '../../app/content.js';
 import { isWellFormed, newest, tagValues } from '../../app/events.js';
-import { cleanLine, displayName, httpsUrl, parseProfile } from '../../app/format.js';
+import { displayName, parseProfile } from '../../app/format.js';
 import { FALLBACK_RELAY, fetchRelayListsFor } from '../../app/relay-list.js';
 import { normalizeRelayUrl, queryRelays } from '../../app/relay.js';
-import { escapeHtml, renderMarkdown } from './markdown.js';
+import { escapeHtml } from '../../app/markdown.js';
 import { isPublicRelay } from './schedule-request.js';
 
 const HINTS = 3; // naddr に書かれたリレーは、この数まで
 const AUTHOR_RELAYS = 4;
-const MAX_MENTIONS = 20;
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -30,8 +30,6 @@ function addressOfPath(value) {
     return null;
   }
 }
-
-const dateText = (seconds) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(seconds * 1000));
 
 function page(status, title, main, cache) {
   const html = `<!doctype html>
@@ -66,10 +64,7 @@ ${main}
   });
 }
 
-const message = (status, text) => page(status, '長文記事', `<p class="story__message">${escapeHtml(text)}</p>`, 'no-store');
-
-// 本文の nostr: が指す人の公開鍵
-const mentionsOf = (content) => [...new Set(segmentsOf(content).filter((segment) => segment.type === 'mention').map((segment) => segment.pubkey))].slice(0, MAX_MENTIONS);
+const message = (status, text) => page(status, '記事', `<p class="story__message">${escapeHtml(text)}</p>`, 'no-store');
 
 const nameFrom = (events, pubkey) => {
   const event = newest(events.filter((candidate) => candidate.kind === 0 && candidate.pubkey === pubkey && isWellFormed(candidate)));
@@ -87,20 +82,11 @@ export async function articlePage(naddr, { query = queryRelays, relayLists = fet
   const article = newest(events.filter((event) => event.kind === ARTICLE_KIND && event.pubkey === author && (tagValues(event, 'd')[0] ?? '') === identifier));
   if (!article) return message(404, '記事を読めませんでした。少し待ってから、開き直してください。');
 
-  const mentioned = mentionsOf(article.content);
+  const mentioned = mentionedIn(article.content);
   const profiles = mentioned.length ? (await query(urls, [{ kinds: [0], authors: mentioned }], { timeoutMs: 3000 })).events : [];
   const names = new Map(mentioned.map((pubkey) => [pubkey, nameFrom(profiles, pubkey)]));
 
-  const tag = (name) => tagValues(article, name)[0] ?? '';
-  const title = cleanLine(tag('title'), 200) || '（題のない記事）';
-  const image = httpsUrl(tag('image'));
-  const body = renderMarkdown(article.content, names);
-
-  const main = `<article>
-<h1>${escapeHtml(title)}</h1>
-<p class="story__by">${escapeHtml(nameFrom(events, author))}　${escapeHtml(dateText(publishedAtOf(article)))}</p>
-${image ? `<img class="story__cover" src="${escapeHtml(image)}" alt="" referrerpolicy="no-referrer">` : ''}
-${body}
-</article>`;
+  const title = articleTitle(article);
+  const main = articleHtml(article, { author: nameFrom(events, author), names });
   return page(200, title, main, 'public, max-age=0, s-maxage=300, stale-while-revalidate=3600');
 }

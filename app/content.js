@@ -1,5 +1,5 @@
 // 投稿の本文を、安全な断片に分ける。HTML にはしない（画面では textContent で組み立てる）。
-// 認めるのは https の URL、nostr: の人・投稿・住所（naddr：長文記事、予定など）の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
+// 認めるのは https の URL、nostr: の人・投稿・住所（naddr：記事、予定など）の参照、ハッシュタグだけ。それ以外の文字は、そのまま文字として出す。
 import { decodeEntity, hexFromNpub } from './bech32.js';
 import { tagValues } from './events.js';
 import { shortNpub } from './format.js';
@@ -7,8 +7,8 @@ import { shortNpub } from './format.js';
 // URL は、空白と、山括弧・引用符・全角の句読点と括弧で終わる（日本語の文の中の URL も、そこで切る）
 const TOKEN = /nostr:([a-z0-9]{8,})|(https?:\/\/[^\s<>"'`、。，．！？；：（）「」『』【】〈〉《》]+)|(^|\s)(#[\p{L}\p{N}_]{1,64})/giu;
 const TRAILING = /[)\]}.,!?;:。、）」』】〉》'"]+$/u;
-export const ARTICLE_KIND = 30023; // 長文記事（NIP-23）
-// 長文記事を最初に公開した時刻（published_at タグ）。なければ、または後の時刻なら、いまの版の時刻
+export const ARTICLE_KIND = 30023; // 記事（NIP-23）
+// 記事を最初に公開した時刻（published_at タグ）。なければ、または後の時刻なら、いまの版の時刻
 export function publishedAtOf(event) {
   const at = Number(tagValues(event, 'published_at')[0]);
   return Number.isSafeInteger(at) && at > 0 && at <= event.created_at ? at : event.created_at;
@@ -174,8 +174,8 @@ export function previewOf(text, max = 160, nameFor = shortNpub) {
     .slice(0, max);
 }
 
-// 受信の行の頭：文字と、写真・動画・リンク・長文記事・予定・引用が入っているか。これらは文字にせず、印（アイコン）で出す。
-// 写真の URL は photo、動画の URL は video、そのほかの URL は link、nostr: の長文記事は article、予定は event、そのほかの naddr は ref（印はリンクと同じ）、投稿の参照は quote。
+// 受信の行の頭：文字と、写真・動画・リンク・記事・予定・引用が入っているか。これらは文字にせず、印（アイコン）で出す。
+// 写真の URL は photo、動画の URL は video、そのほかの URL は link、nostr: の記事は article、予定は event、そのほかの naddr は ref（印はリンクと同じ）、投稿の参照は quote。
 // 印は、あるかどうかだけを立てる（同じ印が何度あっても一つ）
 export function rowSummaryOf(text, max = 160, nameFor = shortNpub) {
   const marks = { photo: false, video: false, link: false, article: false, event: false, ref: false, quote: false };
