@@ -2,7 +2,7 @@
 import { el, icon } from './dom.js';
 import { avatarTransitionName, httpsUrl, initialOf, timeLabel } from './format.js';
 import { goBack, replaceHash } from './history.js';
-import { deskMode, isDesktop } from './panes.js';
+import { deskMode, glideListToTop, isDesktop } from './panes.js';
 import { dropPicture, keepPicture } from './pictures.js';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -41,12 +41,16 @@ export function avatar({ picture, name, size = 'row', transition = '' }, attempt
 
 export { avatarTransitionName };
 
+// 上のバー。題は、大きなタイトルが上へ行ってから出る、ガラスのカプセル。押すと先頭へ戻る（foundation.glass）。
+// 出ていないあいだは、押せず、フォーカスも読み上げもしない（CSS の visibility）
 export function nav({ start = null, title = '', end = null } = {}) {
   return el(
     'header',
     { class: 'nav' },
     start ?? el('span', { class: 'nav__slot' }),
-    title ? el('span', { class: 'nav__title', 'aria-hidden': 'true', text: title }) : el('span', { class: 'nav__slot' }),
+    title
+      ? el('button', { class: 'glass glass--capsule nav__title', type: 'button', 'aria-label': `${title}の先頭へ戻る`, onclick: glideListToTop }, el('span', { class: 'nav__title-text', text: title }))
+      : el('span', { class: 'nav__slot' }),
     end ?? el('span', { class: 'nav__slot' }),
   );
 }

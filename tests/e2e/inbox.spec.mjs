@@ -157,6 +157,33 @@ test.describe('受信', () => {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
   });
 
+  test('スクロールすると、上に「受信」がガラスで出る。左右のボタンの真ん中にあり、押すと先頭へ戻って消える', async ({ page, context }) => {
+    const { events } = eventsForInbox();
+    const now = Math.floor(Date.now() / 1000);
+    const many = Array.from({ length: 40 }, (_, index) => signed(BOB.sk, { content: `たくさんの投稿 ${index}`, created_at: now - 600 - index * 60 }));
+    await connectRelay(page, [...events, ...many]);
+    await useAuthenticator(context, page);
+    await importAccount(page);
+    await expect(page.locator('.row').nth(20)).toBeAttached();
+    const title = page.getByRole('button', { name: '受信の先頭へ戻る', exact: true });
+    await expect(title).toHaveCount(0); // 先頭では、読み上げにも出ない
+
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await expect(title).toBeVisible();
+    expect(await title.evaluate((node) => getComputedStyle(node).backdropFilter)).toContain('blur');
+    const box = await title.boundingBox();
+    const back = await page.getByRole('link', { name: '受信ボックス', exact: true }).boundingBox();
+    const more = await page.getByRole('button', { name: 'その他', exact: true }).boundingBox();
+    expect(box.height).toBe(back.height);
+    expect(box.x).toBeGreaterThan(back.x + back.width);
+    expect(box.x + box.width).toBeLessThan(more.x);
+    expect(Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2)).toBeLessThanOrEqual(1);
+
+    await title.click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(title).toHaveCount(0);
+  });
+
   test('読む画面：本文の写真と、手元にある投稿の参照は、本文に文字のリンクを出さず、本文の下に出る', async ({ page, context }) => {
     const { events } = eventsForInbox();
     const now = Math.floor(Date.now() / 1000);

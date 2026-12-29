@@ -12,7 +12,7 @@ import { setReadingOrder } from './reader.js';
 import { listHead } from './desk.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
-import { deskMode, listScrollY, scrollListToTop } from '../panes.js';
+import { deskMode, glideListToTop, listScrollY, scrollListToTop } from '../panes.js';
 import { onPull } from '../pull.js';
 
 // 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
@@ -35,8 +35,6 @@ const EMPTY = Object.freeze({
 });
 
 const SCROLLED_AT = 24; // これより下にいるとき、一覧の組み直しを止める
-const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const scrollToTop = () => scrollListToTop(reduceMotion() ? 'auto' : 'smooth');
 
 // 行から、読む画面の並び（前後の移動に使う）を作る。リアクションの行は、その投稿の並びに入れる
 function readingIds(rows) {
@@ -95,7 +93,7 @@ export function boxView(state, box) {
     el('button', { class: 'chip', type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-label': label, title: label, onclick: () => setFilter(value) }, icon(iconName), el('span', { class: 'chip__text', text: label })),
   ]);
   const chips = isInbox ? el('div', { class: 'chips', role: 'tablist', 'aria-label': 'フィルター' }, ...chipButtons.map(([, button]) => button)) : null;
-  const capsule = isInbox ? glassCapsule({ text: '新しい投稿', label: '新しい投稿を表示', onClick: scrollToTop }) : null;
+  const capsule = isInbox ? glassCapsule({ text: '新しい投稿', label: '新しい投稿を表示', onClick: glideListToTop }) : null;
   if (capsule) {
     capsule.classList.add('new-posts');
     capsule.hidden = true;

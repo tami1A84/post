@@ -219,7 +219,7 @@ img {
 
 .glass--capsule.new-posts {
   position: fixed;
-  top: calc(var(--safe-top) + var(--nav-button) + var(--gap-md));
+  top: calc(var(--safe-top) + var(--nav-button) + var(--gap-sm) * 2);
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
@@ -249,26 +249,37 @@ img {
   flex: 1;
 }
 
-.nav__title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-align: center;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: var(--text-headline);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-normal) var(--ease);
-}
-
-[data-scrolled] .nav__title {
-  opacity: 1;
-}
-
 .nav .glass--circle,
 .nav .glass--capsule {
   flex: none;
+}
+
+/* 小さなタイトル：左右のボタンのあいだの真ん中。長い名前は、ボタンにかからないところで省略する。
+   見えないあいだは visibility で、押すことも、フォーカスも、読み上げもしない */
+.nav .nav__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--dur-normal) var(--ease), visibility var(--dur-normal);
+}
+
+[data-scrolled] .nav .nav__title {
+  visibility: visible;
+  opacity: 1;
+}
+
+.nav__title-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 右にボタンがない画面でも、題が真ん中に来るように、左のボタンと同じ幅を空ける */
+.nav__title + .nav__slot {
+  flex: none;
+  width: var(--nav-button);
 }
 
 /* ── 下のバー（フィルター、検索、新規ポスト） ── */
