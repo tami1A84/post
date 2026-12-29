@@ -28,3 +28,4 @@ npx @design-intelligence/ghost pull <当てはまるID…>
 - 予約投稿は Vercel から送る（オーナーの決定、2026-12-23、issue #57）。画面は今までどおりの静的なファイルで、`server/`（窓口 `/api/schedule` と、長文記事のページ `/a/<naddr>`）と `workflows/`（時刻まで待って送る）だけがサーバーで動く。長文記事のページはアプリと同じオリジンなので、CSP でスクリプトを止めたままにする。
   本番は `npm run build`（Nitro と Vercel Workflows）で組み立て、配るのは `scripts/build-public.mjs` に書いたファイルだけ。画面のファイルを増やしたら、`sw.js` の一覧だけでなく、そこも見る。手元で窓口まで動かすときは `npm run dev`。
   `app/schedule-rules.js` は、画面とサーバーの両方が使う。待っている予約は、予約したときの配置（デプロイ）で動くので、札の形と `sendLater` の引数を変えるときは、前の形も読めるようにする。
+- 検索欄のマイクは `app/dictate.js`（決まりは `.ghost/platform.safari.md` の「検索のマイク」）。連絡先・ポストは `app/dictate.js`、メッセージ・リレー・カレンダーは `src/lib/dictate.ts` で、中身は同じ。直すときは、5つとも同じに直す（オーナーの依頼、2026-12-29）。

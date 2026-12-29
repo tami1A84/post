@@ -334,6 +334,40 @@ img {
   color: var(--label-secondary);
 }
 
+/* 右端のマイク（iPhone だけ。app/dictate.js）。聞いているあいだは、円を塗る */
+.search__mic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  margin-right: calc(var(--gap-xs) - var(--gap-lg));
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--label-secondary);
+}
+
+.search__mic::before {
+  content: '';
+  position: absolute;
+  inset: var(--gap-xs);
+  border-radius: var(--radius-control);
+}
+
+.search__mic > * {
+  position: relative;
+}
+
+.search__mic[aria-pressed='true'] {
+  color: var(--label-on-tint);
+}
+
+.search__mic[aria-pressed='true']::before {
+  background: var(--tint);
+}
+
 /* ── アイコン：線の太さは 1.75px、色は文字の色 ── */
 
 .icon {
