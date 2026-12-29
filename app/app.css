@@ -1790,6 +1790,27 @@ dialog.sheet.compose--short {
   color: var(--label);
 }
 
+/* 長文記事の題（返信先と同じ形の行）。文字は 16px 相当以上（foundation.type） */
+.compose__title-row {
+  display: flex;
+  align-items: baseline;
+}
+
+.compose__title-row > span {
+  flex: none;
+}
+
+.compose__title {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--label);
+  font: var(--text-body);
+}
+
 .quote--compose {
   margin-top: var(--gap-md);
 }
@@ -1848,12 +1869,14 @@ dialog.sheet.compose--short .compose__dock {
   height: var(--dock-button);
 }
 
-.compose__schedule {
+.compose__schedule,
+.compose__article {
   width: var(--dock-button);
   height: var(--dock-button);
 }
 
 .compose__schedule[aria-pressed='true'],
+.compose__article[aria-pressed='true'],
 .compose__emoji-toggle[aria-pressed='true'] {
   background: var(--surface-quote);
 }

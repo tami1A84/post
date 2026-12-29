@@ -670,14 +670,14 @@ function draftChoiceBody(draft) {
   return {
     title: '下書き',
     nodes: [
-      text('書きかけの投稿があります。'),
+      text(draft.article ? '書きかけの長文記事があります。' : '書きかけの投稿があります。'),
       actionsOf(
         el('button', {
           class: 'button button--primary',
           type: 'button',
           text: '下書きを保存',
           onclick: () => {
-            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }, '下書きに保存しました');
+            keepDraft({ id: draft.draftId, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl, article: draft.article }, '下書きに保存しました');
             closeCompose();
             dismissSheet();
           },

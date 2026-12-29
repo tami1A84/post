@@ -6,7 +6,7 @@ import { glassCapsule, glassCircle, nav, tip, updateLine } from '../components.j
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, refresh, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
-import { blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
+import { articleRow, blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { listHead } from './desk.js';
@@ -68,8 +68,9 @@ function rowNodeFor(state, row, { box, isInbox }) {
     return reactionRow(state, row, { swipe: { right: readAction(row.unread, () => (row.unread ? markRead([row.readKey]) : markUnread([row.readKey]))), left: null } });
   }
   if (row.type === 'draft') {
-    return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl }));
+    return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl, article: draft.article }));
   }
+  if (row.type === 'article') return articleRow(state, row);
   if (row.type === 'scheduled') return scheduledRow(state, row, (item) => openSheet({ kind: 'scheduled', ticket: item.ticket }));
   if (row.type === 'mute') return blockRow(state, row, (pubkey) => setBlocked(pubkey, false));
   return null;

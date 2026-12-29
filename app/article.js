@@ -1,4 +1,5 @@
 // nostr: の naddr が指すもの（長文記事、カレンダーの予定など）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
+import { naddrFrom } from './bech32.js';
 import { ARTICLE_KIND, EVENT_KINDS } from './content.js';
 import { eventOf } from './calendar-event.js';
 import { newest, tagValues } from './events.js';
@@ -21,6 +22,16 @@ function safariLink(url, standalone) {
 // 長文記事のカードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）
 export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true, origin = globalThis.location?.origin ?? '') {
   return safariLink(`${origin}/a/${naddr}`, standalone);
+}
+
+// ご自身の長文記事のリンク（送信済みの行）。relays は、ご自身の書き込み用リレー（読みに行く手がかり）。住所にできないものは null
+export function ownArticleLink(event, relays = [], standalone, origin) {
+  try {
+    const naddr = naddrFrom({ identifier: tagValues(event, 'd')[0] ?? '', author: event.pubkey, kind: ARTICLE_KIND, relays: relays.slice(0, 2) });
+    return articleLink(naddr, standalone, origin);
+  } catch {
+    return null;
+  }
 }
 
 // 招待状のカードのリンク

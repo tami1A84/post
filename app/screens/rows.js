@@ -6,6 +6,8 @@ import { avatarTransitionName, scheduleLabel, timeLabel } from '../format.js';
 import { isVideoUrl, rowSummaryOf } from '../content.js';
 import { neventFromHex } from '../bech32.js';
 import { isHex64 } from '../events.js';
+import { ownArticleLink } from '../article.js';
+import { writeUrlsOf } from '../relay-list.js';
 import { markOpenRow } from '../panes.js';
 import { customEmojiOf, emojiSegmentsOf, nameOf, pictureOf, reactionKeyOf, replyTargetOf, showPhotos } from '../model.js';
 
@@ -220,6 +222,31 @@ export function noteRow(state, row, { swipe = null } = {}) {
   return swipe ? attachSwipe(node, swipe) : node;
 }
 
+// ご自身の長文記事の行（送信済み）。長文記事の印と題を出し、押すと記事のページ（/a/<naddr>）を開く
+export function articleRow(state, row) {
+  const { event, title, pending, at } = row;
+  const link = pending ? null : ownArticleLink(event, writeUrlsOf(state.relays));
+  return el(
+    link ? 'a' : 'div',
+    { class: pending ? 'row row--pending' : 'row', 'data-key': row.key, ...link },
+    el('span', { class: 'dot dot--off', 'aria-hidden': 'true' }),
+    ...photoSlot(state, { picture: pictureOf(state, event.pubkey), name: '自分' }),
+    el(
+      'span',
+      { class: 'row__text' },
+      el(
+        'span',
+        { class: 'row__top' },
+        el('span', { class: 'row__name', text: '自分' }),
+        el('time', { class: 'row__time', datetime: new Date(at * 1000).toISOString(), text: timeLabel(at) }),
+        el('span', { class: 'row__chevron', 'aria-hidden': 'true' }, icon('chevron')),
+      ),
+      pending ? el('span', { class: 'row__pending', role: 'status', text: '送信中' }) : null,
+      el('span', { class: 'row__body' }, ...markNodes({ article: true }), title || '（題のない記事）'),
+    ),
+  );
+}
+
 // リアクションの行：同じ投稿へのリアクションを1行にまとめる（名前は2人まで、絵文字は3種類まで）
 export function reactionRow(state, row, { swipe = null } = {}) {
   const people = row.items.map((item) => item.pubkey);
@@ -267,12 +294,12 @@ export function reactionRow(state, row, { swipe = null } = {}) {
 export const mediaOnlyText = (url) => (isVideoUrl(url) ? '（動画のみ）' : '（写真のみ）');
 
 // 下書きを一行で表す文（一覧の行と、削除する下書きを選ぶシート）
-export const draftHead = (draft) => headOf(draft.text) || (draft.photoUrl ? mediaOnlyText(draft.photoUrl) : '（本文なし）');
+export const draftHead = (draft) => headOf(draft.article?.title) || headOf(draft.text) || (draft.photoUrl ? mediaOnlyText(draft.photoUrl) : '（本文なし）');
 
 // 下書きの行（押すと、新規ポストのシートで続きを書ける）
 export function draftRow(state, row, onOpen) {
   const draft = row.draft;
-  const title = draft.replyTo ? '返信の下書き' : '新しい投稿';
+  const title = draft.article ? '長文記事の下書き' : draft.replyTo ? '返信の下書き' : '新しい投稿';
   return el(
     'button',
     { class: 'row row--draft', type: 'button', onclick: () => onOpen(draft) },

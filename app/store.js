@@ -2,6 +2,7 @@
 // 端末に保存する形は toRecord / fromRecord で行き来する。端末だけの記録（既読・下書き・VIP・箱の並び）も、同じ記録に入れる。
 // 書き込みの途中の投稿は、一時的な id（pending:…）で notes に入る。保存には入れない。
 import { SHORTCODE_NAME, addressOf, isHex64, isNewer, isWellFormed, tagValues } from './events.js';
+import { ARTICLE_KIND } from './content.js';
 import { parseRelayTags } from './relay-list.js';
 import { ticketTime } from './schedule-rules.js';
 
@@ -48,6 +49,7 @@ function freshState() {
     relayEvent: null, // 自分の kind:10002
     relays: { read: [], write: [] },
     notes: new Map(), // id → kind:1
+    articles: new Map(), // 住所（30023:公開鍵:d）→ ご自身の長文記事（送信済みに出す。端末には保存せず、同期のたびに読む）
     reactions: new Map(), // id → kind:7
     profiles: new Map(), // 公開鍵 → kind:0
     relayLists: new Map(), // 公開鍵 → kind:10002
@@ -155,6 +157,11 @@ export function absorb(patch) {
     if (!current || isNewer(event, current)) s.emojiSets.set(address, event);
   }
   cap(s.emojiSets, MAX_EMOJI_SETS);
+  for (const event of patch.articles ?? []) {
+    const address = addressOf(event);
+    const latest = replaceable(s.articles.get(address), event, ARTICLE_KIND, pubkey);
+    if (latest) s.articles.set(address, latest);
+  }
 
   const follows = followEvent === s.followEvent ? s.follows : followsOf(followEvent);
   const relays = relayEvent === s.relayEvent ? s.relays : { read: patch.own.read, write: patch.own.write };

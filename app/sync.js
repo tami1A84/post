@@ -2,6 +2,7 @@
 // 読みは REQ と CLOSE だけ（relay.js、同期は stream.js）。受け取ったものは、そこで形・id・署名を確かめてある。
 // 送る先は決めない（書き込みは write.js）。ここは読むだけ。
 import { addressOf, isHex64, isNewer, lastTagValue, newest, parseAddress, tagValues } from './events.js';
+import { ARTICLE_KIND } from './content.js';
 import { matchesFilter, normalizeRelayUrl, queryRelays } from './relay.js';
 import { FALLBACK_RELAY, fetchRelayListsFor, parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
 import { streamRelayLists, streamRelays } from './stream.js';
@@ -9,6 +10,7 @@ import { streamRelayLists, streamRelays } from './stream.js';
 const NOTE_WINDOW_SECONDS = 14 * 86400; // フォローしている人の投稿は、直近14日を読む
 const MAX_FOLLOWS = 1000;
 const PERSON_NOTES = 50;
+const OWN_ARTICLES = 20; // ご自身の長文記事（送信済みに出す）。本文が長いので、新しいものだけを読む
 const MAX_RELAY_GROUPS = 12;
 const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;
@@ -66,6 +68,7 @@ export function patchOf(me, events, own = {}) {
       write: own.write ?? [],
     },
     notes: events.filter((event) => event.kind === 1),
+    articles: events.filter((event) => event.kind === ARTICLE_KIND && event.pubkey === me),
     reactions: events.filter((event) => event.kind === 7),
     emojiSets: events.filter((event) => event.kind === 30030),
     profiles: events.filter((event) => event.kind === 0 && event.pubkey !== me),
@@ -152,7 +155,7 @@ export async function syncAccount(
       'mine',
       unique([...readUrls, ...writeUrlsOf(route)]),
       [me],
-      () => [{ kinds: [0, 3, 10000, 10003, 10030], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }],
+      () => [{ kinds: [0, 3, 10000, 10003, 10030], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }, { kinds: [ARTICLE_KIND], authors: [me], limit: OWN_ARTICLES }],
       { count: 'mine' },
     );
     ask('addressed', readUrls, [me], () => [{ kinds: [1, 7], '#p': [me], limit: 300 }]);

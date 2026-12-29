@@ -26,6 +26,7 @@ function stateWith({ follows = [], notes = [], reactions = [], mutes = [], vip =
     mutesEvent: mutes.length ? { tags: mutes.map((key) => ['p', key.pubkey]) } : null,
     bookmarksEvent: bookmarks.length ? { tags: bookmarks.map((id) => ['e', id]) } : null,
     notes: new Map(notes.map((event) => [event.id, event])),
+    articles: new Map(),
     reactions: new Map(reactions.map((event) => [event.id, event])),
     profiles: new Map(profiles.map((event) => [event.pubkey, event])),
     pending: new Map(pending.map((id) => [id, true])),

@@ -1,0 +1,73 @@
+// 長文記事：新規ポストから切り替えて、題と本文を書いて送る。送信済みから記事のページを開ける。下書きは、記事のまま続きを書ける。
+import { expect, test } from '@playwright/test';
+import { ME, enterInbox } from '../support/app-helpers.mjs';
+import { trackErrors } from '../support/passkey-helpers.mjs';
+
+const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const field = (scope, name) => scope.getByRole('textbox', { name, exact: true });
+
+async function openArticle(page) {
+  await button(page, '新規ポスト').click();
+  await button(dialog(page, '新規ポスト'), '長文記事を書く').click();
+  const sheet = dialog(page, '長文記事');
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+test.describe('長文記事を書く', () => {
+  test('題と本文がそろうと送れて、送信済みから記事のページを開ける。短い投稿は送らない', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    const { relay } = await enterInbox(page, context);
+    const sheet = await openArticle(page);
+    await expect(field(sheet, '題')).toBeFocused();
+    await expect(button(sheet, '日時を決めて送る')).toBeHidden();
+    await field(sheet, '題').fill('秋の畑');
+    await expect(button(sheet, '送信')).toBeDisabled();
+    await field(sheet, '題').press('Enter');
+    await expect(field(sheet, '本文')).toBeFocused();
+    await field(sheet, '本文').fill('## 収穫\n\n大根を抜いた');
+    await page.screenshot({ path: '.scratch/shots/article-compose.png' });
+    const before = relay.published.length;
+    await button(sheet, '送信').click();
+    await expect(sheet).toBeHidden();
+
+    await expect.poll(() => relay.published.length).toBeGreaterThan(before);
+    const fresh = relay.published.slice(before);
+    expect(new Set(fresh.map((event) => event.kind))).toEqual(new Set([30023]));
+    expect(fresh[0].pubkey).toBe(ME.pubkey);
+    expect(fresh[0].content).toBe('## 収穫\n\n大根を抜いた');
+
+    await page.goto('/#/box/sent');
+    await expect(page.locator('a.row', { hasText: '秋の畑' })).toHaveAttribute('href', /\/a\/naddr1/);
+    await page.screenshot({ path: '.scratch/shots/article-sent.png' });
+    expect(errors).toEqual([]);
+  });
+
+  test('下書きは記事のまま残り、続きを開くと題も本文も戻る', async ({ page, context }) => {
+    await enterInbox(page, context);
+    const sheet = await openArticle(page);
+    await field(sheet, '題').fill('書きかけの題');
+    await button(sheet, '閉じる').click();
+    await button(page, '下書きを保存').click();
+    await page.goto('/#/box/drafts');
+    await page.locator('button.row--draft', { hasText: '長文記事の下書き' }).click();
+    await expect(field(dialog(page, '長文記事'), '題')).toHaveValue('書きかけの題');
+  });
+
+  test('長い本文の途中を直しても、直している所から離れない', async ({ page, context }) => {
+    await enterInbox(page, context);
+    const sheet = await openArticle(page);
+    const body = field(sheet, '本文');
+    await body.fill(Array.from({ length: 80 }, (_, i) => `${i + 1}行め`).join('\n'));
+    const pane = sheet.locator('.compose__page');
+    await body.evaluate((area) => {
+      area.focus();
+      area.setSelectionRange(3, 3);
+    });
+    await pane.evaluate((node) => (node.scrollTop = 0));
+    await page.keyboard.type('a');
+    const height = await pane.evaluate((node) => node.clientHeight);
+    expect(await pane.evaluate((node) => node.scrollTop)).toBeLessThan(height);
+  });
+});

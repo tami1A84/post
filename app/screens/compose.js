@@ -5,14 +5,15 @@
 // 写真は、選んで「写真を送る」を押すと、ご自身のサーバー一覧（kind:10063、Blossom。なければ規定のサーバー）の先頭から送られ、送れたら欄に画像を出す（URL は文字では出さず、送るとき本文の末尾に付く。upload.js）。
 // 動画も同じ欄と流れで送る（名前は photo のまま。video が true のもの）。見本は、押すと再生できる動画で出す。
 // 時計のボタンで、送る日時の欄を出すと、↑ は「予約」になる（schedule-flow.js）。欄をやめると、すぐ送る ↑ に戻る。
+// 記事のボタンで、長文記事（kind:30023）を書く形になる：題の欄が増え、写真は見出しの写真になる。予約とカスタム絵文字は出さない（setArticle）。
 // 写真を送り終わるまで、送信は押せない。キーボードが出ても、シートは見えている場所（visualViewport）に合わせる。見出し・× ↑ は見えたまま、下端をキーボードの上に置く。
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { closeCompose, keepDraft, loadName, noteEmojiUse, sendPhoto, sendPost } from '../actions.js';
+import { closeCompose, keepDraft, loadName, newArticle, noteEmojiUse, sendArticle, sendPhoto, sendPost } from '../actions.js';
 import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
 import { fromLocalInput, toLocalInput } from '../format.js';
-import { ACCEPT, uploadErrorText } from '../upload.js';
+import { ACCEPT, IMAGE_ACCEPT, uploadErrorText } from '../upload.js';
 import { isVideoFile } from '../video.js';
 import { customEmojisOf, insertShortcode, nameOf, pictureOf, profileOf, rankCustomEmojis } from '../model.js';
 import { isVideoUrl, namedText, typedMentionsOf } from '../content.js';
@@ -27,7 +28,10 @@ const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
 const CLIP_BROKEN = 'この動画の見本は、この端末では出せません。';
 
-let view = null; // { token, dialog, textarea, send, suggest, notice, mentions, target, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
+const NO_CLIP = '長文記事に添えられるのは、写真だけです。動画を取り消してから、切り替えてください。';
+const NO_CLIP_PICK = '長文記事に添えられるのは、写真だけです。';
+
+let view = null; // { token, dialog, textarea, article, title, send, suggest, notice, mentions, target, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
 
 // 状態の ui.compose が変わったときに呼ぶ（開く・閉じる）。入力の中身は、同じ token のあいだは触らない
 export function renderCompose(state) {
@@ -60,12 +64,16 @@ function currentDraft() {
     mentions: [...view.mentions],
     // 送り終わった写真の URL（送るときは本文の末尾に付き、下書きにもそのまま残る）
     photoUrl: view.photo?.url ?? null,
+    article: view.article ? { ...view.article, title: view.title.input.value } : null,
   };
 }
 
 // 送れるのは、写真がないときに本文があるとき。写真があるときは、送り終わったものだけ（送る前・送っているあいだは送れない）
 function refreshSend() {
-  const empty = view.photo ? !view.photo.url : view.textarea.value.trim() === '';
+  const noText = view.textarea.value.trim() === '';
+  const photoWaits = Boolean(view.photo) && !view.photo.url;
+  // 長文記事は、題と本文の両方が要る
+  const empty = view.article ? photoWaits || noText || view.title.input.value.trim() === '' : view.photo ? photoWaits : noText;
   const noTime = !view.when.row.hidden && fromLocalInput(view.when.input.value) === null;
   view.send.disabled = view.busy || empty || noTime;
 }
@@ -89,8 +97,44 @@ function setWhenOpen(open) {
 
 // ↑ を押した。日時の欄が出ていれば予約、なければすぐ送る
 function submit() {
-  if (view.when.row.hidden) sendPost(currentDraft());
+  if (view.article) void sendArticle(currentDraft());
+  else if (view.when.row.hidden) sendPost(currentDraft());
   else void schedulePost(currentDraft(), fromLocalInput(view.when.input.value));
+}
+
+// 長文記事を書く形にする・短い投稿に戻す。本文と写真はそのまま残し、題も、開いているあいだは残す（また切り替えたときのため）
+function setArticle(article) {
+  const { title, articleToggle, addPhoto, picker, when, attach, mirror, textarea } = view;
+  view.article = article;
+  const on = Boolean(article);
+  articleToggle.setAttribute('aria-pressed', String(on));
+  view.heading.textContent = on ? '長文記事' : '新規ポスト';
+  title.row.hidden = !on;
+  // 見出しの写真は、記事のページと同じく、題と本文のあいだに出す
+  if (on) textarea.before(attach.row);
+  else mirror.after(attach.row);
+  addPhoto.setAttribute('aria-label', on ? '見出しの写真を添える' : '写真か動画を添える');
+  picker.accept = on ? IMAGE_ACCEPT : ACCEPT;
+  // 予約で預けられるのは短い投稿だけ。カスタム絵文字は、記事のページでは絵にならない
+  if (on) {
+    setWhenOpen(false);
+    setEmojiOpen(false);
+  }
+  when.toggle.hidden = on;
+  view.emojiToggle.hidden = on || !view.emojiKey;
+  refreshSend();
+}
+
+function toggleArticle() {
+  if (view.busy) return; // 予約しているあいだ
+  if (view.photo?.video) {
+    update({ ui: { ...getState().ui, notice: NO_CLIP } });
+    return;
+  }
+  setArticle(view.article ? null : (view.lastArticle ??= newArticle()));
+  if (view.article && !view.title.input.value) view.title.input.focus();
+  else view.textarea.focus();
+  view.reveal();
 }
 
 // 欄の高さを、中身に合わせる。欄そのものは縮めない（フォーカスのある欄を縮めると、ブラウザが打っている所へ画面をずらすため）
@@ -112,16 +156,30 @@ function typingLineBottom(area, mirror) {
   return area.getBoundingClientRect().top + Math.max(contentHeight(area, mirror), line * (Number(area.rows) || 3));
 }
 
+// 長文記事で、本文の途中（末尾でないところ）を打っているとき：カーソルの行が見えていれば動かさず、隠れた分だけずらす。
+// 末尾に合わせると、一文字打つたびに、直している所から離れてしまうため
+function revealCaret(page, area, mirror) {
+  const style = getComputedStyle(area);
+  const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+  mirror.value = area.value.slice(0, area.selectionEnd);
+  const bottom = area.getBoundingClientRect().top + mirror.scrollHeight;
+  mirror.value = area.value;
+  const pane = page.getBoundingClientRect();
+  if (bottom > pane.bottom) page.scrollTop += bottom - pane.bottom;
+  else if (bottom - line < pane.top) page.scrollTop -= pane.top - (bottom - line);
+}
+
 // 本文の領域（見出しと「返信先」の行を含む、スクロールする部分）の中に、打っている行が来るようにずらす。
 // キーボードが出ると見えている場所は縮む。返信では「返信先」の行が入力欄の上に入るため、入力欄が下に隠れていた（issue #28）。
 // 下に隠れた分だけ下へずらし、余っている分は上へ戻す。見出しは、3 行の入力欄が見えるのに必要な分だけ隠す。
 // そのとき、見出しや「返信先」の行が半分だけ残って切れないように、切れる項目は下端まで隠す（「返信」が見切れていた）
-function revealInput(page, textarea, mirror) {
+// field は、打っている欄（本文か、長文記事の題の行）。lineBottom は、打っている行の下端
+function revealInput(page, field, lineBottom) {
   const pane = page.getBoundingClientRect();
   const now = page.scrollTop;
   // 打っている行の下端が、見えている場所の下端に来る位置（余っているときは上へ戻す。0 より上へは戻さない）
-  let target = Math.max(0, now + typingLineBottom(textarea, mirror) - pane.bottom);
-  for (const item of itemsAbove(page, textarea)) {
+  let target = Math.max(0, now + lineBottom - pane.bottom);
+  for (const item of itemsAbove(page, field)) {
     const box = item.getBoundingClientRect();
     const top = box.top - pane.top + now;
     const bottom = box.bottom - pane.top + now;
@@ -130,9 +188,9 @@ function revealInput(page, textarea, mirror) {
   page.scrollTop = target;
 }
 
-// 本文より上の項目（見出し・「返信先」・引用）。上から順に並んだまま返す
-function itemsAbove(page, textarea) {
-  return [...page.children].filter((child) => child.compareDocumentPosition(textarea) & Node.DOCUMENT_POSITION_FOLLOWING);
+// 打っている欄より上の項目（見出し・「返信先」・引用。長文記事の題と写真）。上から順に並んだまま返す
+function itemsAbove(page, field) {
+  return [...page.children].filter((child) => child.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
 // カーソルのすぐ前の「@…」。名前の途中なら { start, query }、「@npub1…」なら { start, pubkey }、どちらでもなければ null
@@ -218,7 +276,7 @@ function syncEmoji(state) {
   const key = list.map((emoji) => `${emoji.shortcode} ${emoji.url}`).join('\n');
   if (key === view.emojiKey) return;
   view.emojiKey = key;
-  view.emojiToggle.hidden = list.length === 0;
+  view.emojiToggle.hidden = list.length === 0 || Boolean(view.article);
   view.emojiPanel.replaceChildren(
     ...rankCustomEmojis(list, state.local.emojiUse).map((emoji) =>
       el(
@@ -266,7 +324,7 @@ function insertEmoji(shortcode) {
 // 写真を送っているあいだは閉じない（送られた写真が、本文にも下書きにも入らないまま残るため）
 function requestClose() {
   if (view.photo?.busy || view.busy) return;
-  const empty = view.textarea.value.trim() === '' && !view.photo?.url;
+  const empty = view.textarea.value.trim() === '' && !view.photo?.url && !(view.article && view.title.input.value.trim());
   if (empty) {
     closeCompose();
     return;
@@ -280,6 +338,10 @@ function onPicked(event) {
   const file = input.files?.[0];
   input.value = ''; // 同じ写真を、選び直せるように
   if (!file || view.photo?.busy) return;
+  if (view.article && isVideoFile(file)) {
+    update({ ui: { ...getState().ui, notice: NO_CLIP_PICK } });
+    return;
+  }
   setPhoto({ file, video: isVideoFile(file), preview: URL.createObjectURL(file), url: null, busy: false, error: '' });
 }
 
@@ -350,6 +412,7 @@ function renderPhoto() {
   const row = view.attach.row;
   row.hidden = !photo;
   view.addPhoto.disabled = photo?.busy ?? false;
+  view.articleToggle.disabled = photo?.busy ?? false;
   showClip(photo?.video ? photo : null);
   if (!photo) return;
   const ready = Boolean(photo.url);
@@ -445,7 +508,27 @@ function openView(compose, state) {
     whenInput,
     el('button', { class: 'button button--text', type: 'button', onclick: () => setWhenOpen(false) }, 'やめる'),
   );
-  const dock = el('footer', { class: 'compose__dock' }, addPhoto, whenToggle, emojiToggle, picker);
+  // 長文記事：押すと、題の欄が出て、長文記事を書く形になる（もう一度押すと戻る）。返信と引用では出さない
+  const articleToggle = el(
+    'button',
+    {
+      class: 'glass glass--circle compose__article',
+      type: 'button',
+      'aria-label': '長文記事を書く',
+      title: '長文記事を書く',
+      'aria-pressed': 'false',
+      hidden: Boolean(compose.replyTo || compose.quote),
+      // 押したとき、キーボードを閉じないように（題か本文にフォーカスを移す）
+      onpointerdown: (event) => event.preventDefault(),
+      onclick: () => toggleArticle(),
+    },
+    icon('article'),
+  );
+  const titleInput = el('input', { class: 'compose__title', type: 'text', 'aria-label': '題', enterkeyhint: 'next', maxlength: '200', autocomplete: 'off' });
+  titleInput.value = compose.article?.title ?? '';
+  const titleRow = el('label', { class: 'field compose__title-row', hidden: true }, el('span', { 'aria-hidden': 'true', text: '題：' }), titleInput);
+  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: compose.replyTo ? '返信' : '新規ポスト' });
+  const dock = el('footer', { class: 'compose__dock' }, addPhoto, whenToggle, articleToggle, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
   // 写真の欄。選んだ見本と、送る・取り消す。送り終わったら、画像を出す
@@ -481,9 +564,10 @@ function openView(compose, state) {
       el(
         'div',
         { class: 'page compose__page' },
-        el('h1', { class: 'large-title', id: 'compose-title', text: compose.replyTo ? '返信' : '新規ポスト' }),
+        heading,
         replyName ? el('p', { class: 'field' }, '返信先：', el('b', { text: replyName })) : null,
         quoteText ? el('p', { class: 'quote quote--compose', text: quoteText }) : null,
+        titleRow,
         textarea,
         mirror,
         attach,
@@ -514,7 +598,11 @@ function openView(compose, state) {
   );
   document.body.append(dialog);
   const page = dialog.querySelector('.compose__page');
-  const reveal = () => revealInput(page, textarea, mirror);
+  const reveal = () => {
+    if (document.activeElement === titleInput) revealInput(page, titleRow, titleRow.getBoundingClientRect().bottom);
+    else if (view?.article && textarea.selectionEnd < textarea.value.length) revealCaret(page, textarea, mirror);
+    else revealInput(page, textarea, typingLineBottom(textarea, mirror));
+  };
 
   // 見えている場所（visualViewport）に、シートを合わせる。キーボードが出ると、見えている場所はずれたり縮んだりする。
   // 上端は、見えている場所の上端から 2.75rem 下（キーボードが出ているあいだは 8px。ステータスバーの下に置く。CSS の dialog.sheet.compose と .compose--short）。高さは、見えている場所の高さから同じだけ引く。
@@ -546,10 +634,21 @@ function openView(compose, state) {
     reveal();
   });
   // パソコンのキーボード：Ctrl+Enter（Mac は ⌘+Enter）で、↑ を押したのと同じ。変換の途中と、送れないときは何もしない
-  textarea.addEventListener('keydown', (event) => {
+  const sendByKey = (event) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.repeat) return;
     event.preventDefault();
     if (!view.send.disabled) submit();
+  };
+  textarea.addEventListener('keydown', sendByKey);
+  titleInput.addEventListener('input', () => refreshSend());
+  titleInput.addEventListener('focus', () => reveal());
+  // 題で Enter（キーボードの「次へ」）を押すと、本文へ移る。変換を決める Enter では動かさない（keyCode 229 は、Safari の変換の Enter）
+  titleInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    if (event.ctrlKey || event.metaKey) return sendByKey(event);
+    event.preventDefault();
+    textarea.focus();
+    reveal();
   });
   textarea.addEventListener('click', detectMention);
   textarea.addEventListener('keyup', detectMention);
@@ -563,6 +662,12 @@ function openView(compose, state) {
     suggest,
     notice,
     mentions: [...(compose.mentions ?? [])],
+    article: null, // 長文記事を書いているあいだ { title, d }（actions.js の newArticle）。短い投稿なら null
+    lastArticle: compose.article ?? null, // 短い投稿に戻したあと、また記事にしたときに使う
+    title: { row: titleRow, input: titleInput },
+    heading,
+    articleToggle,
+    picker,
     emojiToggle,
     emojiPanel,
     when: { row: when, input: whenInput, toggle: whenToggle },
@@ -578,12 +683,14 @@ function openView(compose, state) {
       viewport?.removeEventListener('scroll', onViewportChange);
     },
   };
+  if (compose.article) setArticle(compose.article);
   renderPhoto();
   refreshSend();
   lockScroll('compose');
   dialog.showModal();
   grow();
-  textarea.focus();
+  if (compose.article && !compose.article.title) titleInput.focus();
+  else textarea.focus();
   reveal();
 }
 
