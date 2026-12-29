@@ -14,6 +14,7 @@ import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
 import { deskMode, glideListToTop, listScrollY, scrollListToTop } from '../panes.js';
 import { onPull } from '../pull.js';
+import { canDictate, dictate } from '../dictate.js';
 
 // 受信の絞り込み。選んだ項目だけ文字を出し、ほかはアイコンだけ（CSS）。名前は aria-label で持つ
 const FILTERS = Object.freeze([
@@ -106,6 +107,8 @@ export function boxView(state, box) {
     search = input.value;
     paint(getState());
   });
+  const mic = input && canDictate() ? el('button', { class: 'search__mic', type: 'button' }, icon('mic')) : null;
+  if (mic) dictate(input, mic, box);
 
   const rowsOf = (s) => {
     // 一覧と読む画面を並べているとき、「未読のみ」で開いた行がその場で消えると、次へ進めない。絞り込みを替えるまで残す
@@ -182,7 +185,7 @@ export function boxView(state, box) {
       'footer',
       { class: 'dock' },
       isInbox ? glassCircle({ icon: 'filter', label: 'フィルター', onClick: () => openSheet({ kind: 'inbox-filter' }) }) : null,
-      input ? el('label', { class: 'glass glass--capsule search', title: tip('検索', '/') }, icon('search'), input) : null,
+      input ? el('label', { class: 'glass glass--capsule search', title: tip('検索', '/') }, icon('search'), input, mic) : null,
       glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() }),
     ),
   );

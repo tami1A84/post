@@ -20,7 +20,7 @@ materials:
 ## Rules
 
 - 押したときの反応は `:active` で、不透明度か `--surface-pressed` に `--dur-fast` で切り替える。ホバーには頼らない。
-- 検索欄は `<input type="search" enterkeyhint="search">`。`autocapitalize="off"` と `autocorrect="off"` を付ける。
+- 検索欄は `<input type="search" enterkeyhint="search">`。`autocapitalize="off"` と `autocorrect="off"` を付ける。右端にマイク（iPhone だけ。`platform.safari` の「検索のマイク」）。
 - アイコンだけのボタンには `aria-label` を必ず付ける（Obligation）。
 - リアクションのボタン：ハートの線。押すと `--seal` で塗ったハートに変わる（`--dur-fast`）。もう一度押すと取り消す。
   ハート以外の絵文字を選ぶには「…」のメニューの「リアクションを選ぶ」（長押しは近道として足してよい）。
