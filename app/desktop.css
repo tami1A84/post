@@ -65,7 +65,7 @@ button.cell {
 .toolbar__button:not(:disabled):hover,
 .stepper__button:not(:disabled):hover,
 .more:hover,
-.tool:hover,
+.tool:not(:disabled):hover,
 .account__toggle:hover {
   border-radius: var(--radius-control);
   background: var(--surface-pressed);
@@ -81,6 +81,11 @@ button.glass--capsule:not(:disabled):hover {
 .person-row:hover .person-row__name {
   text-decoration: underline;
   text-underline-offset: 0.125em;
+}
+
+/* 1枚のとき、右のボタンは2つ（更新と「…」）。小さなタイトルが真ん中に来るように、左にも同じ幅を空ける */
+.nav > .glass--circle:has(+ .nav__title ~ .glass--circle ~ .glass--circle) {
+  margin-right: calc(var(--nav-button) + var(--gap-sm));
 }
 
 /* 写真1枚：縦長でも、画面の高さに収める */
@@ -211,6 +216,11 @@ html[data-desk="three"] {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--label);
+}
+
+.tool:disabled {
+  color: var(--label-tertiary);
+  cursor: default;
 }
 
 .pane {
@@ -381,7 +391,7 @@ html[data-desk] #app .nav .glass {
   box-shadow: none;
 }
 
-html[data-desk] #app .nav .glass--circle:hover,
+html[data-desk] #app .nav .glass--circle:not(:disabled):hover,
 html[data-desk] #app .nav .nav__title:hover {
   background: var(--surface-pressed);
 }

@@ -23,10 +23,10 @@ function readClosed() {
   }
 }
 
-const tool = (name, label, onclick, extra = {}) => el('button', { class: 'tool', type: 'button', 'aria-label': label, title: label, onclick, ...extra }, icon(name));
+export const tool = (name, label, onclick, extra = {}) => el('button', { class: 'tool', type: 'button', 'aria-label': label, title: label, onclick, ...extra }, icon(name));
 
-// 一覧の見出し：検索、題と更新の一行、右にフィルターと「…」。一覧をスクロールしても、上に留まる
-export function listHead({ title, status, input = null, onFilter = null, onMore }) {
+// 一覧の見出し：検索、題と更新の一行、右に更新（again。ない箱もある）、フィルター、「…」。一覧をスクロールしても、上に留まる
+export function listHead({ title, status, input = null, again = null, onFilter = null, onMore }) {
   return el(
     'header',
     { class: 'list-head' },
@@ -35,6 +35,7 @@ export function listHead({ title, status, input = null, onFilter = null, onMore 
       'div',
       { class: 'list-head__row' },
       el('div', { class: 'list-head__text' }, el('h1', { class: 'large-title', text: title }), status),
+      again,
       onFilter ? tool('filter', 'フィルター', onFilter) : null,
       tool('more', 'その他', onMore),
     ),

@@ -80,6 +80,11 @@ export function glassCircle({ icon: name, label, href, onClick, pressed, key }) 
   return el('button', { ...attrs, type: 'button', onclick: onClick }, icon(name));
 }
 
+// 一覧の更新。引っ張る代わりにマウスで押すもので、指の画面には置かない（指では pull.js）。読んでいるあいだは押せなくする（呼ぶ側の disabled）
+export function refreshCircle(onClick) {
+  return isDesktop() ? glassCircle({ icon: 'refresh', label: '更新', onClick }) : null;
+}
+
 export function glassCapsule({ text, label, onClick, pressed, disabled = false }) {
   return el(
     'button',

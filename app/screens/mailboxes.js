@@ -1,7 +1,7 @@
 // メールボックス（pattern.mailboxes）：箱を選ぶだけの画面。受信の戻るボタンからここへ来る（いちばん上の親）。
 // 件数を出すのは、受信のあなた宛ての未読と、下書き・予約の数だけ（フォローしている人の未読は数えない）。
 import { el, icon } from '../dom.js';
-import { glassCapsule, homeScreenNotice, nav, tip, updateLine } from '../components.js';
+import { glassCapsule, homeScreenNotice, nav, refreshCircle, tip, updateLine } from '../components.js';
 import { BOXES, draftCount, nameOf, scheduledCount, unreadCount } from '../model.js';
 import { openCompose, refresh } from '../actions.js';
 import { onPull } from '../pull.js';
@@ -40,9 +40,11 @@ export function mailboxesView(state) {
   let last = state;
   // 上と下のバーと本文の入れ物は一度だけ作り、中身だけを組み直す（引っ張って更新の途中で、動きが切れないように）
   const main = el('main', { class: 'page' });
+  const again = refreshCircle(refresh);
 
   const build = (s) => {
     last = s;
+    if (again) again.disabled = s.sync.status === 'loading';
     // 自分の見出しは名前だけを出す。名前がないときは npub でなく「ユーザー名」
     const name = s.me ? nameOf(s, s.me.pubkey, { fallback: 'ユーザー名' }) : '';
     main.replaceChildren(
@@ -76,7 +78,7 @@ export function mailboxesView(state) {
     'section',
     { class: 'screen screen--plain', 'aria-label': '受信ボックス' },
     nav({
-      end: glassCapsule({ text: '編集', label: '受信ボックスを編集', onClick: () => openSheet({ kind: 'boxes' }) }),
+      end: [again, glassCapsule({ text: '編集', label: '受信ボックスを編集', onClick: () => openSheet({ kind: 'boxes' }) })],
     }),
     main,
     el(

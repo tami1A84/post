@@ -230,3 +230,93 @@ test('先頭から下へ引っ張ると読み直し、題の下の一行が替�
   for (const box of ['drafts', 'scheduled', 'mutes']) assert.equal(boxView(getState(), box).node.listeners.touchstart, undefined);
   assert.ok(personView(getState(), BOB.pubkey).node.listeners.touchstart);
 });
+
+test('パソコンでは、引っ張る代わりに更新のボタンで読み直す。読んでいるあいだは押せず、終わったらまた押せる', async () => {
+  let opened = 0;
+  let close = [];
+  globalThis.WebSocket = class {
+    constructor() {
+      opened += 1;
+      close.push(() => this.onclose?.());
+    }
+    close() {}
+  };
+  const { leaveAccount, refresh } = await import('../../app/actions.js');
+  const { personView } = await import('../../app/screens/box.js');
+  const { mailboxesView } = await import('../../app/screens/mailboxes.js');
+  const { matchMedia } = window;
+  // 画面の幅（em）と、マウスかどうか
+  const screen = (width, mouse = true) => {
+    window.matchMedia = (query) => ({ matches: mouse && !query.includes('prefers-') && width >= Number(/min-width: (\d+)em/.exec(query)?.[1] ?? 0) });
+  };
+  const button = (view) => all(view.node).filter((node) => node.attributes['aria-label'] === '更新');
+  const statusOf = (view) => all(view.node).find((node) => node.className === 'status').textContent;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // つながらないリレーばかりのとき、読み終わる（失敗する）まで進める
+  const finish = async (done) => {
+    let over = false;
+    void done.finally(() => (over = true));
+    while (!over) {
+      const runs = close;
+      close = [];
+      for (const run of runs) run();
+      await settle();
+    }
+    await settle();
+  };
+  const boxes = ['inbox', 'vip', 'sent', 'bookmarks'].map((box) => () => boxView(getState(), box));
+  const mailboxes = () => mailboxesView(getState());
+  const person = () => personView(getState(), BOB.pubkey);
+
+  // 4分の1に並べたウインドウ（1枚）、半分（2列）、画面いっぱい（3列）
+  for (const [width, views] of [[30, [...boxes, mailboxes]], [43, boxes], [85, boxes]]) {
+    for (const open of views) {
+      await leaveAccount();
+      screen(width);
+      update({ me: { pubkey: ALICE.pubkey }, sync: { status: 'done', at: Math.floor(Date.now() / 1000) } });
+      const view = open();
+      const [again, ...more] = button(view);
+      assert.equal(more.length, 0);
+      assert.equal(again.attributes.title, '更新');
+      assert.equal(again.disabled, false);
+      again.listeners.click();
+      view.update(getState());
+      assert.equal(statusOf(view), 'リレーから読んでいます…');
+      assert.equal(again.disabled, true);
+      // もう一度呼ばれても、二重には読まない
+      await settle();
+      const before = opened;
+      again.listeners.click();
+      await settle();
+      assert.equal(opened, before);
+      await finish(refresh());
+      view.update(getState());
+      assert.equal(statusOf(view), 'リレーから読めませんでした');
+      assert.equal(again.disabled, false);
+    }
+    // 人の一覧は、開いたときに自分で読む。終わったら押せる
+    await leaveAccount();
+    update({ me: { pubkey: ALICE.pubkey } });
+    const view = person();
+    const [again] = button(view);
+    assert.equal(again.disabled, true);
+    for (let i = 0; i < 200 && again.disabled; i += 1) {
+      for (const run of close.splice(0)) run();
+      await settle();
+    }
+    assert.equal(again.disabled, false);
+    again.listeners.click();
+    assert.equal(statusOf(view), 'リレーから読んでいます…');
+    assert.equal(again.disabled, true);
+    view.destroy();
+    for (const box of ['drafts', 'scheduled', 'mutes']) assert.equal(button(boxView(getState(), box)).length, 0, box);
+  }
+
+  // 指の画面（iPhone と iPad）には、どの幅でも置かない
+  for (const width of [23, 64, 85]) {
+    screen(width, false);
+    for (const open of [...boxes, mailboxes, person]) assert.equal(button(open()).length, 0);
+  }
+  await leaveAccount();
+  window.matchMedia = matchMedia;
+});

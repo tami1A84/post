@@ -2,14 +2,14 @@
 // 検索の入力では、画面全体を組み直さない（入力欄の文字と、キーボードの位置を保つため。行だけを組み直す）。
 import { el, icon } from '../dom.js';
 import { npubFromHex } from '../bech32.js';
-import { glassCapsule, glassCircle, nav, tip, updateLine } from '../components.js';
+import { glassCapsule, glassCircle, nav, refreshCircle, tip, updateLine } from '../components.js';
 import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, refresh, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
 import { blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
-import { listHead } from './desk.js';
+import { listHead, tool } from './desk.js';
 import { shortNpub } from '../format.js';
 import { isHex64 } from '../events.js';
 import { deskMode, glideListToTop, listScrollY, scrollListToTop } from '../panes.js';
@@ -99,6 +99,9 @@ export function boxView(state, box) {
     capsule.hidden = true;
   }
 
+  // 更新のボタン（マウスの画面だけ）。引っ張って更新と同じ箱に置く
+  const again = !dated ? null : deskMode() === 'one' ? refreshCircle(refresh) : tool('refresh', '更新', refresh);
+
   const input = searchable
     ? el('input', { type: 'search', placeholder: '検索', enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': `${title}を検索` })
     : null;
@@ -121,6 +124,7 @@ export function boxView(state, box) {
 
   const paint = (s) => {
     status.textContent = dated ? updateLine(s.sync) : '';
+    if (again) again.disabled = s.sync.status === 'loading';
     if (chips) chips.hidden = s.local.view?.categories === false;
     for (const [value, button] of chipButtons) button.setAttribute('aria-selected', String(s.local.filter === value));
 
@@ -163,7 +167,7 @@ export function boxView(state, box) {
     el(
       'section',
       { class: 'screen screen--plain', 'aria-label': title },
-      listHead({ title, status, input, onFilter: isInbox ? () => openSheet({ kind: 'inbox-filter' }) : null, onMore: openMore }),
+      listHead({ title, status, input, again, onFilter: isInbox ? () => openSheet({ kind: 'inbox-filter' }) : null, onMore: openMore }),
       el('main', { class: 'page' }, empty, list),
       capsule,
     );
@@ -174,7 +178,7 @@ export function boxView(state, box) {
     nav({
       start: glassCircle({ icon: 'back', label: '受信ボックス', href: '#/mailboxes' }),
       title,
-      end: glassCircle({ icon: 'more', label: 'その他', onClick: openMore }),
+      end: [again, glassCircle({ icon: 'more', label: 'その他', onClick: openMore })],
     }),
     el('main', { class: 'page' }, el('h1', { class: 'large-title', text: title }), status, chips, empty, list),
     capsule,
@@ -240,13 +244,20 @@ export function personView(state, pubkey) {
     openSheet({ kind: 'confirm', title: 'フォロー', message: `${nameOf(getState(), pubkey)}のフォローを外しますか？`, label: 'フォローを外す', run: () => send(false) });
   });
 
+  const reload = () => {
+    loading = true;
+    paint(getState());
+    return load();
+  };
+  const again = refreshCircle(reload);
+
   const node = el(
     'section',
     { class: 'screen screen--plain', 'aria-label': 'この人の投稿' },
     nav({
       start: glassCircle({ icon: 'back', label: '戻る', href: '#/box/inbox' }),
       title: '',
-      end: glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'person-menu', pubkey }) }),
+      end: [again, glassCircle({ icon: 'more', label: 'その他', onClick: () => openSheet({ kind: 'person-menu', pubkey }) })],
     }),
     el('main', { class: 'page' }, heading, subline, follow, status, empty, list),
     // この人の一覧から書く新規ポストは、この人へのメンションを入れて開く（「メール」で人から新規メールを書くのと同じ）
@@ -258,6 +269,7 @@ export function personView(state, pubkey) {
     follow.className = `button person-follow ${following ? 'button--quiet' : 'button--primary'}`;
     follow.textContent = writing ? '送っています…' : following ? 'フォロー中' : 'フォロー';
     follow.disabled = writing;
+    if (again) again.disabled = loading;
     status.textContent = loading ? 'リレーから読んでいます…' : failed ? 'リレーから読めませんでした' : '';
     const rows = filterRows(s, boxRows(s, `person:${pubkey}`), {});
     replaceRows(list, rows.map((row) => noteRow(s, row)));
@@ -279,11 +291,7 @@ export function personView(state, pubkey) {
   };
   // 画面を組み立て終わってから読む
   queueMicrotask(load);
-  onPull(node, () => {
-    loading = true;
-    paint(getState());
-    return load();
-  });
+  onPull(node, reload);
   return {
     node,
     update: paint,
