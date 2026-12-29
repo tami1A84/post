@@ -7,6 +7,7 @@ import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, refresh, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
 import { articleRow, blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
+import { composeButton } from './compose-button.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { listHead } from './desk.js';
@@ -187,7 +188,7 @@ export function boxView(state, box) {
       { class: 'dock' },
       isInbox ? glassCircle({ icon: 'filter', label: 'フィルター', onClick: () => openSheet({ kind: 'inbox-filter' }) }) : null,
       input ? el('label', { class: 'glass glass--capsule search', title: tip('検索', '/') }, icon('search'), input, mic) : null,
-      glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() }),
+      composeButton({ onClick: () => openCompose() }),
     ),
   );
   const node = deskMode() === 'one' ? phone() : desk();
@@ -254,7 +255,7 @@ export function personView(state, pubkey) {
     }),
     el('main', { class: 'page' }, heading, subline, follow, status, empty, list),
     // この人の一覧から書く新規ポストは、この人へのメンションを入れて開く（「メール」で人から新規メールを書くのと同じ）
-    el('footer', { class: 'dock' }, glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openMention(pubkey) })),
+    el('footer', { class: 'dock' }, composeButton({ onClick: () => openMention(pubkey) })),
   );
   const paint = (s) => {
     heading.textContent = nameOf(s, pubkey);

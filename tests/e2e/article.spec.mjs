@@ -1,4 +1,4 @@
-// 長文記事：新規ポストから切り替えて、題と本文を書いて送る。送信済みから記事のページを開ける。下書きは、記事のまま続きを書ける。
+// 長文記事：新規ポストの長押しから開いて、題と本文を書いて送る。送信済みから記事のページを開ける。下書きは、記事のまま続きを書ける。
 import { expect, test } from '@playwright/test';
 import { ME, enterInbox } from '../support/app-helpers.mjs';
 import { trackErrors } from '../support/passkey-helpers.mjs';
@@ -8,20 +8,37 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const field = (scope, name) => scope.getByRole('textbox', { name, exact: true });
 
 async function openArticle(page) {
-  await button(page, '新規ポスト').click();
-  await button(dialog(page, '新規ポスト'), '長文記事を書く').click();
+  await button(page, '新規ポスト').click({ delay: 700 }); // 長押し
+  await button(dialog(page, '新規ポスト'), '長文記事').click();
   const sheet = dialog(page, '長文記事');
   await expect(sheet).toBeVisible();
   return sheet;
 }
 
 test.describe('長文記事を書く', () => {
+  test('ふつうに押すと短い投稿。長く押すと、離してもメニューが残り、短い投稿は開かない。右クリックでも出る', async ({ page, context }) => {
+    await enterInbox(page, context);
+    const menu = button(dialog(page, '新規ポスト'), '長文記事');
+    await button(page, '新規ポスト').click();
+    await expect(field(dialog(page, '新規ポスト'), '本文')).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await button(dialog(page, '新規ポスト'), '閉じる').click();
+    await button(page, '新規ポスト').click({ delay: 700 });
+    await expect(menu).toBeVisible();
+    await expect(field(dialog(page, '新規ポスト'), '本文')).toHaveCount(0);
+    await page.screenshot({ path: '.scratch/shots/compose-menu.png' });
+    await page.mouse.click(10, 10);
+    await expect(menu).toHaveCount(0);
+    await button(page, '新規ポスト').click({ button: 'right' });
+    await expect(menu).toBeVisible();
+  });
+
   test('題と本文がそろうと送れて、送信済みから記事のページを開ける。短い投稿は送らない', async ({ page, context }) => {
     const errors = trackErrors(page);
     const { relay } = await enterInbox(page, context);
     const sheet = await openArticle(page);
     await expect(field(sheet, '題')).toBeFocused();
-    await expect(button(sheet, '日時を決めて送る')).toBeHidden();
+    await expect(button(sheet, '日時を決めて送る')).toHaveCount(0);
     await field(sheet, '題').fill('秋の畑');
     await expect(button(sheet, '送信')).toBeDisabled();
     await field(sheet, '題').press('Enter');

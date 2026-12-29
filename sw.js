@@ -69,6 +69,7 @@ const SHELL = [
   'app/zap-flow.js',
   'app/screens/box.js',
   'app/screens/compose.js',
+  'app/screens/compose-button.js',
   'app/screens/desk.js',
   'app/screens/keys.js',
   'app/screens/mailboxes.js',

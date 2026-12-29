@@ -1574,6 +1574,20 @@ dialog.sheet--popover .sheet__title {
   color: var(--label-secondary);
 }
 
+/* 新規ポストの長押しのメニュー。ボタンのすぐ上に出す */
+dialog.sheet--compose-menu {
+  inset: auto calc(var(--inset-page) + var(--safe-right)) calc(var(--safe-bottom) + var(--dock-button) + 2 * var(--gap-sm)) auto;
+  transform-origin: bottom right;
+}
+
+/* 長く押したとき、文字の選択や、システムのメニューが出ないように */
+.compose-button {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .popover__item {
   display: flex;
   align-items: center;
@@ -1869,14 +1883,12 @@ dialog.sheet.compose--short .compose__dock {
   height: var(--dock-button);
 }
 
-.compose__schedule,
-.compose__article {
+.compose__schedule {
   width: var(--dock-button);
   height: var(--dock-button);
 }
 
 .compose__schedule[aria-pressed='true'],
-.compose__article[aria-pressed='true'],
 .compose__emoji-toggle[aria-pressed='true'] {
   background: var(--surface-quote);
 }

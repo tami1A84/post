@@ -11,6 +11,7 @@ import { cardsOf, isCardSegment, isImageUrl, isVideoUrl, noteIdsOf, previewOf, r
 import { articleLink, cardState, forgetMissingCards, invitationLink } from '../article.js';
 import { parentRefOf } from '../nip10.js';
 import { glyphNode, markNodes, noteHref, noteRow, personHref, textNodes } from './rows.js';
+import { composeButton } from './compose-button.js';
 import { openSheet } from './sheets.js';
 import { checkNip05 } from '../nip05.js';
 import { replaceHash } from '../history.js';
@@ -401,8 +402,7 @@ function build(state, id, media) {
     icon('bookmark', bookmarked ? 'is-on' : ''),
   );
   const reply = el('button', { class: 'toolbar__button', type: 'button', 'aria-label': '返信', title: '返信', onclick: () => openCompose({ replyTo: parentOf(note) }) }, icon('reply'));
-  const compose = glassCircle({ icon: 'compose', label: '新規ポスト', key: 'N', onClick: () => openCompose() });
-  compose.classList.add('dock__end');
+  const compose = composeButton({ className: 'glass glass--circle dock__end', onClick: () => openCompose() });
 
   const more = () => openSheet({ kind: 'note-menu', id });
   const body = bodyNodes(state, note);

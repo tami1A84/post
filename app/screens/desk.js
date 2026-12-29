@@ -4,6 +4,7 @@ import { el, icon } from '../dom.js';
 import { avatar, tip } from '../components.js';
 import { openCompose, openMention, setFilter } from '../actions.js';
 import { BOXES, draftCount, nameOf, pictureOf, scheduledCount, unreadCount } from '../model.js';
+import { composeButton } from './compose-button.js';
 import { openSheet } from './sheets.js';
 
 // 受信の下に並べる種類（iPhone では、受信の上の丸いボタン）。「すべてのイベント」は、受信そのものが受け持つ
@@ -98,7 +99,7 @@ export function deskFrame() {
     el('img', { class: 'desk-bar__icon', src: 'icons/icon-192.png', alt: '' }),
     el('span', { class: 'desk-bar__name', text: 'ポスト' }),
     // 人の一覧を開いているときは、その人へのメンションを入れて書く（iPhone の一覧のボタンと同じ）
-    el('button', { class: 'tool', type: 'button', 'aria-label': '新規ポスト', title: tip('新規ポスト', 'N'), onclick: () => (route?.name === 'person' ? openMention(route.pubkey) : openCompose()) }, icon('compose')),
+    composeButton({ className: 'tool', onClick: () => (route?.name === 'person' ? openMention(route.pubkey) : openCompose()) }),
     account,
   );
 

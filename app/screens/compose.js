@@ -5,12 +5,12 @@
 // 写真は、選んで「写真を送る」を押すと、ご自身のサーバー一覧（kind:10063、Blossom。なければ規定のサーバー）の先頭から送られ、送れたら欄に画像を出す（URL は文字では出さず、送るとき本文の末尾に付く。upload.js）。
 // 動画も同じ欄と流れで送る（名前は photo のまま。video が true のもの）。見本は、押すと再生できる動画で出す。
 // 時計のボタンで、送る日時の欄を出すと、↑ は「予約」になる（schedule-flow.js）。欄をやめると、すぐ送る ↑ に戻る。
-// 記事のボタンで、長文記事（kind:30023）を書く形になる：題の欄が増え、写真は見出しの写真になる。予約とカスタム絵文字は出さない（setArticle）。
+// 長文記事（kind:30023）も、このシートで書く（ui.compose.article があるとき。新規ポストの長押しから。compose-button.js）：題の欄が増え、写真は見出しの写真になる。予約とカスタム絵文字は出さない。
 // 写真を送り終わるまで、送信は押せない。キーボードが出ても、シートは見えている場所（visualViewport）に合わせる。見出し・× ↑ は見えたまま、下端をキーボードの上に置く。
 import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
-import { closeCompose, keepDraft, loadName, newArticle, noteEmojiUse, sendArticle, sendPhoto, sendPost } from '../actions.js';
+import { closeCompose, keepDraft, loadName, noteEmojiUse, sendArticle, sendPhoto, sendPost } from '../actions.js';
 import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
 import { fromLocalInput, toLocalInput } from '../format.js';
 import { ACCEPT, IMAGE_ACCEPT, uploadErrorText } from '../upload.js';
@@ -28,8 +28,7 @@ const MENTION = /(^|\s)@([^\s@]{0,40})$/;
 const PHOTO_BUSY = '送っています…';
 const CLIP_BROKEN = 'この動画の見本は、この端末では出せません。';
 
-const NO_CLIP = '長文記事に添えられるのは、写真だけです。動画を取り消してから、切り替えてください。';
-const NO_CLIP_PICK = '長文記事に添えられるのは、写真だけです。';
+const NO_CLIP = '長文記事に添えられるのは、写真だけです。';
 
 let view = null; // { token, dialog, textarea, article, title, send, suggest, notice, mentions, target, photo, addPhoto, emojiToggle, emojiPanel, emojiKey, attach, reveal, dispose }
 
@@ -64,7 +63,7 @@ function currentDraft() {
     mentions: [...view.mentions],
     // 送り終わった写真の URL（送るときは本文の末尾に付き、下書きにもそのまま残る）
     photoUrl: view.photo?.url ?? null,
-    article: view.article ? { ...view.article, title: view.title.input.value } : null,
+    article: view.article ? { ...view.article, title: view.title.value } : null,
   };
 }
 
@@ -73,7 +72,7 @@ function refreshSend() {
   const noText = view.textarea.value.trim() === '';
   const photoWaits = Boolean(view.photo) && !view.photo.url;
   // 長文記事は、題と本文の両方が要る
-  const empty = view.article ? photoWaits || noText || view.title.input.value.trim() === '' : view.photo ? photoWaits : noText;
+  const empty = view.article ? photoWaits || noText || view.title.value.trim() === '' : view.photo ? photoWaits : noText;
   const noTime = !view.when.row.hidden && fromLocalInput(view.when.input.value) === null;
   view.send.disabled = view.busy || empty || noTime;
 }
@@ -100,41 +99,6 @@ function submit() {
   if (view.article) void sendArticle(currentDraft());
   else if (view.when.row.hidden) sendPost(currentDraft());
   else void schedulePost(currentDraft(), fromLocalInput(view.when.input.value));
-}
-
-// 長文記事を書く形にする・短い投稿に戻す。本文と写真はそのまま残し、題も、開いているあいだは残す（また切り替えたときのため）
-function setArticle(article) {
-  const { title, articleToggle, addPhoto, picker, when, attach, mirror, textarea } = view;
-  view.article = article;
-  const on = Boolean(article);
-  articleToggle.setAttribute('aria-pressed', String(on));
-  view.heading.textContent = on ? '長文記事' : '新規ポスト';
-  title.row.hidden = !on;
-  // 見出しの写真は、記事のページと同じく、題と本文のあいだに出す
-  if (on) textarea.before(attach.row);
-  else mirror.after(attach.row);
-  addPhoto.setAttribute('aria-label', on ? '見出しの写真を添える' : '写真か動画を添える');
-  picker.accept = on ? IMAGE_ACCEPT : ACCEPT;
-  // 予約で預けられるのは短い投稿だけ。カスタム絵文字は、記事のページでは絵にならない
-  if (on) {
-    setWhenOpen(false);
-    setEmojiOpen(false);
-  }
-  when.toggle.hidden = on;
-  view.emojiToggle.hidden = on || !view.emojiKey;
-  refreshSend();
-}
-
-function toggleArticle() {
-  if (view.busy) return; // 予約しているあいだ
-  if (view.photo?.video) {
-    update({ ui: { ...getState().ui, notice: NO_CLIP } });
-    return;
-  }
-  setArticle(view.article ? null : (view.lastArticle ??= newArticle()));
-  if (view.article && !view.title.input.value) view.title.input.focus();
-  else view.textarea.focus();
-  view.reveal();
 }
 
 // 欄の高さを、中身に合わせる。欄そのものは縮めない（フォーカスのある欄を縮めると、ブラウザが打っている所へ画面をずらすため）
@@ -324,7 +288,7 @@ function insertEmoji(shortcode) {
 // 写真を送っているあいだは閉じない（送られた写真が、本文にも下書きにも入らないまま残るため）
 function requestClose() {
   if (view.photo?.busy || view.busy) return;
-  const empty = view.textarea.value.trim() === '' && !view.photo?.url && !(view.article && view.title.input.value.trim());
+  const empty = view.textarea.value.trim() === '' && !view.photo?.url && !(view.article && view.title.value.trim());
   if (empty) {
     closeCompose();
     return;
@@ -339,7 +303,7 @@ function onPicked(event) {
   input.value = ''; // 同じ写真を、選び直せるように
   if (!file || view.photo?.busy) return;
   if (view.article && isVideoFile(file)) {
-    update({ ui: { ...getState().ui, notice: NO_CLIP_PICK } });
+    update({ ui: { ...getState().ui, notice: NO_CLIP } });
     return;
   }
   setPhoto({ file, video: isVideoFile(file), preview: URL.createObjectURL(file), url: null, busy: false, error: '' });
@@ -412,7 +376,6 @@ function renderPhoto() {
   const row = view.attach.row;
   row.hidden = !photo;
   view.addPhoto.disabled = photo?.busy ?? false;
-  view.articleToggle.disabled = photo?.busy ?? false;
   showClip(photo?.video ? photo : null);
   if (!photo) return;
   const ready = Boolean(photo.url);
@@ -477,8 +440,8 @@ function openView(compose, state) {
   // 送れなかったときの知らせ（シートの中に出す。背後の一行は、シートに隠れる）
   const notice = el('p', { class: 'sheet__notice', role: 'status' });
   // 写真は、見えない入力（ファイルの選択）を、写真のボタンから開く
-  const picker = el('input', { type: 'file', accept: ACCEPT, hidden: true, onchange: onPicked });
-  const addPhoto = el('button', { class: 'glass glass--circle compose__photo', type: 'button', 'aria-label': '写真か動画を添える', onclick: () => picker.click() }, icon('image'));
+  const picker = el('input', { type: 'file', accept: compose.article ? IMAGE_ACCEPT : ACCEPT, hidden: true, onchange: onPicked });
+  const addPhoto = el('button', { class: 'glass glass--circle compose__photo', type: 'button', 'aria-label': compose.article ? '見出しの写真を添える' : '写真か動画を添える', onclick: () => picker.click() }, icon('image'));
   // カスタム絵文字：ご自身の一覧があるときだけボタンを出す。押すと、一覧を写真のボタンの上に一段で出す（もう一度押すと閉じる）
   const emojiToggle = el(
     'button',
@@ -508,27 +471,14 @@ function openView(compose, state) {
     whenInput,
     el('button', { class: 'button button--text', type: 'button', onclick: () => setWhenOpen(false) }, 'やめる'),
   );
-  // 長文記事：押すと、題の欄が出て、長文記事を書く形になる（もう一度押すと戻る）。返信と引用では出さない
-  const articleToggle = el(
-    'button',
-    {
-      class: 'glass glass--circle compose__article',
-      type: 'button',
-      'aria-label': '長文記事を書く',
-      title: '長文記事を書く',
-      'aria-pressed': 'false',
-      hidden: Boolean(compose.replyTo || compose.quote),
-      // 押したとき、キーボードを閉じないように（題か本文にフォーカスを移す）
-      onpointerdown: (event) => event.preventDefault(),
-      onclick: () => toggleArticle(),
-    },
-    icon('article'),
-  );
+  // 長文記事を書く形（新規ポストの長押しか、長文記事の下書きから）：題の欄が出て、写真は見出しの写真になる。
+  // 予約とカスタム絵文字は出さない（予約で預けられるのは短い投稿だけ。カスタム絵文字は、記事のページでは絵にならない）
+  const { article = null } = compose;
   const titleInput = el('input', { class: 'compose__title', type: 'text', 'aria-label': '題', enterkeyhint: 'next', maxlength: '200', autocomplete: 'off' });
-  titleInput.value = compose.article?.title ?? '';
-  const titleRow = el('label', { class: 'field compose__title-row', hidden: true }, el('span', { 'aria-hidden': 'true', text: '題：' }), titleInput);
-  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: compose.replyTo ? '返信' : '新規ポスト' });
-  const dock = el('footer', { class: 'compose__dock' }, addPhoto, whenToggle, articleToggle, emojiToggle, picker);
+  titleInput.value = article?.title ?? '';
+  const titleRow = el('label', { class: 'field compose__title-row' }, el('span', { 'aria-hidden': 'true', text: '題：' }), titleInput);
+  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: article ? '長文記事' : compose.replyTo ? '返信' : '新規ポスト' });
+  const dock = el('footer', { class: 'compose__dock' }, addPhoto, article ? null : whenToggle, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
   // 写真の欄。選んだ見本と、送る・取り消す。送り終わったら、画像を出す
@@ -567,10 +517,11 @@ function openView(compose, state) {
         heading,
         replyName ? el('p', { class: 'field' }, '返信先：', el('b', { text: replyName })) : null,
         quoteText ? el('p', { class: 'quote quote--compose', text: quoteText }) : null,
-        titleRow,
+        article ? titleRow : null,
+        article ? attach : null, // 見出しの写真は、記事のページと同じく、題と本文のあいだ
         textarea,
         mirror,
-        attach,
+        article ? null : attach,
         when,
         notice,
       ),
@@ -662,12 +613,8 @@ function openView(compose, state) {
     suggest,
     notice,
     mentions: [...(compose.mentions ?? [])],
-    article: null, // 長文記事を書いているあいだ { title, d }（actions.js の newArticle）。短い投稿なら null
-    lastArticle: compose.article ?? null, // 短い投稿に戻したあと、また記事にしたときに使う
-    title: { row: titleRow, input: titleInput },
-    heading,
-    articleToggle,
-    picker,
+    article, // 長文記事なら { title, d }（actions.js の newArticle）。短い投稿なら null
+    title: titleInput,
     emojiToggle,
     emojiPanel,
     when: { row: when, input: whenInput, toggle: whenToggle },
@@ -683,13 +630,12 @@ function openView(compose, state) {
       viewport?.removeEventListener('scroll', onViewportChange);
     },
   };
-  if (compose.article) setArticle(compose.article);
   renderPhoto();
   refreshSend();
   lockScroll('compose');
   dialog.showModal();
   grow();
-  if (compose.article && !compose.article.title) titleInput.focus();
+  if (article && !article.title) titleInput.focus();
   else textarea.focus();
   reveal();
 }

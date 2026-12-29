@@ -25,6 +25,7 @@ import {
   discardDrafts,
   keepDraft,
   markAllRead,
+  newArticle,
   placeBox,
   nostrRefOf,
   openCompose,
@@ -76,7 +77,7 @@ function activeSheet(s) {
   if (s.ui.sheet) {
     // ZAP は、送っている間は閉じない（払いの結果を、このシートで見届けるため）
     const sending = s.ui.sheet.kind === 'zap' && s.ui.zap?.status === 'busy';
-    return { id: `ui:${s.ui.sheet.token}`, dismiss: sending ? () => {} : dismissSheet, build: () => uiBody(s, s.ui.sheet), popover: s.ui.sheet.kind === 'inbox-view' };
+    return { id: `ui:${s.ui.sheet.token}`, dismiss: sending ? () => {} : dismissSheet, build: () => uiBody(s, s.ui.sheet), popover: { 'inbox-view': 'sheet sheet--popover', 'compose-menu': 'sheet sheet--popover sheet--compose-menu' }[s.ui.sheet.kind] };
   }
   return null;
 }
@@ -99,7 +100,7 @@ export function renderSheets(s) {
       open.dialog.remove();
       unlockScroll('sheet');
     }
-    const dialog = el('dialog', { class: active.popover ? 'sheet sheet--popover' : 'sheet' });
+    const dialog = el('dialog', { class: active.popover ?? 'sheet' });
     dialog.addEventListener('cancel', (event) => {
       // ファイル選びをやめたときの cancel も、ここまで上がってくる。シートは閉じない
       if (event.target !== dialog) return;
@@ -454,6 +455,9 @@ function uiBody(s, sheet) {
       return walletBody(s);
     case 'event':
       return eventBody(sheet.ref);
+    case 'compose-menu':
+      // 新規ポストの長押しから（compose-button.js）
+      return { title: '新規ポスト', nodes: [popoverItem('長文記事', 'article', () => openCompose({ article: newArticle() }))] };
     case 'note-menu':
       return noteMenuBody(s, sheet.id);
     case 'react':
