@@ -1,7 +1,7 @@
 // 画面からの操作をまとめる。読み（同期・スレッド）、書き込み（投稿・リアクション・削除・ブックマーク・ブロック）、
 // 端末だけの記録（既読・下書き・VIP・箱の並び・フィルター）。
 // 書き込みの前には、ボタンを押した処理の中で鍵を使える状態にする（unlockForWrite。Safari の決まり）。
-import { absorb, followsOf, fromRecord, getState, keepAuthor, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
+import { absorb, followsOf, fromRecord, getState, keepAuthor, mergeSaved, resetAccount, sanitizeEmojiUse, sanitizeZaps, toRecord, touch, update, MAX_DRAFTS } from './store.js';
 import * as passkey from './passkey.js';
 import { tellIfRefused } from './signer.js';
 import { defaultStore, forgetCache, readCache, writeCache } from './cache.js';
@@ -35,6 +35,9 @@ import { settleScheduled } from './schedule-flow.js';
 const now = () => Math.floor(Date.now() / 1000);
 const CACHE_WAIT_MS = 500;
 let persistTimer = null;
+// いまの鍵の、端末の保存。read になるまでは、保存に書かない（まだ読んでいない下書きや予約を、空で上書きしないため）。
+// reading は、走っている読み込み。opened は、保存を待たずに画面を出したか。gone と unread は、読む前に消したものと、未読に戻したもの（store.js の mergeSaved）
+let stored = null; // { pubkey, read, reading, opened, gone, unread }
 let syncing = null; // 走っている同期：{ pubkey, controller, stale, promise }
 
 const notice = (message) => update({ ui: { ...getState().ui, notice: message } });
@@ -79,11 +82,36 @@ export function saveSoon() {
   }, 400);
 }
 
+// 保存をまだ読めていなければ、先に読む（遅れているなら待ち、失敗していたなら読み直す）。読めなければ、書かない
 export async function saveNow() {
-  const s = getState();
-  if (!s.me) return;
+  const mine = stored;
+  if (!mine || getState().me?.pubkey !== mine.pubkey) return;
   clearTimeout(persistTimer);
-  await writeCache(s.me.pubkey, toRecord(s), defaultStore());
+  if (!mine.read && !(await readSaved(mine))) return;
+  if (stored !== mine) return;
+  await writeCache(mine.pubkey, toRecord(getState()), defaultStore());
+}
+
+// 端末の保存を読んで、画面に入れる。遅れて読めたときも、そのあいだの操作と、届いた投稿を残して合わせる。読めたら true
+function readSaved(mine) {
+  if (mine.read) return Promise.resolve(true);
+  mine.reading ??= (async () => {
+    const result = await readCache(mine.pubkey, defaultStore()).then((record) => ({ record }), () => null);
+    // 押しているあいだは、一覧を組み直さない（setPressing）
+    while (pressing && stored === mine) await new Promise((resolve) => setTimeout(resolve, PRESS_WAIT_MS));
+    mine.reading = null;
+    if (!result || stored !== mine) return false;
+    if (result.record) mergeSaved(fromRecord(result.record, mine.pubkey), mine);
+    mine.read = true;
+    if (mine.opened) {
+      setBadge();
+      saveSoon(); // そのあいだの操作を、合わせた形で残す
+      // 予約のその後は、同期の終わりに確かめる。もう終わっていれば、ここで確かめる
+      if (!syncing) void settleScheduled();
+    }
+    return true;
+  })();
+  return mine.reading;
 }
 
 // 初回の同期のあとで一度だけ（platform.safari）。端末の保存を、容量が足りないときにも消されにくくする
@@ -143,24 +171,34 @@ export async function loadName(pubkey) {
 
 // ---- アカウント ---------------------------------------------------------------
 
-// 鍵が決まったときに呼ぶ。保存から先に出し（500ms まで待つ）、そのあとリレーから読み直す
+// 鍵が決まったときに呼ぶ。保存から先に出し（500ms まで待つ）、そのあとリレーから読み直す。
+// 500ms より遅れた保存は、読めたところで画面に入れる
 export async function startSession(pubkey) {
-  if (getState().me?.pubkey !== pubkey) resetAccount();
-  update({ me: { pubkey }, sync: { status: 'idle', at: 0 } });
-  const cached = await Promise.race([readCache(pubkey, defaultStore()), new Promise((resolve) => setTimeout(() => resolve(null), CACHE_WAIT_MS))]);
-  if (getState().me?.pubkey !== pubkey) return;
-  book.start(pubkey);
-  if (cached) {
-    update({ ...fromRecord(cached, pubkey), sync: { status: 'cached', at: 0 } });
+  if (getState().me?.pubkey !== pubkey) {
+    resetAccount();
+    stored = null;
   }
+  stored ??= { pubkey, read: false, reading: null, opened: false, gone: new Set(), unread: new Set() };
+  const mine = stored;
+  update({ me: { pubkey }, sync: { status: 'idle', at: 0 } });
+  const reading = readSaved(mine);
+  await Promise.race([reading, new Promise((resolve) => setTimeout(resolve, CACHE_WAIT_MS))]);
+  if (stored !== mine) return;
+  book.start(pubkey);
   showBlocks();
   setBadge();
   void refresh();
+  mine.opened = true;
+  // 読むのに失敗していたら、少しあとに読み直す（saveNow。そのあとも、保存するたびに読み直す）
+  void reading.then((ok) => {
+    if (!ok && stored === mine) saveSoon();
+  });
 }
 
 // アカウントを外す。この端末の記録（受信・下書き・既読）は、その鍵の分を消す
 export async function leaveAccount() {
   const pubkey = getState().me?.pubkey ?? null;
+  stored = null; // 読んでいる途中の保存は、使わない
   clearTimeout(persistTimer);
   syncing?.controller.abort();
   syncing = null;
@@ -356,6 +394,7 @@ export function markRead(keys) {
   const read = new Set(s.local.read);
   let changed = false;
   for (const key of keys) {
+    stored?.unread.delete(key);
     if (!read.has(key)) {
       read.add(key);
       changed = true;
@@ -368,7 +407,10 @@ export function markRead(keys) {
 export function markUnread(keys) {
   const s = getState();
   const read = new Set(s.local.read);
-  for (const key of keys) read.delete(key);
+  for (const key of keys) {
+    read.delete(key);
+    if (stored && !stored.read) stored.unread.add(key);
+  }
   setLocal({ read });
   setBadge();
 }
@@ -546,6 +588,12 @@ export function parentOf(event) {
 
 // ---- 書き込み：リアクション・取り消し・削除 ------------------------------------
 
+// 消したものを、画面から外す。保存をまだ読んでいなければ、読めたときに戻らないように覚えておく
+function forgetEvent(name, id) {
+  getState()[name].delete(id);
+  if (stored && !stored.read) stored.gone.add(id);
+}
+
 function setReactionPending(id, value) {
   const s = getState();
   const pending = new Map(s.ui.reactionPending);
@@ -576,7 +624,7 @@ export function react(targetId, content = HEART, emoji = null) {
       if (mine) {
         const removed = await writeSigned({ template: buildDeletionTemplate({ ids: [mine.id], kinds: [KIND.reaction], now: now() }), author: me, urls }, deps());
         if (!removed.ok) throw removed;
-        getState().reactions.delete(mine.id);
+        forgetEvent('reactions', mine.id);
       }
       if (!removing) {
         const template = buildReactionTemplate({ target, content, emoji, now: now() });
@@ -604,7 +652,7 @@ export function deleteNote(id) {
   return writeSigned({ template: buildDeletionTemplate({ ids: [id], kinds: [KIND.note], now: now() }), author: me, urls: writeUrlsOf(s.relays) }, deps()).then(
     (result) => {
       if (!result.ok) return notice(reasonText(result));
-      getState().notes.delete(id);
+      forgetEvent('notes', id);
       saveSoon();
       touch();
       return undefined;

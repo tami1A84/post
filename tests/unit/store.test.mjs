@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_BOXES, absorb, fromRecord, getState, resetAccount, sanitizeEmojiUse, sanitizeLocal, sanitizeZaps, toRecord, update } from '../../app/store.js';
+import { DEFAULT_BOXES, absorb, fromRecord, getState, mergeSaved, resetAccount, sanitizeEmojiUse, sanitizeLocal, sanitizeZaps, toRecord, update } from '../../app/store.js';
 import { ALICE, BOB, signed } from './helpers.mjs';
 
 const TIME = 1_700_000_000;
@@ -161,4 +161,33 @@ test('ブックマークが多くても、フォローしている人の新し�
   const state = getState();
   for (const event of fresh) assert.ok(state.notes.has(event.id), '新しい投稿は残る');
   assert.equal(state.notes.size, 420 + 50);
+});
+
+test('遅れて読めた保存を合わせる：新しい方のイベントを残し、読む前に消したものと未読に戻したものは戻さず、予約はどちらも残す', () => {
+  const follow = (key, created_at) => signed(ALICE, { kind: 3, tags: [['p', key.pubkey]], created_at });
+  const relays = signed(ALICE, { kind: 10002, tags: [['r', 'wss://saved.example']], created_at: TIME });
+  const name = (text, created_at) => signed(BOB, { kind: 0, content: JSON.stringify({ name: text }), created_at });
+  const [kept, deleted, arrived] = ['保存', '消した', '届いた'].map((content) => signed(ALICE, { content, created_at: TIME }));
+  const open = () => {
+    resetAccount();
+    update({ me: { pubkey: ALICE.pubkey } });
+  };
+  open();
+  absorb({ own: { follow: follow(BOB, TIME), relay: relays, read: ['wss://saved.example'], write: ['wss://saved.example'] }, notes: [kept, deleted], reactions: [], profiles: [name('古い', TIME)], relayLists: [] });
+  update({ local: { ...getState().local, read: new Set(['a', 'b']), scheduled: [{ ticket: 'saved' }] } });
+  const record = toRecord(getState());
+  const saved = { ...fromRecord(record, ALICE.pubkey), local: { ...fromRecord(record, ALICE.pubkey).local, scheduled: record.local.scheduled } };
+
+  open();
+  absorb({ own: { follow: follow(ALICE, TIME + 1) }, notes: [arrived], reactions: [], profiles: [name('新しい', TIME + 1)], relayLists: [] });
+  update({ local: { ...getState().local, scheduled: [{ ticket: 'now' }] }, sync: { status: 'loading', at: 0 } });
+  mergeSaved(saved, { gone: new Set([deleted.id]), unread: new Set(['b']) });
+  const s = getState();
+  assert.deepEqual([...s.notes.keys()].sort(), [kept.id, arrived.id].sort());
+  assert.deepEqual([...s.follows], [ALICE.pubkey]);
+  assert.deepEqual(s.relays, saved.relays);
+  assert.equal(JSON.parse(s.profiles.get(BOB.pubkey).content).name, '新しい');
+  assert.deepEqual([...s.local.read], ['a']);
+  assert.deepEqual(s.local.scheduled.map((item) => item.ticket), ['saved', 'now']);
+  assert.equal(s.sync.status, 'loading');
 });

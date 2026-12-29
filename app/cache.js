@@ -39,6 +39,9 @@ export function indexedStore() {
       transaction.oncomplete = () => resolve(request.result);
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
+    }).catch((error) => {
+      opening = null; // Safari は、裏に回ったあとなどに接続が切れることがある。次の呼び出しで開き直す
+      throw error;
     });
   };
   return {
@@ -60,11 +63,19 @@ const wellFormed = (list) => (Array.isArray(list) ? list.filter(isWellFormed) : 
 // emojiSets は、版を上げなくてよい（古い記録には無いので、空として読む）
 const serialize = (pubkey, record) => JSON.stringify({ v: VERSION, pubkey, ...record });
 
-// 保存したものを読む。壊れている・版が違う・鍵が違う・読めないときは null（リレーから読む）
+// 保存したものを読む。記録がない・壊れている・版が違う・鍵が違うときは null（リレーから読む）。
+// 読むのに失敗したときは例外にする。記録は残っているかもしれないので、呼ぶ側は、読めるまで上書きしない
 export async function readCache(pubkey, store = defaultStore()) {
   if (!isHex64(pubkey) || !store) return null;
+  let raw;
   try {
-    const raw = await store.get(pubkey);
+    raw = await store.get(pubkey);
+  } catch (error) {
+    // 中身のファイルが失われていて、もう読めない記録（IDBRequest.error）。読み直しても戻らないので、新しく保存してよい
+    if (error?.name === 'NotReadableError') return null;
+    throw error;
+  }
+  try {
     if (typeof raw !== 'string') return null;
     const data = JSON.parse(raw);
     if (!data || typeof data !== 'object' || data.v !== VERSION || data.pubkey !== pubkey) return null;

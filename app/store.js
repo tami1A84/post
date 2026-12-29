@@ -232,6 +232,62 @@ export function fromRecord(record, pubkey) {
   };
 }
 
+// 保存から読んだもの（fromRecord の形）を、いまの画面の状態に合わせて入れる。
+// 読むのが遅れたとき、そのあいだに届いたイベントと、操作（書きはじめた下書き、既読など）を残すため。開いた直後なら、読んだものがそのまま入る。
+// gone は、読む前に消した投稿とリアクションの id、unread は、読む前に未読に戻したもの（保存にあっても、戻さない）
+export function mergeSaved(saved, { gone = new Set(), unread = new Set() } = {}) {
+  const s = state;
+  const newer = (current, old) => (current && (!old || !isNewer(old, current)) ? current : (old ?? null));
+  const events = (name) => new Map([...saved[name], ...s[name]].filter(([id]) => !gone.has(id)));
+  const latest = (name) => {
+    const map = new Map(saved[name]);
+    for (const [key, event] of s[name]) map.set(key, newer(event, map.get(key)));
+    return map;
+  };
+  const followEvent = newer(s.followEvent, saved.followEvent);
+  const relayEvent = newer(s.relayEvent, saved.relayEvent);
+  update({
+    profile: newer(s.profile, saved.profile),
+    followEvent,
+    follows: followEvent === s.followEvent ? s.follows : saved.follows,
+    mutesEvent: newer(s.mutesEvent, saved.mutesEvent),
+    bookmarksEvent: newer(s.bookmarksEvent, saved.bookmarksEvent),
+    emojiEvent: newer(s.emojiEvent, saved.emojiEvent),
+    relayEvent,
+    relays: relayEvent === s.relayEvent ? s.relays : saved.relays,
+    notes: events('notes'),
+    reactions: events('reactions'),
+    profiles: latest('profiles'),
+    relayLists: latest('relayLists'),
+    emojiSets: latest('emojiSets'),
+    local: mergeLocal(saved.local, s.local, unread),
+    sync: s.sync.status === 'idle' ? { status: 'cached', at: 0 } : s.sync,
+  });
+}
+
+// 端末だけの記録を合わせる。増えていくものは両方を残し、選ぶものは、既定の値から変えてあれば、いまの方を使う
+function mergeLocal(saved, current, unread) {
+  const base = defaultLocal();
+  const chosen = (name) => (current[name] === base[name] ? saved[name] : current[name]);
+  const without = (list, others, key) => list.filter((item) => !others.some((other) => other[key] === item[key]));
+  const sum = (a, b) => ({ ...a, ...Object.fromEntries(Object.entries(b).map(([key, count]) => [key, (Object.hasOwn(a, key) ? a[key] : 0) + count])) });
+  const moved = current.boxes.some((box, index) => box.id !== base.boxes[index].id);
+  const hidden = (boxes, id) => boxes.some((box) => box.id === id && !box.visible);
+  return {
+    read: new Set([...[...saved.read].filter((key) => !unread.has(key)), ...current.read]),
+    baseline: saved.baseline || current.baseline, // 初回の同期の時刻は、先にあったもの
+    vip: [...new Set([...saved.vip, ...current.vip])],
+    boxes: (moved ? current : saved).boxes.map(({ id }) => ({ id, visible: !hidden(saved.boxes, id) && !hidden(current.boxes, id) })),
+    lastBox: chosen('lastBox'),
+    filter: chosen('filter'),
+    view: { categories: saved.view.categories && current.view.categories, avatars: saved.view.avatars && current.view.avatars },
+    drafts: [...current.drafts, ...without(saved.drafts, current.drafts, 'id')].slice(0, MAX_DRAFTS),
+    scheduled: [...without(saved.scheduled, current.scheduled, 'ticket'), ...current.scheduled],
+    emojiUse: sanitizeEmojiUse(sum(saved.emojiUse, current.emojiUse)),
+    zaps: sanitizeZaps(sum(saved.zaps, current.zaps)),
+  };
+}
+
 const isString = (value) => typeof value === 'string';
 
 // 保存から読んだ端末の記録を、形を確かめてから使う（壊れていれば既定の値）
