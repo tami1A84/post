@@ -806,7 +806,6 @@ function inboxFilterBody(s) {
     nodes: [
       groupLabel('含める'),
       checkItem('未読', s.ui.unreadOnly, () => setUnreadOnly(!s.ui.unreadOnly)),
-      checkItem('保存済み', narrow.saved, () => setNarrow('saved', !narrow.saved)),
       groupLabel('宛先'),
       checkItem('宛先：自分（返信）', narrow.reply, () => setNarrow('reply', !narrow.reply)),
       checkItem('Cc：自分（メンション）', narrow.mention, () => setNarrow('mention', !narrow.mention)),

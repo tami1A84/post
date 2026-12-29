@@ -4,7 +4,7 @@
 import { el, icon, replaceAround } from '../dom.js';
 import { avatar, glassCircle, nav } from '../components.js';
 import { getState, touch } from '../store.js';
-import { HEART, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
+import { HEART, keepPlace, nameOf, pictureOf, profileOf, repliesOf, reactionSummary } from '../model.js';
 import { isBookmarked, loadThread, markNoteRead, openCompose, parentOf, react, toggleBookmark } from '../actions.js';
 import { avatarTransitionName, cleanLine, fullTimeLabel, httpsUrl, photoCells } from '../format.js';
 import { cardsOf, isCardSegment, isImageUrl, isVideoUrl, noteIdsOf, previewOf, rowSummaryOf, segmentsOf, videoHintsOf } from '../content.js';
@@ -25,7 +25,8 @@ let order = []; // いま開いている一覧の、投稿の id の並び（前
 
 // 一覧（受信・箱・人の投稿）が、表示している順番を知らせる
 export function setReadingOrder(ids) {
-  order = ids;
+  const route = parseRoute(location.hash);
+  order = route.name === 'note' && isBookmarked(route.id) ? keepPlace(order, ids, route.id) : ids;
 }
 
 function stepTo(id, delta) {

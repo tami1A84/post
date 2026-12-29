@@ -386,7 +386,7 @@ test.describe('受信', () => {
       await page.mouse.up();
     });
 
-    test('左へ、名前が全部見えるところまで動かして離すと、ブックマークに入る', async ({ page, context }) => {
+    test('左へ、名前が全部見えるところまで動かして離すと、受信から消えて、ブックマークの箱に入る', async ({ page, context }) => {
       const { relay } = await enterInbox(page, context);
       // 読みのリレーにつながってから動かす。つながる前は、書く前の最新を読めず、送らずに止まる（no-read）
       await expect.poll(() => relay.messages.filter((type) => type === 'REQ').length).toBeGreaterThan(0);
@@ -398,7 +398,9 @@ test.describe('受信', () => {
       await page.mouse.down();
       await page.mouse.move(x - 200, y, { steps: 10 });
       await page.mouse.up();
-      await row.click();
+      await expect(row).toHaveCount(0);
+      await page.goto('/#/box/bookmarks');
+      await followsNote(page).click();
       await expect(page.getByRole('button', { name: 'ブックマーク', exact: true })).toHaveAttribute('aria-pressed', 'true');
     });
   });

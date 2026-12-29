@@ -7,6 +7,7 @@ import { ticketTime } from './schedule-rules.js';
 
 export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'scheduled', 'bookmarks', 'mutes']);
 const MAX_NOTES = 400;
+const FIRST_NOTES = 100; // 保存を減らすときも、必ず先に残す新しい投稿の数
 const MAX_REACTIONS = 800;
 const MAX_PROFILES = 1500;
 const MAX_RELAY_LISTS = 1500;
@@ -60,7 +61,7 @@ function freshState() {
       wallet: null, // ウォレットのシート（開いているときだけ。通知と、つなぐ最中か。zap-flow.js）
       notice: '',
       unreadOnly: false,
-      narrow: { saved: false, reply: false, mention: false, image: false, vip: false, today: false },
+      narrow: { reply: false, mention: false, image: false, vip: false, today: false },
       reactionPending: new Map(), // 投稿の id → 送信中の絵文字（取り消すときは null）
     },
     signin: { support: 'checking', busy: false, notice: '', choice: null },
@@ -164,14 +165,28 @@ export function followsOf(event) {
   return new Set(event ? tagValues(event, 'p').filter(isHex64) : []);
 }
 
-// 端末に保存する形。pending（送信中）の投稿は入れない
+// 保存する投稿の並び。大きすぎるときは後ろから減らすので（cache.js）、先に残すものを前に置く：
+// 開いてすぐに出す新しい投稿、ブックマーク、ご自身の投稿、そのほかの投稿。それぞれ新しい順
+function notesToKeep(s) {
+  const notes = [...s.notes.values()].filter((event) => !s.pending.has(event.id)).sort(newestFirst);
+  const saved = new Set(s.bookmarksEvent ? tagValues(s.bookmarksEvent, 'e') : []);
+  const rankOf = (event) => (saved.has(event.id) ? 0 : event.pubkey === s.me?.pubkey ? 1 : 2);
+  const rest = notes.slice(FIRST_NOTES);
+  return [...notes.slice(0, FIRST_NOTES), ...[0, 1, 2].flatMap((rank) => rest.filter((event) => rankOf(event) === rank))];
+}
+
+const newestFirst = (a, b) => b.created_at - a.created_at;
+
+// 端末に保存する形。pending（送信中）の投稿は入れない。どの一覧も、先に残すものを前に置く
 export function toRecord(s) {
-  const notes = [...s.notes.values()].filter((event) => !s.pending.has(event.id));
+  const notes = notesToKeep(s);
+  const authors = new Set(notes.map((event) => event.pubkey));
+  const profiles = [...s.profiles.values()].slice(-MAX_PROFILES);
   return {
     own: [s.profile, s.followEvent, s.mutesEvent, s.bookmarksEvent, s.emojiEvent, s.relayEvent].filter(Boolean),
     notes,
-    reactions: [...s.reactions.values()],
-    profiles: [...s.profiles.values()].slice(-MAX_PROFILES),
+    reactions: [...s.reactions.values()].sort(newestFirst),
+    profiles: [...profiles.filter((event) => authors.has(event.pubkey)), ...profiles.filter((event) => !authors.has(event.pubkey))],
     relayLists: [...s.relayLists.values()].slice(-MAX_RELAY_LISTS),
     emojiSets: [...s.emojiSets.values()].slice(-MAX_EMOJI_SETS),
     local: {
