@@ -34,10 +34,10 @@ const drop = (ticket) => setScheduled(getState().local.scheduled.filter((item) =
 const mark = (ticket, state) => setScheduled(getState().local.scheduled.map((item) => (item.ticket === ticket ? { ...item, state } : item)));
 
 // 新規ポストのシートの中の状態（予約しているあいだ、書きかけは開いたまま）。別の書きかけに替わっていたら、触らない
-function patchCompose(token, { busy, message }) {
+export function patchCompose(token, { busy, message, ...rest }) {
   const { ui } = getState();
   if (ui.compose?.token !== token) return;
-  update({ ui: { ...ui, notice: message, compose: { ...ui.compose, busy } } });
+  update({ ui: { ...ui, notice: message, compose: { ...ui.compose, ...rest, busy } } });
 }
 
 // 予約のシートの中の状態

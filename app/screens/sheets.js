@@ -8,6 +8,8 @@ import { BOXES, HEART, boxRows, context, customEmojiOf, customEmojisOf, inboxRow
 import { draftHead, glyphNode, headOf, mediaOnlyText } from './rows.js';
 import { scheduleLabel, shortNpub, timeLabel } from '../format.js';
 import { cardState, invitationLink } from '../article.js';
+import { editArticle, editDraftOf } from '../article-flow.js';
+import { tagValues } from '../events.js';
 import { KIND } from '../write.js';
 import { personHref } from './rows.js';
 import * as keys from '../keys.js';
@@ -458,6 +460,8 @@ function uiBody(s, sheet) {
     case 'compose-menu':
       // 新規ポストの長押しから（compose-button.js）
       return { title: '新規ポスト', nodes: [popoverItem('長文記事', 'article', () => openCompose({ article: newArticle() }))] };
+    case 'article':
+      return articleBody(s, sheet);
     case 'note-menu':
       return noteMenuBody(s, sheet.id);
     case 'react':
@@ -544,6 +548,22 @@ function zapItem(s, id) {
     'ZAP',
     icon('bitcoin'),
   );
+}
+
+// ご自身の長文記事のメニュー（送信済みの行の長押しから）
+function articleBody(s, { address, busy = false, message = '' }) {
+  const title = '長文記事';
+  const event = s.articles.get(address);
+  if (!event) return { title, nodes: [text('記事を読めませんでした。'), actionsOf(cancel('閉じる'))] };
+  return {
+    title,
+    nodes: [
+      text(headOf(tagValues(event, 'title')[0]) || '（題のない記事）'),
+      item(editDraftOf(s, event) ? '直しかけの続きを書く' : '記事を直す', () => void editArticle(address), { disabled: busy }),
+      notice(message),
+      actionsOf(cancel()),
+    ],
+  };
 }
 
 function noteMenuBody(s, id) {
@@ -674,7 +694,7 @@ function draftChoiceBody(draft) {
   return {
     title: '下書き',
     nodes: [
-      text(draft.article ? '書きかけの長文記事があります。' : '書きかけの投稿があります。'),
+      text(draft.article?.edit ? '直しかけの長文記事があります。公開した記事は、まだ前のままです。' : draft.article ? '書きかけの長文記事があります。' : '書きかけの投稿があります。'),
       actionsOf(
         el('button', {
           class: 'button button--primary',

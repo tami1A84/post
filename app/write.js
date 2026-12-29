@@ -7,7 +7,7 @@
 import { SHORTCODE_NAME, isHex64, isNewer, isValidEvent, newest, tagValues } from './events.js';
 import { cleanLine, httpsUrl } from './format.js';
 import { neventFromHex, npubFromHex } from './bech32.js';
-import { ARTICLE_KIND, mentionsOf, noteIdsOf, typedMentionsOf } from './content.js';
+import { ARTICLE_KIND, isVideoUrl, mentionsOf, noteIdsOf, segmentsOf, typedMentionsOf } from './content.js';
 import { replyTagsFor } from './nip10.js';
 import { BLOCKS_KIND, changeBlocks, parsePrivate } from './blocks.js';
 
@@ -26,6 +26,7 @@ export const TEXT = Object.freeze({
   rejected: 'どのリレーも受け付けませんでした。少し待ってから、もう一度お試しください',
   empty: '本文を入れてから送ってください',
   'empty-article': '題と本文を入れてから送ってください',
+  'no-article': '公開されている今の記事が見つからなかったので、直しませんでした。少し待ってから、もう一度お試しください',
   failed: '送れませんでした。もう一度お試しください',
   'nothing-to-change': '変わるところがありません',
 });
@@ -41,16 +42,23 @@ function keyFailure(error, reason) {
 const unique = (values) => [...new Set(values)];
 
 // 本文の「@名前」（候補から選んだ人）と「@npub1…」（フォローしていない人も）を nostr:npub… にし、その人の p タグを付ける（flow.publish）。
-// 本文にはじめから nostr:npub… と書かれている人にも、p タグを付ける。名前が本文に無いときは何もしない。戻り値は { content, pubkeys }
-function resolveMentions(text, mentions) {
+// 本文にはじめから nostr:npub… と書かれている人にも、p タグを付ける。名前が本文に無いときは何もしない。戻り値は { content, pubkeys }。
+// code のあるものは、公開した記事の中にあった参照（editableArticle）。その「@名前」は、すべて元の書き方に戻す。
+// before は、直す前の本文。そこに「@npub1…」のまま書かれていたものは、触らない
+function resolveMentions(text, mentions, before = '') {
   let content = text;
   // 後ろから替える（前の位置がずれないように）。名前より先に替える（「@n」のような短い名前が、「@npub1…」の頭に当たらないように）
   for (const { start, end, pubkey } of typedMentionsOf(text).reverse()) {
+    if (before.includes(text.slice(start, end))) continue;
     content = `${content.slice(0, start)}nostr:${npubFromHex(pubkey)}${content.slice(end)}`;
+  }
+  // 長い名前から（「@ボブ」が「@ボブ2」の頭に当たらないように）
+  for (const { name, code } of mentions.filter((mention) => mention?.code && mention.name).sort((a, b) => b.name.length - a.name.length)) {
+    content = content.split(`@${name}`).join(code);
   }
   const pubkeys = [];
   for (const mention of mentions) {
-    if (!isHex64(mention?.pubkey) || typeof mention.name !== 'string' || mention.name === '') continue;
+    if (mention?.code || !isHex64(mention?.pubkey) || typeof mention.name !== 'string' || mention.name === '') continue;
     const token = `@${mention.name}`;
     if (!content.includes(token)) continue;
     content = content.replace(token, `nostr:${npubFromHex(mention.pubkey)}`);
@@ -115,6 +123,59 @@ export function buildArticleTemplate({ title, text, image = null, identifier, me
   tags.push(['published_at', String(now)]);
   for (const pubkey of pubkeys) tags.push(['p', pubkey]);
   return { kind: KIND.article, created_at: now, tags, content };
+}
+
+const MAX_NAMED = 50;
+const unixLines = (text) => String(text).replace(/\r\n?/g, '\n');
+
+// 公開した記事の本文を、直す欄に入れる形にする：人の参照（nostr:npub… など）を「@名前」にする。改行は、欄と同じ \n に揃える。
+// 何も直さずに戻したとき、元の本文とまったく同じになる参照だけを「@名前」にし、ほかは文字のまま残す（同じ名前の人が二人いるときなど）
+export function editableArticle(content, nameFor) {
+  const source = unixLines(content);
+  const segments = segmentsOf(source);
+  const found = new Map(segments.filter((segment) => segment.type === 'mention').map((segment) => [segment.value, segment.pubkey]));
+  let best = { text: source, mentions: [] };
+  for (const [code, pubkey] of [...found].slice(0, MAX_NAMED)) {
+    const mentions = [...best.mentions, { name: nameFor(pubkey), pubkey, code }];
+    const names = new Map(mentions.map((mention) => [mention.code, mention.name]));
+    const text = segments.map((segment) => (names.has(segment.value) ? `@${names.get(segment.value)}` : segment.value)).join('');
+    if (resolveMentions(text, mentions, source).content === source) best = { text, mentions };
+  }
+  return best;
+}
+
+// 公開した記事の、直す欄に出す見出しの写真。出せないもの（https でないものなど）は null で、直しても元のタグのまま残す
+export function articleImageOf(event) {
+  const url = httpsUrl(tagValues(event, 'image')[0]);
+  return url && !isVideoUrl(url) ? url : null;
+}
+
+// 公開した記事（latest）を直した版。同じ d で置き換わる。変えるのは、題・本文・見出しの写真と、本文で足した人・消した人の p タグだけ。
+// ほかのタグ（要約、ハッシュタグ、ほかのアプリの印など）と、最初に公開した時刻は残す。変わっていなければ、元のタグと本文をそのまま使う。
+// image は、直しはじめたときに欄に出した写真（articleImageOf）。photoUrl が同じなら、写真のタグには触らない
+export function buildArticleEdit({ latest, title, text, photoUrl = null, image = null, mentions = [], now }) {
+  const name = cleanLine(title, 200);
+  const raw = unixLines(text ?? '');
+  if (!name || raw.trim() === '') return null;
+  let { content } = resolveMentions(raw, mentions, latest.content);
+  if (/\r\n/.test(latest.content) && !/(^|[^\r])\n/.test(latest.content)) content = content.replace(/\n/g, '\r\n');
+
+  let tags = latest.tags.map((tag) => [...tag]);
+  const oldTitle = tags.find((tag) => tag[0] === 'title');
+  if (!oldTitle) tags.push(['title', name]);
+  else if (cleanLine(oldTitle[1], 200) !== name) oldTitle.splice(1, oldTitle.length, name);
+  if (photoUrl !== image) {
+    tags = tags.filter((tag) => tag[0] !== 'image');
+    if (httpsUrl(photoUrl)) tags.push(['image', httpsUrl(photoUrl)]);
+  }
+  if (tagValues({ tags }, 'published_at').length === 0) tags.push(['published_at', String(latest.created_at)]);
+  const before = mentionsOf(latest.content);
+  const after = mentionsOf(content);
+  tags = tags.filter((tag) => tag[0] !== 'p' || !before.includes(tag[1]) || after.includes(tag[1]));
+  const tagged = tagValues({ tags }, 'p');
+  for (const pubkey of after) if (!before.includes(pubkey) && !tagged.includes(pubkey)) tags.push(['p', pubkey]);
+  // 前の版より必ず新しくする（端末の時計が遅れていても、置き換わるように）
+  return { kind: KIND.article, created_at: Math.max(now, latest.created_at + 1), tags, content };
 }
 
 // タグの重複を消す（同じ種類と値の組）
@@ -263,6 +324,31 @@ export function writeList({ kind, author, urls, readUrls = urls, add = [], remov
     if (!plan.changed) return { ok: true, changed: false, latest };
     const sent = await signAndPublish(plan.template, { author, urls }, deps);
     return sent.ok ? { ...sent, changed: true, created: latest === null, before: plan.before, after: plan.after } : sent;
+  });
+}
+
+// ご自身の記事の、いまの版を読む。known は端末が知っている版（リレーが古い版しか返さないときに使う）。
+// リレーに一つもなければ、消したものかもしれないので null
+export async function latestArticle({ author, identifier, urls, known = null }, deps) {
+  const { events, reached } = await deps.query(urls, [{ kinds: [KIND.article], authors: [author], '#d': [identifier] }]);
+  const found = newest(events.filter((event) => event.kind === KIND.article && event.pubkey === author && (tagValues(event, 'd')[0] ?? '') === identifier));
+  return { reached, latest: found && known && isNewer(known, found) ? known : found };
+}
+
+// 公開した記事を直す。送る直前にいまの版を読み直し、それに直したところだけを当てる。
+// base は、直しはじめた版（id）。それより新しい版が出ていたら、送らずに reason: 'newer' と、その版（latest）を返す
+export function writeArticleEdit({ author, identifier, base, urls, readUrls = urls, known = null, edit }, deps) {
+  return serialized(async () => {
+    if (!isHex64(author)) return { ok: false, reason: 'no-account' };
+    if (!urls.length) return { ok: false, reason: 'rejected' };
+    const { latest, reached } = await latestArticle({ author, identifier, urls: readUrls, known }, deps);
+    if (reached === 0) return { ok: false, reason: 'no-read' };
+    if (!latest) return { ok: false, reason: 'no-article' };
+    if (latest.id !== base.id) return isNewer(latest, base) ? { ok: false, reason: 'newer', latest } : { ok: false, reason: 'no-article' };
+    const template = buildArticleEdit({ ...edit, latest, now: deps.now() });
+    if (!template) return { ok: false, reason: 'empty-article' };
+    const same = template.content === latest.content && JSON.stringify(template.tags) === JSON.stringify(latest.tags);
+    return same ? { ok: false, reason: 'nothing-to-change' } : signAndPublish(template, { author, urls }, deps);
   });
 }
 

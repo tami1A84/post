@@ -150,7 +150,7 @@ async function loadMentionedNames(notes) {
 }
 
 // 名前（kind:0）を読んで、端末に入れる
-async function loadNames(pubkeys, urls) {
+export async function loadNames(pubkeys, urls) {
   const s = getState();
   const authors = pubkeys.slice(0, 300);
   if (!authors.length) return;
@@ -499,7 +499,7 @@ export function keepDraft(draft, message) {
     quote: draft.quote ?? null,
     mentions: draft.mentions ?? [],
     photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く。長文記事なら、見出しの写真）
-    article: draft.article ?? null, // 長文記事なら { title, d }（newArticle）。短い投稿なら null
+    article: draft.article ?? null, // 長文記事なら { title, d }（newArticle）。公開した記事の直しなら、edit も付く（article-flow.js）。短い投稿なら null
     updated: now(),
   };
   const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);

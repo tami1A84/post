@@ -11,6 +11,8 @@ import { el, icon } from '../dom.js';
 import { avatar } from '../components.js';
 import { getState, update } from '../store.js';
 import { closeCompose, keepDraft, loadName, noteEmojiUse, sendArticle, sendPhoto, sendPost } from '../actions.js';
+import { saveArticle } from '../article-flow.js';
+import { npubFromHex } from '../bech32.js';
 import { defaultTime, schedulePost, timeRange } from '../schedule-flow.js';
 import { fromLocalInput, toLocalInput } from '../format.js';
 import { ACCEPT, IMAGE_ACCEPT, uploadErrorText } from '../upload.js';
@@ -47,6 +49,9 @@ export function renderCompose(state) {
   if (view.busy !== Boolean(compose.busy)) {
     view.busy = Boolean(compose.busy);
     view.textarea.readOnly = view.busy;
+    view.title.readOnly = view.busy;
+    view.addPhoto.disabled = view.busy;
+    view.attach.cancel.disabled = view.busy;
     refreshSend();
   }
   syncEmoji(state);
@@ -96,7 +101,8 @@ function setWhenOpen(open) {
 
 // ↑ を押した。日時の欄が出ていれば予約、なければすぐ送る
 function submit() {
-  if (view.article) void sendArticle(currentDraft());
+  if (view.article?.edit) void saveArticle(currentDraft());
+  else if (view.article) void sendArticle(currentDraft());
   else if (view.when.row.hidden) sendPost(currentDraft());
   else void schedulePost(currentDraft(), fromLocalInput(view.when.input.value));
 }
@@ -221,11 +227,14 @@ function insertMention(pubkey, name) {
   const caret = area.selectionStart;
   const start = targetAt(area)?.start; // 「@」の位置
   if (start === undefined) return;
-  const insert = `@${name} `;
+  // 直している記事に、同じ「@名前」がもう書かれているとき（同じ名前の別の人か、ただの文字）は、取り違えないように、名前にしないで入れる
+  const known = view.mentions.some((mention) => mention.code && mention.name === name && mention.pubkey === pubkey);
+  const taken = Boolean(view.article?.edit) && !known && getState().ui.compose.text.includes(`@${name}`);
+  const insert = taken ? `nostr:${npubFromHex(pubkey)} ` : `@${name} `;
   area.value = area.value.slice(0, start) + insert + area.value.slice(caret);
   const position = start + insert.length;
   area.setSelectionRange(position, position);
-  view.mentions.push({ name, pubkey });
+  if (!taken) view.mentions.push({ name, pubkey });
   view.target = null;
   hideSuggest();
   refreshSend();
@@ -284,12 +293,19 @@ function insertEmoji(shortcode) {
   area.focus();
 }
 
+// 公開した記事を開いただけで、何も直していない（下書きの続きなら、下書きと同じ）
+function unchangedEdit() {
+  const { compose } = getState().ui;
+  const draft = currentDraft();
+  return Boolean(draft.article?.edit) && draft.text === compose.text && draft.article.title === compose.article.title && draft.photoUrl === (compose.photoUrl ?? null);
+}
+
 // 「×」：本文か送り終わった写真があれば、保存するかどうかを聞く。なければそのまま閉じる。
 // 写真を送っているあいだは閉じない（送られた写真が、本文にも下書きにも入らないまま残るため）
 function requestClose() {
   if (view.photo?.busy || view.busy) return;
   const empty = view.textarea.value.trim() === '' && !view.photo?.url && !(view.article && view.title.value.trim());
-  if (empty) {
+  if (empty || unchangedEdit()) {
     closeCompose();
     return;
   }
@@ -477,7 +493,7 @@ function openView(compose, state) {
   const titleInput = el('input', { class: 'compose__title', type: 'text', 'aria-label': '題', enterkeyhint: 'next', maxlength: '200', autocomplete: 'off' });
   titleInput.value = article?.title ?? '';
   const titleRow = el('label', { class: 'field compose__title-row' }, el('span', { 'aria-hidden': 'true', text: '題：' }), titleInput);
-  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: article ? '長文記事' : compose.replyTo ? '返信' : '新規ポスト' });
+  const heading = el('h1', { class: 'large-title', id: 'compose-title', text: article?.edit ? '記事を直す' : article ? '長文記事' : compose.replyTo ? '返信' : '新規ポスト' });
   const dock = el('footer', { class: 'compose__dock' }, addPhoto, article ? null : whenToggle, emojiToggle, picker);
   // 中身の高さを測るための写し。欄と同じ幅と字だが、高さは 0 で、見えず、触れず、フォーカスも来ない
   const mirror = el('textarea', { class: 'compose__body compose__mirror', rows: '3', tabindex: '-1', 'aria-hidden': 'true', disabled: true });
@@ -613,7 +629,7 @@ function openView(compose, state) {
     suggest,
     notice,
     mentions: [...(compose.mentions ?? [])],
-    article, // 長文記事なら { title, d }（actions.js の newArticle）。短い投稿なら null
+    article, // 長文記事なら { title, d }（actions.js の newArticle）。公開した記事の直しなら、edit も付く（article-flow.js）。短い投稿なら null
     title: titleInput,
     emojiToggle,
     emojiPanel,

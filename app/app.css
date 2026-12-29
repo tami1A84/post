@@ -1583,6 +1583,10 @@ dialog.sheet--compose-menu {
 /* 長く押したとき、文字の選択や、システムのメニューが出ないように */
 .compose-button {
   touch-action: manipulation;
+}
+
+.compose-button,
+.row--article {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
