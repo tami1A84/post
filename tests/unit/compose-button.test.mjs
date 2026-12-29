@@ -1,4 +1,4 @@
-// 新規ポストのボタンの長押し：長文記事のメニューを一度だけ出し、指を離しても、押したことにはしない
+// 新規ポストのボタンの長押し：記事のメニューを一度だけ出し、指を離しても、押したことにはしない
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -498,8 +498,8 @@ export function keepDraft(draft, message) {
     replyTo: draft.replyTo ?? null,
     quote: draft.quote ?? null,
     mentions: draft.mentions ?? [],
-    photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く。長文記事なら、見出しの写真）
-    article: draft.article ?? null, // 長文記事なら { title, d }（newArticle）。公開した記事の直しなら、edit も付く（article-flow.js）。短い投稿なら null
+    photoUrl: draft.photoUrl ?? null, // 送り終わった写真の URL（送るとき、本文の末尾に付く。記事なら、見出しの写真）
+    article: draft.article ?? null, // 記事なら { title, d }（newArticle）。公開した記事の直しなら、edit も付く（article-flow.js）。短い投稿なら null
     updated: now(),
   };
   const drafts = [item, ...s.local.drafts.filter((value) => value.id !== item.id)].slice(0, MAX_DRAFTS);
@@ -526,7 +526,7 @@ export function openMention(pubkey) {
   openCompose({ text: `@${name} `, mentions: [{ name, pubkey }] });
 }
 
-// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真。article は、長文記事の下書き
+// 新規ポストのシート（開く）。text と mentions は、下書きを開くとき・返信の引用を入れるとき。photoUrl は、下書きに残した写真。article は、記事の下書き
 export function openCompose({ replyTo = null, quote = null, text = '', mentions = [], draftId = null, photoUrl = null, article = null } = {}) {
   update({ ui: { ...getState().ui, sheet: null, notice: '', compose: { replyTo, quote, text, mentions, draftId, photoUrl, article, token: newId() } } });
 }
@@ -583,14 +583,14 @@ export function sendPost(draft) {
   });
 }
 
-// 書きはじめる長文記事。d は記事の住所で、下書きに残し、送り直しても同じものを使う（同じ記事が二つ出ないように）。
+// 書きはじめる記事。d は記事の住所で、下書きに残し、送り直しても同じものを使う（同じ記事が二つ出ないように）。
 // 前に書いた記事を置き換えないように、毎回ちがう値にする
 export function newArticle() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return { title: '', d: [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
 }
 
-// 長文記事（kind:30023）を送る。流れは投稿（sendPost）と同じ：すぐに閉じて送信済みに「送信中」で出し、送れなければ下書きに戻す
+// 記事（kind:30023）を送る。流れは投稿（sendPost）と同じ：すぐに閉じて送信済みに「送信中」で出し、送れなければ下書きに戻す
 export function sendArticle(draft) {
   const s = getState();
   const me = s.me?.pubkey;

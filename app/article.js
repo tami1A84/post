@@ -1,4 +1,4 @@
-// nostr: の naddr が指すもの（長文記事、カレンダーの予定など）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
+// nostr: の naddr が指すもの（記事、カレンダーの予定など）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
 import { naddrFrom } from './bech32.js';
 import { ARTICLE_KIND, EVENT_KINDS, publishedAtOf } from './content.js';
 import { eventOf } from './calendar-event.js';
@@ -19,12 +19,12 @@ function safariLink(url, standalone) {
   return standalone ? { href: `x-safari-${url}`, rel: 'noopener noreferrer' } : { href: url, target: '_blank', rel: 'noopener noreferrer' };
 }
 
-// 長文記事のカードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）
+// 記事のカードのリンク。開く先は、このサイトの記事のページ（/a/<naddr>。サーバーが本文まで組み立てる：server/lib/article-page.js）
 export function articleLink(naddr, standalone = globalThis.navigator?.standalone === true, origin = globalThis.location?.origin ?? '') {
   return safariLink(`${origin}/a/${naddr}`, standalone);
 }
 
-// ご自身の長文記事のリンク（送信済みから）。relays は、ご自身の書き込み用リレー（読みに行く手がかり）。住所にできないものは null。
+// ご自身の記事のリンク（送信済みから）。relays は、ご自身の書き込み用リレー（読みに行く手がかり）。住所にできないものは null。
 // 記事のページは、しばらく同じものが出る（s-maxage）。直した記事は、版ごとに違う場所にして、直したあとの記事が出るようにする
 export function ownArticleLink(event, relays = [], standalone, origin) {
   try {
@@ -59,7 +59,7 @@ export function articleOf(event) {
   };
 }
 
-// 長文記事と予定のほかは、題だけを出す
+// 記事と予定のほかは、題だけを出す
 const namedOf = (event) => ({ title: cleanLine(tagValues(event, 'title')[0] ?? '', 200) || cleanLine(tagValues(event, 'name')[0] ?? '', 200) });
 const readerOf = (kind) => (kind === ARTICLE_KIND ? articleOf : EVENT_KINDS.includes(kind) ? eventOf : namedOf);
 

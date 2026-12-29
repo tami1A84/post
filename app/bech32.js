@@ -1,5 +1,5 @@
 // NIP-19 の bech32 を、外部ライブラリなしで扱う（BIP-173）。
-// npub・nsec（鍵）、note・nevent（投稿）、nprofile（人）、naddr（長文記事などの住所）を読み書きする。nevent・nprofile・naddr は TLV なので、長さは BIP-173 の 90 字を超えうる。
+// npub・nsec（鍵）、note・nevent（投稿）、nprofile（人）、naddr（記事などの住所）を読み書きする。nevent・nprofile・naddr は TLV なので、長さは BIP-173 の 90 字を超えうる。
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
 const HEX64 = /^[0-9a-f]{64}$/;

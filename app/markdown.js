@@ -1,9 +1,9 @@
-// 長文記事の本文（Markdown）を、安全な HTML にする。本文は他人が書いた文字なので、信用しない。
+// 記事の本文（Markdown）を、安全な HTML にする。本文は他人が書いた文字なので、信用しない。
 // 書かれた HTML は、そのまま文字として出す（タグにしない）。出すタグはここで組み立てるものだけで、属性に入れる URL は http(s) だけ。
 // 正規表現の繰り返しには、上限を付ける（長い記号の並びで、サーバーが止まらないように）。
-import { decodeEntity } from '../../app/bech32.js';
-import { ARTICLE_KIND, isImageUrl } from '../../app/content.js';
-import { httpsUrl, shortNpub } from '../../app/format.js';
+import { decodeEntity } from './bech32.js';
+import { ARTICLE_KIND, isImageUrl } from './content.js';
+import { httpsUrl, shortNpub } from './format.js';
 
 export const MAX_SOURCE = 100_000;
 const MAX_DEPTH = 4;
@@ -36,7 +36,7 @@ function linkHref(value) {
 const anchor = (href, inner) => `<a href="${escapeHtml(href)}" rel="noopener noreferrer nofollow">${inner}</a>`;
 const picture = (src, alt) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
 
-// nostr: の参照。人は @名前、長文記事はこのサイトの記事のページ、投稿は「投稿の引用」とだけ出す
+// nostr: の参照。人は @名前、記事はこのサイトの記事のページ、投稿は「投稿の引用」とだけ出す
 function nostrRef(token, code, names, inLink) {
   let entity;
   try {
@@ -46,7 +46,7 @@ function nostrRef(token, code, names, inLink) {
   }
   if (entity.type === 'npub' || entity.type === 'nprofile') return `<span class="story__ref">@${escapeHtml(names.get(entity.hex) || shortNpub(entity.hex))}</span>`;
   if (entity.type === 'note' || entity.type === 'nevent') return '<span class="story__ref">（投稿の引用）</span>';
-  if (entity.type === 'naddr' && entity.kind === ARTICLE_KIND && !inLink) return anchor(`/a/${code.toLowerCase()}`, '長文記事');
+  if (entity.type === 'naddr' && entity.kind === ARTICLE_KIND && !inLink) return anchor(`/a/${code.toLowerCase()}`, '記事');
   return escapeHtml(token);
 }
 

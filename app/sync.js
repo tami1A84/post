@@ -10,7 +10,7 @@ import { streamRelayLists, streamRelays } from './stream.js';
 const NOTE_WINDOW_SECONDS = 14 * 86400; // フォローしている人の投稿は、直近14日を読む
 const MAX_FOLLOWS = 1000;
 const PERSON_NOTES = 50;
-const OWN_ARTICLES = 20; // ご自身の長文記事（送信済みに出す）。本文が長いので、新しいものだけを読む
+const OWN_ARTICLES = 20; // ご自身の記事（送信済みに出す）。本文が長いので、新しいものだけを読む
 const MAX_RELAY_GROUPS = 12;
 const WRITE_RELAYS_PER_AUTHOR = 3;
 const CHUNK = 120;

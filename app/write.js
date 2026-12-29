@@ -1,4 +1,4 @@
-// 書き込み（flow.publish）：投稿と返信（kind:1）、長文記事（kind:30023）、リアクション（kind:7）とその取り消し（kind:5）、削除（kind:5）、
+// 書き込み（flow.publish）：投稿と返信（kind:1）、記事（kind:30023）、リアクション（kind:7）とその取り消し（kind:5）、削除（kind:5）、
 // ブックマーク（kind:10003）、ブロック（kind:10000。@twig のアプリで共通。blocks.js）、フォロー（kind:3）。
 // 頼まれたものだけを、頼まれたとおりに送る。リストは、送る直前に最新を取り直し、差分だけを当てる（最新が丸ごと置き換わるため）。
 // 送る先は、ご自身の書き込み用リレーと yabu.me（インデクサーには送らない）。
@@ -25,7 +25,7 @@ export const TEXT = Object.freeze({
   'sign-failed': 'Face IDで確認できませんでした。もう一度お試しください',
   rejected: 'どのリレーも受け付けませんでした。少し待ってから、もう一度お試しください',
   empty: '本文を入れてから送ってください',
-  'empty-article': '題と本文を入れてから送ってください',
+  'empty-article': 'タイトルと本文を入れてから送ってください',
   'no-article': '公開されている今の記事が見つからなかったので、直しませんでした。少し待ってから、もう一度お試しください',
   failed: '送れませんでした。もう一度お試しください',
   'nothing-to-change': '変わるところがありません',
@@ -110,15 +110,18 @@ export function buildNoteTemplate({ text, replyTo = null, quote = null, mentions
   return { kind: KIND.note, created_at: now, tags: dedupe(tags), content };
 }
 
-// 長文記事（NIP-23、kind:30023）の下書き。text は Markdown のまま。題・本文・住所（d タグ）のどれかがなければ null。
+// 記事（NIP-23、kind:30023）の下書き。text は Markdown のまま。タイトル・本文・住所（d タグ）のどれかがなければ null。
 // 同じ住所で送ると、前の記事に置き換わる。住所は書きはじめたときに決めて下書きに残すので、送り直しても二つにならない（actions.js の newArticle）
 export function buildArticleTemplate({ title, text, image = null, identifier, mentions = [], now }) {
-  const name = cleanLine(title, 200);
-  const raw = String(text ?? '');
-  if (!name || raw.trim() === '' || !identifier) return null;
-  const { content, pubkeys } = resolveMentions(raw, mentions);
+  if (!cleanLine(title, 200) || String(text ?? '').trim() === '' || !identifier) return null;
+  return articleEvent({ title, text, image, identifier, mentions, now });
+}
+
+// 記事の形。足りないところがあっても組み立てる（書いている途中のプレビュー。送るときは buildArticleTemplate を通す）
+export function articleEvent({ title, text, image = null, identifier, mentions = [], now }) {
+  const { content, pubkeys } = resolveMentions(String(text ?? ''), mentions);
   const picture = httpsUrl(image);
-  const tags = [['d', identifier], ['title', name]];
+  const tags = [['d', identifier], ['title', cleanLine(title, 200)]];
   if (picture) tags.push(['image', picture]);
   tags.push(['published_at', String(now)]);
   for (const pubkey of pubkeys) tags.push(['p', pubkey]);
@@ -150,7 +153,7 @@ export function articleImageOf(event) {
   return url && !isVideoUrl(url) ? url : null;
 }
 
-// 公開した記事（latest）を直した版。同じ d で置き換わる。変えるのは、題・本文・見出しの写真と、本文で足した人・消した人の p タグだけ。
+// 公開した記事（latest）を直した版。同じ d で置き換わる。変えるのは、タイトル・本文・見出しの写真と、本文で足した人・消した人の p タグだけ。
 // ほかのタグ（要約、ハッシュタグ、ほかのアプリの印など）と、最初に公開した時刻は残す。変わっていなければ、元のタグと本文をそのまま使う。
 // image は、直しはじめたときに欄に出した写真（articleImageOf）。photoUrl が同じなら、写真のタグには触らない
 export function buildArticleEdit({ latest, title, text, photoUrl = null, image = null, mentions = [], now }) {

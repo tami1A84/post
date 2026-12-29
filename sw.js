@@ -2,7 +2,7 @@
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v36';
+const VERSION = 'post-shell-v37';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -18,6 +18,7 @@ const SHELL = [
   'app/after-signin.js',
   'app/article.js',
   'app/article-flow.js',
+  'app/article-html.js',
   'app/backup.js',
   'app/base64.js',
   'app/bech32.js',
@@ -35,6 +36,7 @@ const SHELL = [
   'app/keys.js',
   'app/local-sign.js',
   'app/lnurl.js',
+  'app/markdown.js',
   'app/model.js',
   'app/nip04.js',
   'app/nip05.js',
@@ -68,6 +70,7 @@ const SHELL = [
   'app/write.js',
   'app/zap.js',
   'app/zap-flow.js',
+  'app/screens/article-preview.js',
   'app/screens/box.js',
   'app/screens/compose.js',
   'app/screens/compose-button.js',
@@ -122,7 +125,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   const path = url.pathname.replace(/^\/+/, '');
-  // 長文記事のページ（/a/…）は、サーバーが組み立てる。下で扱うと、骨組みの index.html の代わりに保存してしまうので、触らない
+  // 記事のページ（/a/…）は、サーバーが組み立てる。下で扱うと、骨組みの index.html の代わりに保存してしまうので、触らない
   if (path.startsWith('a/')) return;
   // 隅のゴーストへの取り次ぎ（here.html）も、骨組みの index.html を上書きしないように、触らない
   if (path === 'here.html') return;

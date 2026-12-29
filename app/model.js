@@ -202,7 +202,7 @@ function noteRow(state, event, me) {
 
 const titleOf = (event) => cleanLine(tagValues(event, 'title')[0] ?? '', 200);
 
-// ご自身の長文記事の行（送信済み）。時刻は、最初に公開した時刻（記事のページと同じ）
+// ご自身の記事の行（送信済み）。時刻は、最初に公開した時刻（記事のページと同じ）
 function articleRow(state, event) {
   return { type: 'article', key: `a:${event.id}`, event, at: publishedAtOf(event), title: titleOf(event), pending: state.pending.has(event.id) };
 }

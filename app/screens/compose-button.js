@@ -1,4 +1,4 @@
-// 新規ポストのボタン。押すと新規ポスト、長く押すと「長文記事」を選ぶ小さなメニュー（オーナーの依頼、2026-12-29）。
+// 新規ポストのボタン。押すと新規ポスト、長く押すと「記事」を選ぶ小さなメニュー（オーナーの依頼、2026-12-29）。
 // パソコンでは、マウスで長く押すか、右クリック。キーボードでは、ボタンを選んで、メニューキーか Shift+F10（どちらも contextmenu が届く）。
 // 目に見える案内は足さず、マウスを重ねたときと読み上げで伝える（title）。
 import { el, icon } from '../dom.js';
@@ -13,7 +13,7 @@ const CLICK_WAIT_MS = 500; // 指を離してから、click が届くまで待�
 export function composeButton({ onClick, className = 'glass glass--circle' }) {
   const button = el(
     'button',
-    { class: `${className} compose-button`, type: 'button', 'aria-label': '新規ポスト', title: `${tip('新規ポスト', 'N')}。長く押すと長文記事`, onclick: onClick },
+    { class: `${className} compose-button`, type: 'button', 'aria-label': '新規ポスト', title: `${tip('新規ポスト', 'N')}。長く押すと記事`, onclick: onClick },
     icon('compose'),
   );
   onHold(button, () => openSheet({ kind: 'compose-menu' }));

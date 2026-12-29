@@ -1218,7 +1218,7 @@ a.sheet__item {
   outline-offset: -2px;
 }
 
-/* 長文記事のカード（サムネイル、題、要約）。影は付けず、引用と同じ面に置く */
+/* 記事のカード（サムネイル、タイトル、要約）。影は付けず、引用と同じ面に置く */
 .article {
   display: block;
   overflow: hidden;
@@ -1784,6 +1784,48 @@ dialog.sheet.compose--short {
   overscroll-behavior: contain;
 }
 
+/* 記事のプレビュー。中は記事のページと同じ見た目（article.css）で、枠の中だけが動く */
+.compose__preview {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  min-height: 0;
+}
+
+.compose__frame {
+  flex: 1 1 auto;
+  width: calc(100% + 2 * var(--inset-page));
+  min-height: 0;
+  margin: 0 calc(-1 * var(--inset-page));
+  border: 0;
+  background: var(--bg-plain);
+}
+
+/* 「編集」「プレビュー」の切り替え（記事だけ）。× と ↑ のあいだの真ん中に置く。選んでいるほうは、受信のフィルターと同じ塗り */
+.compose__modes {
+  display: flex;
+  margin: 0 auto;
+  border-radius: var(--radius-control);
+  background: var(--surface-quote);
+}
+
+.compose__mode {
+  height: var(--nav-button);
+  padding: 0 var(--gap-lg);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--label);
+  font: var(--text-headline);
+  white-space: nowrap;
+}
+
+.compose__mode[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--label-on-tint);
+}
+
 /* 本文の下に空きを置く。打っている行を下へ出すとき、見出しや「返信先」の行を、切れて残さず全部隠せるように（compose.js の revealInput） */
 .compose .page::after {
   content: '';
@@ -1808,7 +1850,7 @@ dialog.sheet.compose--short {
   color: var(--label);
 }
 
-/* 長文記事の題（返信先と同じ形の行）。文字は 16px 相当以上（foundation.type） */
+/* 記事のタイトル（返信先と同じ形の行）。文字は 16px 相当以上（foundation.type） */
 .compose__title-row {
   display: flex;
   align-items: baseline;
