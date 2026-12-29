@@ -1,6 +1,6 @@
 // nostr: の naddr が指すもの（長文記事、カレンダーの予定など）を読んで、カードに出す形にする。読むだけで、何も送らない。端末にも残さない（開くたびの記憶だけ）。
 import { naddrFrom } from './bech32.js';
-import { ARTICLE_KIND, EVENT_KINDS } from './content.js';
+import { ARTICLE_KIND, EVENT_KINDS, publishedAtOf } from './content.js';
 import { eventOf } from './calendar-event.js';
 import { newest, tagValues } from './events.js';
 import { cleanLine, httpsUrl } from './format.js';
@@ -24,11 +24,12 @@ export function articleLink(naddr, standalone = globalThis.navigator?.standalone
   return safariLink(`${origin}/a/${naddr}`, standalone);
 }
 
-// ご自身の長文記事のリンク（送信済みの行）。relays は、ご自身の書き込み用リレー（読みに行く手がかり）。住所にできないものは null
+// ご自身の長文記事のリンク（送信済みから）。relays は、ご自身の書き込み用リレー（読みに行く手がかり）。住所にできないものは null。
+// 記事のページは、しばらく同じものが出る（s-maxage）。直した記事は、版ごとに違う場所にして、直したあとの記事が出るようにする
 export function ownArticleLink(event, relays = [], standalone, origin) {
   try {
     const naddr = naddrFrom({ identifier: tagValues(event, 'd')[0] ?? '', author: event.pubkey, kind: ARTICLE_KIND, relays: relays.slice(0, 2) });
-    return articleLink(naddr, standalone, origin);
+    return articleLink(event.created_at === publishedAtOf(event) ? naddr : `${naddr}?v=${event.created_at}`, standalone, origin);
   } catch {
     return null;
   }
@@ -105,6 +106,9 @@ export function cardState(ref) {
   }
   return entry;
 }
+
+// 直した記事のカードは、次に出すときに読み直す
+export const forgetCard = (address) => cache.delete(address);
 
 export function forgetMissingCards() {
   for (const [address, entry] of cache) if (entry.status === 'missing') cache.delete(address);

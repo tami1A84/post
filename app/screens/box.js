@@ -7,12 +7,12 @@ import { getState } from '../store.js';
 import { BOXES, NARROW_KEYS, boxRows, filterRows, inboxRows, nameOf } from '../model.js';
 import { copyText, isBookmarked, loadPerson, markRead, markUnread, openCompose, openMention, refresh, setFilter, setFollowing, setBlocked, toggleBookmark } from '../actions.js';
 import { articleRow, blockRow, draftRow, noteRow, reactionRow, replaceRows, scheduledRow } from './rows.js';
-import { composeButton } from './compose-button.js';
+import { composeButton, onHold } from './compose-button.js';
 import { openSheet } from './sheets.js';
 import { setReadingOrder } from './reader.js';
 import { listHead } from './desk.js';
 import { shortNpub } from '../format.js';
-import { isHex64 } from '../events.js';
+import { addressOf, isHex64 } from '../events.js';
 import { deskMode, glideListToTop, listScrollY, scrollListToTop } from '../panes.js';
 import { onPull } from '../pull.js';
 import { canDictate, dictate } from '../dictate.js';
@@ -71,7 +71,11 @@ function rowNodeFor(state, row, { box, isInbox }) {
   if (row.type === 'draft') {
     return draftRow(state, row, (draft) => openCompose({ draftId: draft.id, text: draft.text, replyTo: draft.replyTo, quote: draft.quote, mentions: draft.mentions, photoUrl: draft.photoUrl, article: draft.article }));
   }
-  if (row.type === 'article') return articleRow(state, row);
+  if (row.type === 'article') {
+    const node = articleRow(state, row);
+    if (!row.pending) onHold(node, () => openSheet({ kind: 'article', address: addressOf(row.event) }));
+    return node;
+  }
   if (row.type === 'scheduled') return scheduledRow(state, row, (item) => openSheet({ kind: 'scheduled', ticket: item.ticket }));
   if (row.type === 'mute') return blockRow(state, row, (pubkey) => setBlocked(pubkey, false));
   return null;

@@ -1,6 +1,7 @@
 // 長文記事：新規ポストの長押しから開いて、題と本文を書いて送る。送信済みから記事のページを開ける。下書きは、記事のまま続きを書ける。
 import { expect, test } from '@playwright/test';
 import { ME, enterInbox } from '../support/app-helpers.mjs';
+import { signed } from '../support/signing.mjs';
 import { trackErrors } from '../support/passkey-helpers.mjs';
 
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
@@ -70,6 +71,31 @@ test.describe('長文記事を書く', () => {
     await page.goto('/#/box/drafts');
     await page.locator('button.row--draft', { hasText: '長文記事の下書き' }).click();
     await expect(field(dialog(page, '長文記事'), '題')).toHaveValue('書きかけの題');
+  });
+
+  test('公開した記事を、送信済みの長押しから直す。何も直さなければ、そのまま閉じる', async ({ page, context }) => {
+    const mine = signed(ME.sk, { kind: 30023, tags: [['d', 'field'], ['title', '秋の畑'], ['t', '畑']], content: '大根を抜いた', created_at: Math.floor(Date.now() / 1000) - 600 });
+    const { relay } = await enterInbox(page, context, { extra: [mine] });
+    await page.goto('/#/box/sent');
+    const row = page.locator('a.row', { hasText: '秋の畑' });
+    const open = async () => {
+      await row.click({ delay: 700 });
+      await button(dialog(page, '長文記事'), '記事を直す').click();
+      return dialog(page, '記事を直す');
+    };
+    const sheet = await open();
+    await expect(field(sheet, '本文')).toHaveValue('大根を抜いた');
+    await button(sheet, '閉じる').click();
+    await expect(sheet).toBeHidden();
+    await open();
+    await field(sheet, '本文').fill('大根を抜いた。蕪も抜いた');
+    await page.screenshot({ path: '.scratch/shots/article-edit.png' });
+    await button(sheet, '送信').click();
+    await expect(sheet).toBeHidden();
+    const [saved] = relay.published.filter((event) => event.kind === 30023);
+    expect(saved.content).toBe('大根を抜いた。蕪も抜いた');
+    expect(saved.tags).toContainEqual(['d', 'field']);
+    expect(saved.tags).toContainEqual(['t', '畑']);
   });
 
   test('長い本文の途中を直しても、直している所から離れない', async ({ page, context }) => {

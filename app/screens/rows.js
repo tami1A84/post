@@ -228,7 +228,7 @@ export function articleRow(state, row) {
   const link = pending ? null : ownArticleLink(event, writeUrlsOf(state.relays));
   return el(
     link ? 'a' : 'div',
-    { class: pending ? 'row row--pending' : 'row', 'data-key': row.key, ...link },
+    { class: pending ? 'row row--pending' : 'row row--article', 'data-key': row.key, title: pending ? undefined : '長く押すと、この記事を直せます', ...link },
     el('span', { class: 'dot dot--off', 'aria-hidden': 'true' }),
     ...photoSlot(state, { picture: pictureOf(state, event.pubkey), name: '自分' }),
     el(
@@ -299,7 +299,7 @@ export const draftHead = (draft) => headOf(draft.article?.title) || headOf(draft
 // 下書きの行（押すと、新規ポストのシートで続きを書ける）
 export function draftRow(state, row, onOpen) {
   const draft = row.draft;
-  const title = draft.article ? '長文記事の下書き' : draft.replyTo ? '返信の下書き' : '新しい投稿';
+  const title = draft.article ? (draft.article.edit ? '公開した記事の直し' : '長文記事の下書き') : draft.replyTo ? '返信の下書き' : '新しい投稿';
   return el(
     'button',
     { class: 'row row--draft', type: 'button', onclick: () => onOpen(draft) },
