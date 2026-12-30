@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { streamRelayLists, streamRelays } from '../../app/stream.js';
+import { retireLines } from '../../app/sockets.js';
 import { patchOf, syncAccount } from '../../app/sync.js';
 import { followsOf, getState, resetAccount, subscribe, update } from '../../app/store.js';
 import { ALICE, BOB, CAROL, signed } from './helpers.mjs';
@@ -66,7 +67,8 @@ test('届いた分は、遅いリレーを待たずに渡す。遅いリレー�
   const reading = streamRelays(['wss://a.example', 'wss://b.example'], [{ kinds: [1] }], { WebSocketImpl: Socket, onEvents: (events) => parts.push(events.map((event) => event.id)) });
   await wait(60);
   assert.deepEqual(parts, [[quick.id]]);
-  assert.deepEqual(closed, ['wss://a.example/'], '終わったリレーは、先に閉じる');
+  retireLines(Socket);
+  assert.deepEqual(closed, ['wss://a.example/'], '終わったリレーには、読みが残っていない。待っているリレーは、切らない');
   const { events, reached } = await reading;
   assert.deepEqual(parts, [[quick.id], [late.id]], '同じイベントは一度だけ渡す');
   assert.deepEqual(events.map((event) => event.id), [quick.id, late.id]);
@@ -81,7 +83,7 @@ test('断ったリレー（CLOSED）は、時間切れまで待たない。返�
   assert.ok(Date.now() - start < 1000);
 });
 
-test('返事をしないリレーは時間切れで終える。途中でやめたら、すぐに終わって接続を閉じる', async () => {
+test('返事をしないリレーは時間切れで終える。途中でやめたら、すぐに終わる。どちらも読みを残さない', async () => {
   const { Socket, closed } = network({ 'wss://a.example/': { reply: null } });
   assert.deepEqual(await streamRelays(['wss://a.example'], [{ kinds: [1] }], { WebSocketImpl: Socket, timeoutMs: 30 }), { events: [], reached: 0 });
   const controller = new AbortController();
@@ -89,6 +91,7 @@ test('返事をしないリレーは時間切れで終える。途中でやめ�
   await wait(10);
   controller.abort();
   await reading;
+  retireLines(Socket);
   assert.equal(closed.length, 2);
 });
 
@@ -138,6 +141,7 @@ test('関係リスト：返事をしない調べ先と、見つからない人�
   assert.ok(first.at < 700, `見つかった人は先に渡す（${first.at}ms）`);
   assert.deepEqual([...lists.keys()], [BOB.pubkey, CAROL.pubkey]);
   assert.ok(Date.now() - start < 3500, '返事のない調べ先を、時間切れまで待たない');
+  retireLines(Socket);
   assert.equal(closed.length, 5);
 });
 

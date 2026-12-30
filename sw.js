@@ -3,7 +3,7 @@
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
 // 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない。
-const VERSION = 'post-shell-v38';
+const VERSION = 'post-shell-v39';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -64,6 +64,7 @@ const SHELL = [
   'app/signer.js',
   'app/signer-sheets.js',
   'app/signin.js',
+  'app/sockets.js',
   'app/store.js',
   'app/stream.js',
   'app/sync.js',

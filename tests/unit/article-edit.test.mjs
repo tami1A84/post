@@ -11,9 +11,15 @@ const extension = { getPublicKey: async () => ALICE.pubkey, signEvent: async (te
 globalThis.window.nostr = extension;
 globalThis.nostr = extension;
 
-const relay = { events: [], sent: [], accept: true, up: true };
+const relay = { events: [], sent: [], accept: true, up: true, sockets: new Set() };
+// 止まったリレー：つながっているものは切れ、新しくはつながらない（読みの接続は、続けて使うので残っている）
+const goDown = () => {
+  relay.up = false;
+  for (const socket of relay.sockets) socket.onclose?.();
+};
 globalThis.WebSocket = class Relay {
   constructor() {
+    relay.sockets.add(this);
     setTimeout(() => (relay.up ? this.onopen?.() : this.onclose?.()), 0);
   }
   send(text) {
@@ -188,7 +194,7 @@ test('開いたあとに新しい版が出ていたら、送らずに確かめ�
 test('送れない・読めない・消えているとき：書いたものは欄にも下書きにも残り、公開した記事は前のまま', async () => {
   for (const [break_, sentKinds, words] of [
     [() => (relay.accept = false), 1, /受け付けませんでした/],
-    [() => (relay.up = false), 0, /最新を読めなかった/],
+    [goDown, 0, /最新を読めなかった/],
     [() => (relay.events = []), 0, /今の記事が見つからなかった/],
   ]) {
     Object.assign(relay, { events: [article()], sent: [], accept: true, up: true });

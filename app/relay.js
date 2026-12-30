@@ -1,6 +1,7 @@
 // リレーへの問い合わせ。読むための REQ と CLOSE だけを送る。EVENT は送らない（読み込みだけは publish.js と分ける）。
 // 届いたイベントは、形・id・署名を確かめ、頼んだ条件（ids・kinds・authors・since・#タグ）に合うものだけを集める。
 import { isValidEvent } from './events.js';
+import { readFrom } from './sockets.js';
 
 const MAX_RELAYS = 20;
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -34,6 +35,7 @@ export function matchesFilter(filter, event) {
 }
 
 // 複数のリレーに同じ REQ を送り、EOSE・切断・時間切れまでに届いた、確かめ済みのイベントを集める。
+// 接続は、リレーごとに1本を、ほかの読みと分け合う（sockets.js）。断られたリレー（CLOSED）は、時間切れまで待たない。
 // 戻り値は { events, reached }。reached は EOSE を返したリレーの数（0 なら、どこにも届かなかった）。
 // maxEvents は条件（filter）ひとつごとの上限。条件で一つの上限を分け合うと、投稿で上限を使い切ったあとに届く
 // 同じ読みの kind:0（名前と写真）が捨てられ、いつまでも出なくなるため（条件が違えば、別に数える）。
@@ -49,41 +51,22 @@ export function queryRelays(
     return Promise.resolve({ events: [], reached: 0 });
   }
   return new Promise((resolve) => {
-    const subId = `read-${Math.random().toString(36).slice(2, 10)}`;
     const events = new Map();
     const counts = filters.map(() => 0); // 条件ごとに数えた件数（上限まで）
-    const sockets = [];
+    const reads = [];
     let reached = 0;
     let waiting = urls.length;
     let finished = false;
-    let timer = null;
     let endsAt = Date.now() + timeoutMs;
 
-    const finish = () => {
+    const finish = ({ silent = false } = {}) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      for (const socket of sockets) {
-        // 開いている接続にだけ CLOSE を送る（閉じた接続に送ると、ブラウザがエラーを出す）
-        if (socket.readyState === 1) {
-          try {
-            socket.send(JSON.stringify(['CLOSE', subId]));
-          } catch {
-            // 送れなくても、結果は変わらない
-          }
-        }
-        try {
-          socket.close();
-        } catch {
-          // 閉じられなくても結果は変わらない
-        }
-      }
+      for (const read of reads) read.stop({ silent });
       resolve({ events: [...events.values()], reached });
     };
-    const settle = () => {
-      waiting -= 1;
-      if (waiting === 0) finish();
-    };
+    let timer = setTimeout(() => finish({ silent: true }), timeoutMs);
 
     const answered = () => {
       reached += 1;
@@ -91,53 +74,22 @@ export function queryRelays(
       if (typeof rest !== 'number' || Date.now() + rest >= endsAt) return;
       endsAt = Date.now() + rest;
       clearTimeout(timer);
-      timer = setTimeout(finish, rest);
+      timer = setTimeout(() => finish(), rest);
     };
-
-    timer = setTimeout(finish, timeoutMs);
-    for (const url of urls) {
-      let socket;
-      try {
-        socket = new WebSocketImpl(url);
-      } catch {
-        settle();
-        continue;
-      }
-      sockets.push(socket);
-      let done = false;
-      const doneHere = () => {
-        if (done) return;
-        done = true;
-        settle();
-      };
-      socket.onopen = () => socket.send(JSON.stringify(['REQ', subId, ...filters]));
-      socket.onmessage = (message) => {
-        if (done) return;
-        let data;
-        try {
-          data = JSON.parse(message.data);
-        } catch {
-          return;
-        }
-        if (!Array.isArray(data) || data[1] !== subId) return;
-        if (data[0] === 'EOSE') {
-          answered();
-          doneHere();
-        } else if (data[0] === 'EVENT' && counts.some((count) => count < maxEvents)) {
-          const event = data[2];
-          // 同じイベントは一度だけ数える
-          if (isValidEvent(event) && !events.has(event.id)) {
-            const index = filters.findIndex((filter, i) => counts[i] < maxEvents && matchesFilter(filter, event));
-            if (index >= 0) {
-              counts[index] += 1;
-              events.set(event.id, event);
-            }
-          }
-        }
-      };
-      socket.onerror = doneHere;
-      socket.onclose = doneHere;
-    }
-    if (waiting === 0) finish();
+    const onEnd = (answeredHere) => {
+      if (finished) return;
+      if (answeredHere) answered();
+      waiting -= 1;
+      if (waiting === 0) finish();
+    };
+    const onEvent = (event) => {
+      // 同じイベントは一度だけ数える
+      if (!counts.some((count) => count < maxEvents) || !isValidEvent(event) || events.has(event.id)) return;
+      const index = filters.findIndex((filter, i) => counts[i] < maxEvents && matchesFilter(filter, event));
+      if (index < 0) return;
+      counts[index] += 1;
+      events.set(event.id, event);
+    };
+    for (const url of urls) reads.push(readFrom(url, filters, { onEvent, onEnd, urgent: true, WebSocketImpl }));
   });
 }

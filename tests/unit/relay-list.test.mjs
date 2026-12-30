@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { INDEXER_RELAY, INDEXER_RELAYS, fetchRelayList, readUrlsOf, relaysFor, writeUrlsOf } from '../../app/relay-list.js';
+import { retireLines } from '../../app/sockets.js';
 import { ALICE, signed } from './helpers.mjs';
 
 test('読みには、ご自身の読み込み用リレーと yabu.me を使う。インデクサーは使わない', () => {
@@ -68,7 +69,8 @@ test('directory.yabu.me が返事をしなくても、ほかの調べ先の一�
   const list = await fetchRelayList(ALICE.pubkey, { WebSocketImpl: Socket });
   assert.deepEqual(list?.write, ['wss://a.example.test/']);
   assert.ok(Date.now() - start < 1000, `${Date.now() - start}ms`);
-  assert.ok(sockets.every((socket) => socket.readyState === 3), '返事のない接続も閉じる');
+  retireLines(Socket); // 読みが残っていなければ、ここで閉じる
+  assert.ok(sockets.every((socket) => socket.readyState === 3), '返事のない読みも、残さない');
   assert.ok(sockets.every((socket) => socket.sent.every((type) => type === 'REQ' || type === 'CLOSE')));
 });
 

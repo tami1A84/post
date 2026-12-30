@@ -24,6 +24,7 @@ import {
 import { BlockBook } from './blocks.js';
 import { publishEvent } from './publish.js';
 import { queryRelays } from './relay.js';
+import { retireLines } from './sockets.js';
 import { parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
 import { parentRefOf } from './nip10.js';
 import { noteIdsOf } from './content.js';
@@ -244,6 +245,12 @@ export function setPressing(value) {
 // 読んでいる途中で画面が隠れたら、しるしを付ける。iOS は裏に回ると接続を切るので、戻ったら、待たずに読み直す（platform.safari）
 export function noteHidden() {
   if (syncing) syncing.stale = true;
+}
+
+// 画面に戻ったとき：新しい接続で読み直す（隠れているあいだに切れた接続に、頼まないように）
+export function noteShown() {
+  retireLines();
+  return refresh();
 }
 
 // 初めての同期で、最初に何かが読めたとき。ここより前のものは、既読として扱う

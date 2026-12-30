@@ -1,8 +1,9 @@
 // 受信の同期のための読み。届いた分から渡す（relay.js の queryRelays は、全部のリレーが終わるまで渡さない）。
 // 送るのは REQ と CLOSE だけ。確かめ方は relay.js と同じで、形・id・署名と、頼んだ条件に合うものだけを使う。
-// relay.js は連絡先と共通の部品なので変えず、ポストの同期だけが使うものをここに置く。
+// relay.js は連絡先と同じ形の部品なので、ポストの同期だけが使うものは、ここに置く。
 import { isHex64, isNewer, isValidEvent } from './events.js';
 import { matchesFilter, normalizeRelayUrl } from './relay.js';
+import { readFrom } from './sockets.js';
 import { INDEXER_RELAYS, NEWER_WAIT_MS, RELAY_LIST_KIND, parseRelayTags, waitForOthers } from './relay-list.js';
 
 const MAX_RELAYS = 20;
@@ -18,7 +19,7 @@ const LIST_TIMEOUT_MS = 6000;
 // onEvents には、それを待たずに、確かめ済みのイベントを届いた分から渡す（同じイベントは一度だけ）。
 // known は、確かめ済みのイベント（id → イベント）。id は中身から決まるので、同じ id が届いたら手元のものを使い、
 // 署名を確かめ直さない（1件に数ミリ秒かかり、毎回何千件も届くため）。新しく確かめたものは、known に足す。
-// 断られたら（CLOSED）、時間切れまで待たずに、そのリレーを終える。signal で途中でやめられる。
+// 接続は、リレーごとに1本を、ほかの読みと分け合う（sockets.js）。signal で途中でやめられる。
 // onAnswer は relay.js の queryRelays と同じ（返事が届くたびに、残りをあと何ミリ秒待つかを決める）
 export function streamRelays(
   relays,
@@ -30,10 +31,9 @@ export function streamRelays(
     return Promise.resolve({ events: [], reached: 0 });
   }
   return new Promise((resolve) => {
-    const subId = `read-${Math.random().toString(36).slice(2, 10)}`;
     const events = new Map();
     const counts = filters.map(() => 0); // 条件ごとに数えた件数（上限まで）
-    const closers = [];
+    const reads = [];
     let fresh = [];
     let flushTimer = null;
     let reached = 0;
@@ -48,17 +48,29 @@ export function streamRelays(
       fresh = [];
       onEvents(batch);
     };
-    const finish = () => {
+    const finish = ({ silent = false } = {}) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      signal?.removeEventListener('abort', finish);
-      for (const close of closers) close();
+      signal?.removeEventListener('abort', stop);
+      for (const read of reads) read.stop({ silent });
       flush();
       resolve({ events: [...events.values()], reached });
     };
+    const stop = () => finish();
+    // 時間切れ。リレーは返事をしているのに、順番を待たされた読みがあれば、一度だけ、同じ長さを足す
+    let extended = false;
+    const expire = () => {
+      if (extended || !reads.some((read) => read.queued())) {
+        finish({ silent: true });
+        return;
+      }
+      extended = true;
+      endsAt = Date.now() + timeoutMs;
+      timer = setTimeout(expire, timeoutMs);
+    };
     let endsAt = Date.now() + timeoutMs;
-    let timer = setTimeout(finish, timeoutMs);
+    let timer = setTimeout(expire, timeoutMs);
     const answered = () => {
       reached += 1;
       flush();
@@ -66,9 +78,9 @@ export function streamRelays(
       if (typeof rest !== 'number' || Date.now() + rest >= endsAt) return;
       endsAt = Date.now() + rest;
       clearTimeout(timer);
-      timer = setTimeout(finish, rest);
+      timer = setTimeout(stop, rest);
     };
-    signal?.addEventListener('abort', finish);
+    signal?.addEventListener('abort', stop);
 
     const receive = (raw) => {
       if (!counts.some((count) => count < maxEvents) || !isHex64(raw?.id) || events.has(raw.id)) return;
@@ -84,56 +96,14 @@ export function streamRelays(
       flushTimer ??= setTimeout(flush, FLUSH_MS);
     };
 
-    const open = (url) => {
-      let done = false;
-      let socket = null;
-      // 終わったリレーは、ほかを待たずに閉じる。開いている接続にだけ CLOSE を送る
-      const close = () => {
-        done = true;
-        try {
-          if (socket?.readyState === 1) socket.send(JSON.stringify(['CLOSE', subId]));
-          socket?.close();
-        } catch {
-          // 閉じられなくても、結果は変わらない
-        }
-      };
-      const settle = () => {
-        if (done) return;
-        close();
-        waiting -= 1;
-        if (waiting === 0) finish();
-      };
-      closers.push(() => {
-        if (!done) close();
-      });
-      try {
-        socket = new WebSocketImpl(url);
-      } catch {
-        settle();
-        return;
-      }
-      socket.onopen = () => {
-        if (!done) socket.send(JSON.stringify(['REQ', subId, ...filters]));
-      };
-      socket.onmessage = (message) => {
-        if (done) return;
-        let data;
-        try {
-          data = JSON.parse(message.data);
-        } catch {
-          return;
-        }
-        if (!Array.isArray(data) || data[1] !== subId) return;
-        if (data[0] === 'EVENT') receive(data[2]);
-        else if (data[0] === 'EOSE') {
-          answered();
-          settle();
-        } else if (data[0] === 'CLOSED') settle();
-      };
-      socket.onerror = settle;
-      socket.onclose = settle;
+    // 終わったリレーは、ほかを待たずに終える。断られたら（CLOSED）、時間切れまで待たない
+    const onEnd = (answeredHere) => {
+      if (finished) return;
+      if (answeredHere) answered();
+      waiting -= 1;
+      if (waiting === 0) finish();
     };
-    for (const url of urls) open(url);
+    for (const url of urls) reads.push(readFrom(url, filters, { onEvent: receive, onEnd, WebSocketImpl }));
   });
 }
 
