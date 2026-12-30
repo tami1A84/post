@@ -3,8 +3,8 @@
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
 // 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない。
-const VERSION = 'post-shell-v41';
-const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
+const VERSION = 'post-shell-v42';
+const SLOW_MS = 3000; // 骨組み（HTML も）の新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
   'index.html',
@@ -132,33 +132,26 @@ self.addEventListener('fetch', (event) => {
   // 隅のゴーストへの取り次ぎ（here.html）も、骨組みの index.html を上書きしないように、触らない
   if (path === 'here.html') return;
   if (request.mode !== 'navigate' && !SHELL.includes(path)) return;
-  event.respondWith(respond(request));
+  event.respondWith(respond(event, request.mode === 'navigate' ? 'index.html' : request));
 });
 
-async function respond(request) {
-  const cache = await caches.open(VERSION);
-  if (request.mode === 'navigate') {
-    // 開くときは、まず新しい骨組みを取る。つながらなければ、保存したものを出す
-    try {
-      const fresh = await fetch(request);
-      if (fresh.ok) cache.put('index.html', fresh.clone());
-      return fresh;
-    } catch {
-      return (await cache.match('index.html')) ?? Response.error();
-    }
-  }
-  // 骨組みも、つながるときは新しいものを使う。保存したものを先に出すと、更新の直後に古い JS が動き、
-  // 新しい経路（連絡先からのメンション #/person/<公開鍵>/compose など）が読めずに受信へ移ってしまうため（issue #20）。
-  // 新しいものが届かない・遅いとき（SLOW_MS）は、保存したものを出す（オフラインでも起動できる）
-  const hit = await cache.match(request);
-  const fresh = fetch(request)
-    .then((response) => {
-      if (response.ok) cache.put(request, response.clone());
-      return response;
-    })
-    .catch(() => null);
-  if (!hit) return (await fresh) ?? Response.error();
+// 骨組みは、つながるときは新しいものを使う。保存したものを先に出すと、更新の直後に古い JS が動き、
+// 新しい経路（連絡先からのメンション #/person/<公開鍵>/compose など）が読めずに受信へ移ってしまうため（issue #20）。
+// 新しいものが届かない・遅いとき（SLOW_MS）は、保存したものを出す（オフラインでも起動できる）。
+// 遅れて届いたものは、次のために残す。残すのは、正しく届いたものだけ。
+async function respond(event, key) {
+  const fresh = fetch(event.request);
+  const kept = fresh.then((response) => (response.ok ? response.clone() : null));
+  event.waitUntil(
+    kept
+      .then(async (response) => response && (await caches.open(VERSION)).put(key, response))
+      .catch(() => {}),
+  );
+  const answer = kept.then(() => fresh, () => null);
+  const hit = await (await caches.open(VERSION)).match(key);
+  if (!hit) return (await answer) ?? Response.error();
   const slow = new Promise((resolve) => setTimeout(() => resolve(null), SLOW_MS));
-  const first = await Promise.race([fresh, slow]);
-  return first && first.ok ? first : hit;
+  const first = await Promise.race([answer, slow]);
+  // HTML は、届いたものをそのまま出す（エラーの画面も）。ほかは、正しく届かなければ保存したもの
+  return first && (first.ok || key === 'index.html') ? first : hit;
 }
