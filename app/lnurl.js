@@ -16,6 +16,24 @@ export class LnurlError extends Error {
 
 const isPositiveInt = (value) => Number.isSafeInteger(value) && value > 0;
 
+// 請求書（BOLT 11）に書かれた金額を msat で読む。金額がない、または形が違えば null。
+// 頭は「ln」＋通貨＋金額＋単位で、最後の「1」までが頭（後ろのデータに「1」は出ない）
+const INVOICE_HEAD = /^ln(?:bcrt|bc|tbs|tb|sb)([1-9][0-9]{0,17})([munp]?)$/;
+const INVOICE_DATA = /^[02-9ac-hj-np-z]+$/;
+const TENTHS_PER_UNIT = { '': 1_000_000_000_000n, m: 1_000_000_000n, u: 1_000_000n, n: 1_000n, p: 1n }; // 0.1 msat を1とした、単位ごとの大きさ
+
+export function invoiceAmountMsat(pr) {
+  if (typeof pr !== 'string' || (pr !== pr.toLowerCase() && pr !== pr.toUpperCase())) return null;
+  const text = pr.toLowerCase();
+  const split = text.lastIndexOf('1');
+  const head = INVOICE_HEAD.exec(text.slice(0, Math.max(split, 0)));
+  if (!head || !INVOICE_DATA.test(text.slice(split + 1))) return null;
+  const tenths = BigInt(head[1]) * TENTHS_PER_UNIT[head[2]];
+  if (tenths % 10n !== 0n) return null; // msat より細かい金額は、BOLT 11 でも無効
+  const msat = tenths / 10n;
+  return msat <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(msat) : null;
+}
+
 // name@domain を https の LNURL-pay の URL にする。形が違えば null
 export function lnurlPayUrl(lud16) {
   const match = LUD16.exec(typeof lud16 === 'string' ? lud16.trim() : '');
@@ -84,7 +102,7 @@ export function checkAmount(amountMsat, params) {
   }
 }
 
-// 請求書を受け取る。zapRequest（署名済みの kind 9734）があれば nostr の値として渡す
+// 請求書を受け取り、金額が頼んだものと同じかを確かめる。zapRequest（署名済みの kind 9734）があれば nostr の値として渡す
 export async function requestInvoice({ params, amountMsat, zapRequest = null, comment = '', fetchImpl = globalThis.fetch }) {
   checkAmount(amountMsat, params);
   const url = new URL(params.callback);
@@ -93,5 +111,7 @@ export async function requestInvoice({ params, amountMsat, zapRequest = null, co
   if (comment) url.searchParams.set('comment', comment);
   const data = await getJson(url.href, fetchImpl);
   if (typeof data.pr !== 'string' || !BOLT11.test(data.pr)) throw new LnurlError('bad-invoice');
+  // 頼んだ金額ちょうどの請求書だけを使う（金額のない請求書も使わない）
+  if (invoiceAmountMsat(data.pr) !== amountMsat) throw new LnurlError('invoice-amount');
   return { pr: data.pr };
 }

@@ -81,6 +81,10 @@ function fakeWalletRelay({
         this.onmessage({ data: JSON.stringify(['OK', request.id, false, 'blocked']) });
         return;
       }
+      if (mode === 'drop') {
+        this.onclose?.();
+        return;
+      }
       this.onmessage({ data: JSON.stringify(['OK', request.id, true, '']) });
       if (mode === 'silent') return;
       const scheme = request.tags.some((tag) => tag[0] === 'encryption' && tag[1] === NIP44) ? NIP44 : NIP04;
@@ -243,6 +247,14 @@ test('支払い：ウォレットの鍵で署名されていない返事は捨�
   const relay = fakeWalletRelay({ signerSecret: ATTACKER_SECRET });
   await assert.rejects(
     payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, timeoutMs: 80, WebSocketImpl: relay.WebSocketImpl }),
+    (error) => error instanceof NwcError && error.code === 'timeout',
+  );
+});
+
+test('支払い：依頼を送ったあとで接続が切れたら、払えたか分からないので timeout（届かなかったとは言わない）', async () => {
+  const relay = fakeWalletRelay({ mode: 'drop' });
+  await assert.rejects(
+    payInvoiceWithNwc({ uri: uriWith(), invoice: INVOICE, timeoutMs: 500, WebSocketImpl: relay.WebSocketImpl }),
     (error) => error instanceof NwcError && error.code === 'timeout',
   );
 });

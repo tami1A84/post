@@ -9,7 +9,7 @@ import { profileOf } from './model.js';
 import * as passkey from './passkey.js';
 import { relaysFor } from './relay-list.js';
 import { checkAmount, fetchPayParams, lnurlPayUrl } from './lnurl.js';
-import { parseSats, satsToMsat, sendZap, zapFailureText } from './zap.js';
+import { isPaymentUncertain, parseSats, satsToMsat, sendZap, zapFailureText } from './zap.js';
 import { checkWalletConnection, parseNwcUri, payInvoiceWithNwc } from './nwc.js';
 import { forgetNwcUri, loadNwcUri, nwcStatus, saveNwcUri } from './nwc-store.js';
 import { recordZap } from './actions.js';
@@ -161,8 +161,7 @@ export function sendZapNow() {
     (error) => {
       // 払えたかどうか分からない（時間切れ・返事の形が違う）ときは、もう一度送れないようにする（二重に払わないため。ウォレットで確かめてから、閉じて開き直す）。
       // ほかの失敗は払っていないので、同じ金額でもう一度送れる
-      const uncertain = error?.code === 'timeout' || error?.code === 'bad-response';
-      setZap({ status: uncertain ? 'failed' : 'ready', notice: zapFailureText(error) });
+      setZap({ status: isPaymentUncertain(error) ? 'failed' : 'ready', notice: zapFailureText(error) });
     },
   );
 }
