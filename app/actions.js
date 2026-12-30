@@ -268,6 +268,12 @@ export function refresh() {
   syncing = mine;
   update({ sync: { ...s.sync, status: 'loading' } });
 
+  // どこまで読んだか。その組の投稿を画面に入れてから、記録する（投稿より先に進めない。途中で閉じても、読んでいない分を飛ばさないように）
+  let places = [];
+  const keepPlaces = () => {
+    for (const [key, place] of places) getState().places.set(key, place);
+    places = [];
+  };
   let parts = [];
   let partTimer = null;
   let shownAt = 0;
@@ -283,11 +289,18 @@ export function refresh() {
     shownAt = Date.now();
     startReading();
     absorb(patchOf(pubkey, events));
+    keepPlaces();
     setBadge();
   };
   const onEvents = (events) => {
     parts.push(...events);
     partTimer ??= setTimeout(show, Math.max(PART_FIRST_MS, shownAt + PART_GAP_MS - Date.now()));
+  };
+
+  const onPlaces = (found) => {
+    if (!current()) return;
+    places.push(...found);
+    if (parts.length === 0) keepPlaces();
   };
 
   mine.promise = (async () => {
@@ -296,11 +309,12 @@ export function refresh() {
         knownIds: new Set(s.notes.keys()),
         bookmarkedAuthors: bookmarkedAuthorsOf(s),
         blocked: s.hiddenBlocks,
-        saved: { relay: s.relayEvent, follow: s.followEvent, mutes: s.mutesEvent, bookmarks: s.bookmarksEvent, emoji: s.emojiEvent, lists: listsOf(s) },
+        saved: { relay: s.relayEvent, follow: s.followEvent, mutes: s.mutesEvent, bookmarks: s.bookmarksEvent, emoji: s.emojiEvent, lists: listsOf(s), places: new Map(s.places), named: new Set(s.profiles.keys()) },
         known: verifiedOf(s),
         // 本文が指す人と、返信先の人の名前（フォローもせず、投稿も届いていない人は、ここで読む）
         unnamed: (events) => unnamedIn(getState(), [...getState().notes.values(), ...events.filter((event) => event.kind === 1)]),
         onEvents,
+        onPlaces,
         signal,
         now,
       });

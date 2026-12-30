@@ -5,9 +5,10 @@ import { addressOf, isHex64, isNewer, lastTagValue, newest, parseAddress, tagVal
 import { ARTICLE_KIND } from './content.js';
 import { matchesFilter, normalizeRelayUrl, queryRelays } from './relay.js';
 import { FALLBACK_RELAY, fetchRelayListsFor, parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
+import { noteFilters, placeKey, placesAfter } from './places.js';
 import { streamRelayLists, streamRelays } from './stream.js';
 
-const NOTE_WINDOW_SECONDS = 14 * 86400; // フォローしている人の投稿は、直近14日を読む
+const YABU = normalizeRelayUrl(FALLBACK_RELAY); // 一覧に yabu.me がある人と、一覧のない人を、同じリレーとしてまとめる
 const MAX_FOLLOWS = 1000;
 const PERSON_NOTES = 50;
 const OWN_ARTICLES = 20; // ご自身の記事（送信済みに出す）。本文が長いので、新しいものだけを読む
@@ -30,7 +31,7 @@ export function groupFollowsByRelay(follows, lists) {
   for (const pubkey of follows) {
     const list = lists.get(pubkey);
     const urls = (list?.write ?? []).slice(0, WRITE_RELAYS_PER_AUTHOR);
-    for (const url of urls.length ? urls : [FALLBACK_RELAY]) {
+    for (const url of urls.length ? urls : [YABU]) {
       if (!groups.has(url)) groups.set(url, new Set());
       groups.get(url).add(pubkey);
     }
@@ -39,7 +40,7 @@ export function groupFollowsByRelay(follows, lists) {
   const out = new Map(ranked.map(([url, set]) => [url, [...set]]));
   const covered = new Set(ranked.flatMap(([, set]) => [...set]));
   const rest = follows.filter((pubkey) => !covered.has(pubkey));
-  if (rest.length) out.set(FALLBACK_RELAY, unique([...(out.get(FALLBACK_RELAY) ?? []), ...rest]));
+  if (rest.length) out.set(YABU, unique([...(out.get(YABU) ?? []), ...rest]));
   return out;
 }
 
@@ -79,9 +80,12 @@ export function patchOf(me, events, own = {}) {
 // 一回の同期。読みは順番に待たせず、分かったところから並べて始める。
 // - 端末にあるもの（saved：ご自身のリレー、フォロー、絵文字の一覧、フォローの人のリレー）で、すぐに読み始める。
 //   新しい一覧が届いたら、まだ頼んでいない分（リレーと人の組）だけを足して読む。
+// - フォローの人の投稿と名前は、前回の続きだけを頼む（places.js）。端末に投稿がある saved.places の組だけで、ほかは14日分。
 // - onEvents には、届いた分から渡す（端末にないものだけ）。遅いリレーや、絵文字・ブックマークの読みは、投稿を待たせない。
 // - 終わるのは、すべてのリレーが返事をするか、時間切れになったとき。そこまでは「読んでいます」のまま。取りこぼしはここで拾う。
 // 戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）。
+// onPlaces には、リレーが返事をするたびに、どこまで読んだか（places.js の組の並び）を渡す。その組の投稿は、先に onEvents に渡してある。
+// 戻り値の places は、いま頼む組だけの記録（フォローやリレーから外れた組は、忘れる）。
 // blocked は、ブロックの一覧の暗号化された部分の人（名前を読むため）。
 // bookmarkedAuthors は、ブックマークした投稿のうち端末にあるものの書いた人（その人の名前と写真を読み直す）。
 // known は、端末にある確かめ済みのイベント（id → イベント）。unnamed は、投稿に出てくる人のうち、名前をまだ読んでいない人を返す
@@ -95,6 +99,7 @@ export async function syncAccount(
     known = new Map(),
     unnamed = () => [],
     onEvents = () => {},
+    onPlaces = () => {},
     signal = null,
     now = () => Math.floor(Date.now() / 1000),
     query = streamRelays,
@@ -105,6 +110,10 @@ export async function syncAccount(
   const onDevice = new Set(known.keys());
   const all = new Map(); // この同期で読めたもの（id → イベント）
   const reached = { mine: 0, sets: 0, other: 0 };
+  const began = now();
+  const places = saved.places ?? new Map(); // 前回までの記録
+  const placed = new Map(); // この同期で進んだ分
+  const namedBefore = saved.named ?? new Set(); // 名前が端末にある人
 
   // 並べて走る読み。読みの中から、次の読みを足してよい。settled は、足された分も含めて全部を待つ
   const jobs = [];
@@ -120,7 +129,7 @@ export async function syncAccount(
 
   // 同じことを、同じリレーに二度は頼まない。items のうち、まだ頼んでいないものだけを、size ずつ読む
   const asked = new Map();
-  const ask = (label, urls, items, filtersOf, { size = Infinity, count = 'other' } = {}) => {
+  const ask = (label, urls, items, filtersOf, { size = Infinity, count = 'other', onAnswer = () => {} } = {}) => {
     const groups = new Map(); // 頼むものが同じリレーは、一つの読みにまとめる
     for (const url of urls) {
       const key = `${label} ${url}`;
@@ -135,11 +144,14 @@ export async function syncAccount(
     }
     for (const group of groups.values()) {
       for (let i = 0; i < group.rest.length; i += size) {
-        const filters = filtersOf(group.rest.slice(i, i + size));
+        const chunk = group.rest.slice(i, i + size);
+        const filters = filtersOf(chunk);
         run(async () => {
           const result = await query(group.urls, filters, { known, signal, onEvents: take });
           reached[count] += result.reached;
-          take(result.events.filter((event) => filters.some((filter) => matchesFilter(filter, event))));
+          const events = result.events.filter((event) => filters.some((filter) => matchesFilter(filter, event)));
+          take(events);
+          if (result.reached === group.urls.length) onAnswer(chunk, events); // 頼んだリレーが、みな最後まで返した
         });
       }
     }
@@ -171,11 +183,15 @@ export async function syncAccount(
         'follows',
         [url],
         authors,
-        (chunk) => [
-          { kinds: [1], authors: chunk, since: now() - NOTE_WINDOW_SECONDS, limit: 500 },
-          { kinds: [0], authors: chunk },
-        ],
-        { size: CHUNK },
+        (chunk) => noteFilters(places, url, chunk, { named: namedBefore, now: began }),
+        {
+          size: CHUNK,
+          onAnswer: (chunk, events) => {
+            const found = placesAfter(places, url, chunk, events, began);
+            for (const [key, place] of found) placed.set(key, place);
+            if (!finished && !signal?.aborted) onPlaces(found);
+          },
+        },
       );
     }
   };
@@ -249,6 +265,7 @@ export async function syncAccount(
     const others = (pubkeys, limit) => unique(pubkeys.filter((pubkey) => isHex64(pubkey) && pubkey !== me)).slice(0, limit);
     const follows = new Set(followListOf(followEvent));
     const named = new Set(events.filter((event) => event.kind === 0).map((event) => event.pubkey));
+    const heldFollow = (pubkey) => follows.has(pubkey) && namedBefore.has(pubkey); // 名前は端末にあり、変わっていれば上の読みで届く
     const mutes = latest(saved.mutes ?? null, events, 10000, me);
     const authors = unique([
       ...others(
@@ -261,7 +278,7 @@ export async function syncAccount(
       ),
       ...others([...bookmarkedAuthors, ...events.filter((event) => marked.has(event.id)).map((event) => event.pubkey)], MAX_SAVED_AUTHORS),
       ...others(unnamed(events), MAX_UNNAMED),
-    ]).filter((pubkey) => !named.has(pubkey) && (last || !follows.has(pubkey))); // フォローしている人の名前は、上の読みで届く
+    ]).filter((pubkey) => !named.has(pubkey) && !heldFollow(pubkey) && (last || !follows.has(pubkey))); // フォローしている人の名前は、上の読みで届く
     ask('names', readUrlsOf(route), authors, (chunk) => [{ kinds: [0], authors: chunk }], { size: 500 });
   };
   let aroundTimer = null;
@@ -328,6 +345,13 @@ export async function syncAccount(
     ...patch,
     reached: reached.mine + reached.sets + reached.other,
     follows: followListOf(followEvent),
+    places: new Map(
+      [...asked]
+        .filter(([key]) => key.startsWith('follows '))
+        .flatMap(([key, authors]) => [...authors].map((pubkey) => placeKey(key.slice('follows '.length), pubkey)))
+        .map((key) => [key, placed.get(key) ?? places.get(key)])
+        .filter(([, place]) => place),
+    ),
     emojiSets: patch.emojiSets.filter((event) => wantedSets.has(addressOf(event))),
     // カスタム絵文字を読めたか：ご自身の読み先（一覧）と、一覧が指すセットに、返事があったか。読めなければ、画面から読み直せる
     emojiOk: reached.mine > 0 && (wantedSets.size === 0 || reached.sets > 0),
