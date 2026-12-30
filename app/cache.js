@@ -5,6 +5,7 @@
 // 保存したものは、画面を先に出すためだけに使う。書き込みの元にはしない（書く前に、リレーから読み直す）。
 // ログアウトで、その鍵の記録を消す。
 import { isHex64, isWellFormed } from './events.js';
+import { withoutAddressed } from './places.js';
 
 const DB_NAME = 'post-cache';
 const STORE = 'accounts';
@@ -97,7 +98,8 @@ export async function readCache(pubkey, store = defaultStore()) {
 // 保存する。大きすぎるときは、一覧の後ろから減らす（先に残すものを前に並べるのは、渡す側。store.js の toRecord）。
 // 投稿と絵文字のセットは、開いてすぐに使うので、なるべく残す：リアクション・名前・関係リストのうち、文字数の多いものから半分にし、
 // 投稿か絵文字のセットが、その三つの合計より大きくなったら、そちらを減らす。
-// 投稿を減らしたら、places（どこまで読んだか）は残さない（減らした分を、次に開いたときに読み直すため）。保存できたら true
+// 投稿を減らしたら、places（どこまで読んだか）は残さない（減らした分を、次に開いたときに読み直すため）。リアクションを減らしたら、あなた宛ての分だけを外す。
+// 保存できたら true
 export async function writeCache(pubkey, record, store = defaultStore()) {
   if (!isHex64(pubkey) || !store) return false;
   const lists = {
@@ -118,6 +120,7 @@ export async function writeCache(pubkey, record, store = defaultStore()) {
     if (lists[key].length === 0) return false;
     lists[key] = lists[key].slice(0, Math.floor(lists[key].length / 2));
     if (key === 'notes') places = undefined;
+    if (key === 'reactions') places = withoutAddressed(places);
     text = serialize(pubkey, { ...record, ...lists, places });
   }
   try {

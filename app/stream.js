@@ -110,8 +110,9 @@ export function streamRelays(
 // 関係リスト（kind:10002）を、作者ごとに5か所の調べ先から集める。形は relay-list.js の fetchRelayListsFor と同じ。
 // 手元にある一覧（known）は署名を確かめ直さず、まとまりを並べて問い合わせる。
 // 返事をしない調べ先があっても、見つかった人を待たせない：どのまとまりにも最初の返事が届いたら、そこまでの一覧を onFirst に渡す。
-// まだ見つからない人は、そのあとも残りの調べ先を待ち、最後の結果に入れる
-export async function streamRelayLists(pubkeys, { onFirst = () => {}, ...options } = {}) {
+// まだ見つからない人は、そのあとも残りの調べ先を待ち、最後の結果に入れる。
+// onAnswered は、どのまとまりにも、少なくとも1か所から最後まで返事があったときに呼ぶ（つながらなかった読みと、見つからなかったのを分けるため）
+export async function streamRelayLists(pubkeys, { onFirst = () => {}, onAnswered = () => {}, ...options } = {}) {
   const lists = new Map();
   const keep = (events) => {
     for (const event of events) {
@@ -144,6 +145,7 @@ export async function streamRelayLists(pubkeys, { onFirst = () => {}, ...options
   };
   await Promise.all(Array.from({ length: LIST_LANES }, lane));
   onFirst(new Map(lists));
-  await Promise.all(readings);
+  const results = await Promise.all(readings);
+  if (results.length > 0 && results.every((result) => result.reached > 0)) onAnswered();
   return lists;
 }
