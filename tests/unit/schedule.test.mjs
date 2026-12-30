@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { LOCK_SECONDS, MAX_LEAD_SECONDS, MIN_LEAD_SECONDS, canScheduleAt, newTicket, ticketTime } from '../../app/schedule-rules.js';
 import { cancelReservation, isReserved, reserve } from '../../app/schedule.js';
 import { MAX_BODY_CHARS, isOwnOrigin, isPublicRelay, parseSchedule } from '../../server/lib/schedule-request.js';
+import { limiter } from '../../server/lib/rate.js';
 import { fromLocalInput, scheduleLabel, toLocalInput } from '../../app/format.js';
 import { DEFAULT_BOXES, sanitizeLocal } from '../../app/store.js';
 import { boxRows, scheduledCount } from '../../app/model.js';
@@ -56,10 +57,18 @@ test('過ぎた時刻と、遠すぎる時刻は預からない', () => {
 });
 
 test('送り先は、外のリレーの wss:// だけ。同じものは一つにし、20件まで', () => {
-  for (const url of ['wss://localhost/', 'wss://127.0.0.1/', 'wss://[::1]/', 'wss://2130706433/', 'wss://metadata.google.internal/', 'wss://printer.local/']) assert.equal(isPublicRelay(url), false, url);
+  for (const url of ['wss://localhost/', 'wss://localhost./', 'wss://printer.local./', 'wss://127.0.0.1/', 'wss://[::1]/', 'wss://2130706433/', 'wss://metadata.google.internal/', 'wss://printer.local/']) assert.equal(isPublicRelay(url), false, url);
   assert.equal(parse(request({ relays: ['ws://relay.example', 'https://relay.example', 'wss://10.0.0.1', null] })).reason, 'no-relay');
   assert.deepEqual(parse(request({ relays: [RELAY, 'wss://relay.example', 'wss://localhost'] })).relays, [RELAY]);
   assert.equal(parse(request({ relays: Array.from({ length: 30 }, (_, i) => `wss://r${i}.example`) })).relays.length, 20);
+});
+
+test('同じところからの頼みは、決めた数まで。時間がたてば、また受ける。ほかの人の分とは分けて数える', () => {
+  const allow = limiter({ max: 2, windowMs: 1000, maxKeys: 2 });
+  assert.deepEqual([allow('a', 0), allow('a', 1), allow('a', 2)], [true, true, false]);
+  assert.equal(allow('b', 2), true);
+  assert.equal(allow('a', 1000), true);
+  assert.equal(allow('c', 1000), true, '覚える数がいっぱいでも、受けられる');
 });
 
 test('ほかのサイトの画面からの呼び出しは断る', () => {
