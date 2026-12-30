@@ -12,9 +12,9 @@ const refuse = (reason) => ({ ok: false, reason });
 
 // 外のリレーか。IP アドレス、名前が一つだけのホスト、内側の名前は、送り先にしない
 export function isPublicRelay(url) {
-  const { hostname } = new URL(url);
+  const hostname = new URL(url).hostname.replace(/\.+$/, ''); // 「localhost.」のように、末尾に点を付けた名前も同じに見る
   if (hostname.startsWith('[') || /^[\d.]+$/.test(hostname) || !hostname.includes('.')) return false;
-  return !/\.(local|localhost|internal|home|lan|arpa)\.?$/.test(hostname);
+  return !/\.(local|localhost|internal|home|lan|arpa)$/.test(hostname);
 }
 
 // 本文（文字）から、預かる内容を取り出す。戻り値は { ok: true, ticket, event, relays } か { ok: false, reason }

@@ -3,7 +3,7 @@
 import { getState, subscribe } from './store.js';
 import { parseRoute } from './router.js';
 import { replaceHash, settle, startHistory } from './history.js';
-import { clearNotice, noteHidden, noteShown, openMention, setPressing, saveNow, startSession } from './actions.js';
+import { clearNotice, leaveAccount, noteHidden, noteShown, openMention, setPressing, saveNow, startSession } from './actions.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeView } from './screens/welcome.js';
 import { mailboxesView } from './screens/mailboxes.js';
@@ -20,6 +20,7 @@ import { startShortcuts } from './shortcuts.js';
 import { pageScrollY } from './scroll-lock.js';
 import { followVisualViewport } from './keyboard.js';
 import { answerHere } from './here.js';
+import { watchOtherTabs } from './other-tab.js';
 import { followSigner } from './signer-sheets.js';
 import { rememberTarget } from './after-signin.js';
 
@@ -288,6 +289,9 @@ function start() {
   // キーボードが出ても、シートを見えている場所に収め、入力欄を見える位置に戻す（共通部品、foundation.family）
   followVisualViewport();
   followSigner();
+  // サインアウトなら、読み直す前に、このタブでもアカウントを片づける（離れるときの saveNow が、消した分を書き戻さないように）
+  const reload = () => location.reload();
+  watchOtherTabs(() => getState().me?.pubkey ?? null, (next) => (next ? reload() : void leaveAccount().finally(reload)));
 
   answerHere(opened);
 

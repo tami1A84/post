@@ -3,7 +3,7 @@
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
 // 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない。
-const VERSION = 'post-shell-v40';
+const VERSION = 'post-shell-v41';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -46,6 +46,7 @@ const SHELL = [
   'app/nwc.js',
   'app/nwc-store.js',
   'app/origin.js',
+  'app/other-tab.js',
   'app/passkey.js',
   'app/panes.js',
   'app/pictures.js',
