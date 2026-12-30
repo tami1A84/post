@@ -30,3 +30,7 @@ test('ヘッダー：here.html を枠に入れられるのは、ゴーストだ�
   assert.deepEqual(csp['frame-ancestors'], ['https://ghost.atwig.xyz']);
   assert.deepEqual(csp['script-src'], ["'self'"]);
 });
+
+test('ヘッダー：外のサイトには referrer を渡さず、予約の窓口には送り元（Origin）が届く（no-referrer だと、Origin が null になるブラウザがある）', () => {
+  assert.equal(PAGE_HEADERS['referrer-policy'], 'same-origin');
+});
