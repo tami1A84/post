@@ -3,7 +3,7 @@
 import { getState, subscribe } from './store.js';
 import { parseRoute } from './router.js';
 import { replaceHash, settle, startHistory } from './history.js';
-import { clearNotice, noteHidden, openMention, refresh, setPressing, saveNow, startSession } from './actions.js';
+import { clearNotice, noteHidden, noteShown, openMention, setPressing, saveNow, startSession } from './actions.js';
 import { checkSupport, rememberedMe } from './signin.js';
 import { welcomeView } from './screens/welcome.js';
 import { mailboxesView } from './screens/mailboxes.js';
@@ -251,12 +251,12 @@ function start() {
       void saveNow();
       keys.hideRevealed();
     } else {
-      void refresh();
+      void noteShown();
     }
   });
   window.addEventListener('pagehide', () => void saveNow());
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) void refresh();
+    if (event.persisted) void noteShown();
   });
   // 押しているあいだは、同期の途中の分で一覧を組み直さない（actions.js）
   for (const [type, pressed] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) {
