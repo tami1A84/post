@@ -59,8 +59,8 @@ export function defaultStore() {
 
 const wellFormed = (list) => (Array.isArray(list) ? list.filter(isWellFormed) : []);
 
-// 記録の形：{ own, notes, reactions, profiles, relayLists, emojiSets, local }。local は画面の状態として読む側（store.js）が確かめる。
-// emojiSets は、版を上げなくてよい（古い記録には無いので、空として読む）
+// 記録の形：{ own, notes, reactions, profiles, relayLists, emojiSets, places, local }。local は画面の状態として読む側（store.js）が確かめる。
+// emojiSets と places（どこまで読んだか。places.js）は、版を上げなくてよい（古い記録には無いので、空として読む）
 const serialize = (pubkey, record) => JSON.stringify({ v: VERSION, pubkey, ...record });
 
 // 保存したものを読む。記録がない・壊れている・版が違う・鍵が違うときは null（リレーから読む）。
@@ -86,6 +86,7 @@ export async function readCache(pubkey, store = defaultStore()) {
       profiles: wellFormed(data.profiles),
       relayLists: wellFormed(data.relayLists),
       emojiSets: wellFormed(data.emojiSets),
+      places: data.places,
       local: data.local && typeof data.local === 'object' ? data.local : {},
     };
   } catch {
@@ -95,7 +96,8 @@ export async function readCache(pubkey, store = defaultStore()) {
 
 // 保存する。大きすぎるときは、一覧の後ろから減らす（先に残すものを前に並べるのは、渡す側。store.js の toRecord）。
 // 投稿と絵文字のセットは、開いてすぐに使うので、なるべく残す：リアクション・名前・関係リストのうち、文字数の多いものから半分にし、
-// 投稿か絵文字のセットが、その三つの合計より大きくなったら、そちらを減らす。保存できたら true
+// 投稿か絵文字のセットが、その三つの合計より大きくなったら、そちらを減らす。
+// 投稿を減らしたら、places（どこまで読んだか）は残さない（減らした分を、次に開いたときに読み直すため）。保存できたら true
 export async function writeCache(pubkey, record, store = defaultStore()) {
   if (!isHex64(pubkey) || !store) return false;
   const lists = {
@@ -106,7 +108,8 @@ export async function writeCache(pubkey, record, store = defaultStore()) {
     emojiSets: [...(record.emojiSets ?? [])],
   };
   const sizeOf = (list) => (list.length ? JSON.stringify(list).length : 0);
-  let text = serialize(pubkey, { ...record, ...lists });
+  let places = record.places;
+  let text = serialize(pubkey, { ...record, ...lists, places });
   while (text.length > MAX_CHARS) {
     const sizes = Object.fromEntries(Object.entries(lists).map(([name, list]) => [name, sizeOf(list)]));
     const bigger = (a, b) => (sizes[a] >= sizes[b] ? a : b);
@@ -114,7 +117,8 @@ export async function writeCache(pubkey, record, store = defaultStore()) {
     const key = sizes[kept] > sizes.reactions + sizes.profiles + sizes.relayLists ? kept : ['reactions', 'profiles', 'relayLists'].reduce(bigger);
     if (lists[key].length === 0) return false;
     lists[key] = lists[key].slice(0, Math.floor(lists[key].length / 2));
-    text = serialize(pubkey, { ...record, ...lists });
+    if (key === 'notes') places = undefined;
+    text = serialize(pubkey, { ...record, ...lists, places });
   }
   try {
     await store.put(pubkey, text);

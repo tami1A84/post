@@ -3,11 +3,12 @@
 // 書き込みの途中の投稿は、一時的な id（pending:…）で notes に入る。保存には入れない。
 import { SHORTCODE_NAME, addressOf, isHex64, isNewer, isWellFormed, tagValues } from './events.js';
 import { ARTICLE_KIND } from './content.js';
+import { mergePlaces, packPlaces, unpackPlaces } from './places.js';
 import { parseRelayTags } from './relay-list.js';
 import { ticketTime } from './schedule-rules.js';
 
 export const DEFAULT_BOXES = Object.freeze(['inbox', 'vip', 'sent', 'drafts', 'scheduled', 'bookmarks', 'mutes']);
-const MAX_NOTES = 400;
+export const MAX_NOTES = 400;
 const FIRST_NOTES = 100; // 保存を減らすときも、必ず先に残す新しい投稿の数
 const MAX_REACTIONS = 800;
 const MAX_PROFILES = 1500;
@@ -53,6 +54,7 @@ function freshState() {
     reactions: new Map(), // id → kind:7
     profiles: new Map(), // 公開鍵 → kind:0
     relayLists: new Map(), // 公開鍵 → kind:10002
+    places: new Map(), // フォローの人の投稿を、どこまで読んだか（places.js）。notes と一緒に保存する
     pending: new Map(), // 一時的な id → true（送信中）
     local: defaultLocal(),
     sync: { status: 'idle', at: 0 }, // idle・cached（保存から出した）・loading・done・error
@@ -165,7 +167,8 @@ export function absorb(patch) {
 
   const follows = followEvent === s.followEvent ? s.follows : followsOf(followEvent);
   const relays = relayEvent === s.relayEvent ? s.relays : { read: patch.own.read, write: patch.own.write };
-  update({ profile, followEvent, follows, mutesEvent, bookmarksEvent, emojiEvent, relayEvent, relays });
+  const places = patch.places ?? s.places;
+  update({ profile, followEvent, follows, mutesEvent, bookmarksEvent, emojiEvent, relayEvent, relays, places });
 }
 
 export function followsOf(event) {
@@ -196,6 +199,7 @@ export function toRecord(s) {
     profiles: [...profiles.filter((event) => authors.has(event.pubkey)), ...profiles.filter((event) => !authors.has(event.pubkey))],
     relayLists: [...s.relayLists.values()].slice(-MAX_RELAY_LISTS),
     emojiSets: [...s.emojiSets.values()].slice(-MAX_EMOJI_SETS),
+    places: packPlaces(s.places),
     local: {
       read: [...s.local.read].slice(-MAX_READ),
       baseline: s.local.baseline,
@@ -234,6 +238,7 @@ export function fromRecord(record, pubkey) {
     reactions,
     profiles,
     relayLists,
+    places: unpackPlaces(record.places),
     emojiSets: new Map((record.emojiSets ?? []).filter((event) => event.kind === 30030).map((event) => [addressOf(event), event])),
     local: sanitizeLocal(record.local),
   };
@@ -267,6 +272,7 @@ export function mergeSaved(saved, { gone = new Set(), unread = new Set() } = {})
     profiles: latest('profiles'),
     relayLists: latest('relayLists'),
     emojiSets: latest('emojiSets'),
+    places: mergePlaces(saved.places, s.places),
     local: mergeLocal(saved.local, s.local, unread),
     sync: s.sync.status === 'idle' ? { status: 'cached', at: 0 } : s.sync,
   });

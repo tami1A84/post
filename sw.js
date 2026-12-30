@@ -2,7 +2,8 @@
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
 // 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-const VERSION = 'post-shell-v37';
+// 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない。
+const VERSION = 'post-shell-v38';
 const SLOW_MS = 3000; // 骨組みの新しいものを待つ長さ。これより遅いときは、保存したものを出す
 
 const SHELL = [
@@ -48,6 +49,7 @@ const SHELL = [
   'app/passkey.js',
   'app/panes.js',
   'app/pictures.js',
+  'app/places.js',
   'app/publish.js',
   'app/pull.js',
   'app/relay.js',
@@ -85,8 +87,6 @@ const SHELL = [
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
   'icons/art-192.png',
-  'icons/icon-512.png',
-  'icons/icon-maskable-512.png',
 ];
 
 // ── 人の写真（共通部品 pictures） ──
