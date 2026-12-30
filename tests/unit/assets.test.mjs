@@ -37,8 +37,6 @@ test('sw.js の骨組みの一覧は、配るファイルと一致する（足�
     ...(await listFiles('app', /\.(js|css)$/)).map((path) => path),
     'icons/apple-touch-icon.png',
     'icons/icon-192.png',
-    'icons/icon-512.png',
-    'icons/icon-maskable-512.png',
     'icons/art-192.png',
   ]
     .map((path) => path.split('\\').join('/'))
