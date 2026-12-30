@@ -1,95 +1,15 @@
 // 画面の骨組み（HTML、CSS、JS、アイコン）だけをキャッシュする。オフラインでも起動できるように（platform.safari）。
 // 投稿・プロフィール・リレーの応答は、ここでは保存しない（IndexedDB の端末の保存だけに入れる）。
 // 自分とフォローしている人の写真だけは、ページが入れたものを先に出す（app/pictures.js）。
-// 骨組みの一覧（SHELL）は、app/ の実際のファイルと一致させる（tests/unit/assets.test.mjs が確かめる）。
-// 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない。
-const VERSION = 'post-shell-v42';
-const SLOW_MS = 3000; // 骨組み（HTML も）の新しいものを待つ長さ。これより遅いときは、保存したものを出す
-
-const SHELL = [
-  'index.html',
-  'manifest.webmanifest',
-  'app/tokens.css',
-  'app/app.css',
-  'app/article.css',
-  'app/desktop.css',
-  'app/dictate.js',
-  'app/main.js',
-  'app/actions.js',
-  'app/after-signin.js',
-  'app/article.js',
-  'app/article-flow.js',
-  'app/article-html.js',
-  'app/backup.js',
-  'app/base64.js',
-  'app/bech32.js',
-  'app/blocks.js',
-  'app/cache.js',
-  'app/calendar-event.js',
-  'app/components.js',
-  'app/content.js',
-  'app/dom.js',
-  'app/events.js',
-  'app/format.js',
-  'app/here.js',
-  'app/history.js',
-  'app/keyboard.js',
-  'app/keys.js',
-  'app/local-sign.js',
-  'app/lnurl.js',
-  'app/markdown.js',
-  'app/model.js',
-  'app/nip04.js',
-  'app/nip05.js',
-  'app/nip10.js',
-  'app/nip44.js',
-  'app/nwc.js',
-  'app/nwc-store.js',
-  'app/origin.js',
-  'app/other-tab.js',
-  'app/passkey.js',
-  'app/panes.js',
-  'app/pictures.js',
-  'app/places.js',
-  'app/publish.js',
-  'app/pull.js',
-  'app/relay.js',
-  'app/relay-list.js',
-  'app/router.js',
-  'app/schedule.js',
-  'app/schedule-flow.js',
-  'app/schedule-rules.js',
-  'app/scroll-lock.js',
-  'app/secret.js',
-  'app/shortcuts.js',
-  'app/signer.js',
-  'app/signer-sheets.js',
-  'app/signin.js',
-  'app/sockets.js',
-  'app/store.js',
-  'app/stream.js',
-  'app/sync.js',
-  'app/upload.js',
-  'app/video.js',
-  'app/write.js',
-  'app/zap.js',
-  'app/zap-flow.js',
-  'app/screens/article-preview.js',
-  'app/screens/box.js',
-  'app/screens/compose.js',
-  'app/screens/compose-button.js',
-  'app/screens/desk.js',
-  'app/screens/keys.js',
-  'app/screens/mailboxes.js',
-  'app/screens/reader.js',
-  'app/screens/rows.js',
-  'app/screens/sheets.js',
-  'app/screens/welcome.js',
-  'app/vendor/nostr.js',
-  'icons/apple-touch-icon.png',
-  'icons/icon-192.png',
-  'icons/art-192.png',
-];
+// JS・CSS は、組み立てのときに名前にハッシュが付く（scripts/bundle.mjs）。HTML はネットワークを先に取るので、
+// 更新の直後に古い JS が動くことはない（issue #20）。アイコンや manifest を変えたら CACHE の番号を上げる。
+const CACHE = 'post-shell-v43';
+// 512px のアイコンは、ホーム画面に入れるときに manifest から読むだけなので、入れない
+const SHELL = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/art-192.png', '/icons/apple-touch-icon.png'];
+/** /assets/ のほかに、保存したものを先に出す場所。 */
+const KEEP = ['/icons/'];
+/** 触らない場所。記事のページ（/a/）と予約の窓口（/api/）はサーバーが答える。隅のゴーストへの取り次ぎ（here.html）と一緒に、骨組みの '/' を上書きしない。 */
+const LEAVE = ['/a/', '/api/', '/here.html', '/here.js'];
 
 // ── 人の写真（共通部品 pictures） ──
 // ページが PICTURES に入れた写真は、ネットワークより先に出す。入っていなければ普通に取りに行く。
@@ -108,16 +28,106 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+/** 骨組みのほかに、残しておくキャッシュ。 */
+const OTHERS = [PICTURES];
+
+// ── 骨組みの出し方（共通部品 shell。もとは tami1A84/-twig の shared/cache/） ──
+// HTML はネットワークを先に。SLOW_MS たっても届かなければ、保存した骨組みを出す（届いた HTML は、次のために残す）。
+// 骨組みの HTML は、その中の JS・CSS がそろってから入れ替える。弱い電波で HTML だけが新しくなり、次に開けなくなるのを防ぐ。
+// /assets/ のうち、いまの版でも1つ前の版でも使わないものは、入れ替えたときに消す（1つ前の版は、まだ開いているかもしれない）。
+const PAGE = '/';
+const SLOW_MS = 3000;
+const kept = (path) => path.startsWith('/assets/') || KEEP.some((dir) => path.startsWith(dir));
+const getting = new Map(); // いま取りに行っている JS・CSS。ページと骨組みの入れ替えで、2回取らない
+
+/** 名前にハッシュの付いた JS・CSS とアイコン。保存したものを先に出し、なければ取って残す。 */
+async function asset(url) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(url, { ignoreVary: true });
+  if (hit) return hit;
+  if (!getting.has(url)) {
+    const work = (async () => {
+      let response = await caches.match(url, { ignoreVary: true });
+      response ??= await fetch(url);
+      // 取れなければ、端末の HTTP キャッシュを通らずにもう一度だけ取る（デプロイの直後の失敗を残さない）
+      if (!response.ok) response = await fetch(url, { cache: 'reload' });
+      const saved = response.ok ? cache.put(url, response.clone()).catch(() => {}) : Promise.resolve();
+      return { response, saved };
+    })();
+    getting.set(url, work);
+    const done = () => getting.delete(url);
+    work.then(({ saved }) => saved).then(done, done);
+  }
+  return (await getting.get(url)).response.clone();
+}
+
+/** この HTML から、たどって使う /assets/ のファイル（保存してあるものだけ）。名前は、使う側の JS・CSS の中に書いてある。 */
+async function usedBy(html, cache, assets) {
+  const used = new Set();
+  const texts = [html];
+  while (texts.length) {
+    const text = texts.pop();
+    for (const request of assets) {
+      const name = new URL(request.url).pathname.split('/').pop();
+      if (used.has(request.url) || !text.includes(name)) continue;
+      used.add(request.url);
+      if (/\.(js|css)$/.test(name)) texts.push((await (await cache.match(request))?.text()) ?? '');
+    }
+  }
+  return used;
+}
+
+/** 届いた HTML を骨組みにする。中の JS・CSS がそろわなければ、前の骨組みのまま（false を返す）。 */
+async function keepPage(response) {
+  const html = await response.clone().text();
+  const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => new URL(m[1], self.location.href).href);
+  const got = await Promise.all(urls.map((url) => asset(url).then((r) => r.ok, () => false)));
+  if (got.includes(false)) return false;
+  await Promise.all(urls.map((url) => getting.get(url)?.then(({ saved }) => saved)));
+  const cache = await caches.open(CACHE);
+  const before = (await (await cache.match(PAGE))?.text()) ?? '';
+  await cache.put(PAGE, response);
+  if (before && before !== html) {
+    const assets = (await cache.keys()).filter((request) => new URL(request.url).pathname.startsWith('/assets/'));
+    const now = await usedBy(html, cache, assets);
+    const last = await usedBy(before, cache, assets);
+    await Promise.all(assets.filter(({ url }) => !now.has(url) && !last.has(url)).map((request) => cache.delete(request)));
+  }
+  return true;
+}
+
+function openPage(event) {
+  const fresh = fetch(event.request);
+  // 骨組みとして残すのは、正しく届いたものだけ（エラーの画面を、オフラインのときに出さない）
+  const copy = fresh.then((response) => (response.ok && response.type === 'basic' ? response.clone() : null));
+  event.waitUntil(copy.then((response) => response && keepPage(response)).catch(() => {}));
+  const answer = copy.then(() => fresh, () => null);
+  const slow = new Promise((resolve) => setTimeout(() => resolve(null), SLOW_MS));
+  event.respondWith(
+    (async () => {
+      const first = await Promise.race([answer, slow]);
+      return first ?? (await (await caches.open(CACHE)).match(PAGE)) ?? fresh;
+    })(),
+  );
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL)));
-  self.skipWaiting();
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(SHELL);
+      const page = await fetch(PAGE);
+      if (!page.ok || !(await keepPage(page))) throw new Error('骨組みがそろわない');
+      await self.skipWaiting();
+    })(),
+  );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION && key !== PICTURES).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && !OTHERS.includes(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -125,33 +135,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  const path = url.pathname.replace(/^\/+/, '');
-  // 記事のページ（/a/…）は、サーバーが組み立てる。下で扱うと、骨組みの index.html の代わりに保存してしまうので、触らない
-  if (path.startsWith('a/')) return;
-  // 隅のゴーストへの取り次ぎ（here.html）も、骨組みの index.html を上書きしないように、触らない
-  if (path === 'here.html') return;
-  if (request.mode !== 'navigate' && !SHELL.includes(path)) return;
-  event.respondWith(respond(event, request.mode === 'navigate' ? 'index.html' : request));
+  if (request.method !== 'GET' || url.origin !== self.location.origin || LEAVE.some((path) => url.pathname.startsWith(path))) return;
+  if (request.mode === 'navigate') return openPage(event);
+  if (!kept(url.pathname)) return event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
+  const answer = asset(request.url);
+  event.respondWith(answer);
+  event.waitUntil(answer.then(() => getting.get(request.url)).then((work) => work?.saved).catch(() => {}));
 });
-
-// 骨組みは、つながるときは新しいものを使う。保存したものを先に出すと、更新の直後に古い JS が動き、
-// 新しい経路（連絡先からのメンション #/person/<公開鍵>/compose など）が読めずに受信へ移ってしまうため（issue #20）。
-// 新しいものが届かない・遅いとき（SLOW_MS）は、保存したものを出す（オフラインでも起動できる）。
-// 遅れて届いたものは、次のために残す。残すのは、正しく届いたものだけ。
-async function respond(event, key) {
-  const fresh = fetch(event.request);
-  const kept = fresh.then((response) => (response.ok ? response.clone() : null));
-  event.waitUntil(
-    kept
-      .then(async (response) => response && (await caches.open(VERSION)).put(key, response))
-      .catch(() => {}),
-  );
-  const answer = kept.then(() => fresh, () => null);
-  const hit = await (await caches.open(VERSION)).match(key);
-  if (!hit) return (await answer) ?? Response.error();
-  const slow = new Promise((resolve) => setTimeout(() => resolve(null), SLOW_MS));
-  const first = await Promise.race([answer, slow]);
-  // HTML は、届いたものをそのまま出す（エラーの画面も）。ほかは、正しく届かなければ保存したもの
-  return first && (first.ok || key === 'index.html') ? first : hit;
-}

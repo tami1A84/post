@@ -1,7 +1,7 @@
-// 配るもののきまり：トークンの写し、オフラインの骨組みの一覧、CSS の書き方（色は変数だけ）、相手の文字を HTML にしない。
+// 配るもののきまり：トークンの写し、CSS の書き方（色は変数だけ）、相手の文字を HTML にしない。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -23,28 +23,6 @@ test('app/tokens.css は、.ghost/materials/tokens.css と同じ（トークン�
   const source = await readFile(join(ROOT, '.ghost/materials/tokens.css'), 'utf8');
   const copy = await readFile(join(ROOT, 'app/tokens.css'), 'utf8');
   assert.equal(copy, source);
-});
-
-test('sw.js の骨組みの一覧は、配るファイルと一致する（足りない・余計なものがない）', async () => {
-  const sw = await readFile(join(ROOT, 'sw.js'), 'utf8');
-  const block = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
-  assert.ok(block, 'SHELL の一覧が見つからない');
-  const listed = [...block[1].matchAll(/'([^']+)'/g)].map((match) => match[1]).sort();
-
-  const expected = [
-    'index.html',
-    'manifest.webmanifest',
-    ...(await listFiles('app', /\.(js|css)$/)).map((path) => path),
-    'icons/apple-touch-icon.png',
-    'icons/icon-192.png',
-    'icons/art-192.png',
-  ]
-    .map((path) => path.split('\\').join('/'))
-    .sort();
-  assert.deepEqual(listed, expected);
-  for (const path of listed) {
-    await stat(join(ROOT, path));
-  }
 });
 
 // コメントの中の語（説明の文）は、確かめない

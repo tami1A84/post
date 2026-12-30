@@ -71,5 +71,5 @@ for (const [name, options] of [['サインインしていないとき', { now: (
 test('here.html と here.js も配り、Service Worker は骨組みとして保存しない', async () => {
   const build = await readFile(new URL('../../scripts/build-public.mjs', import.meta.url), 'utf8');
   assert.match(build, /'here\.html', 'here\.js'/);
-  assert.match(await readFile(new URL('../../sw.js', import.meta.url), 'utf8'), /path === 'here\.html'/);
+  assert.match(await readFile(new URL('../../sw.js', import.meta.url), 'utf8'), /const LEAVE = \[.*'\/here\.html', '\/here\.js'\]/);
 });

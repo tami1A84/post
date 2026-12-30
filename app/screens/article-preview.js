@@ -6,12 +6,13 @@ import { el } from '../dom.js';
 import { articleHtml } from '../article-html.js';
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https:; base-uri 'none'; form-action 'none'";
-const STYLES = ['app/tokens.css', 'app/article.css'];
+// 記事のページと同じ CSS。場所は index.html の data-article の付いたリンクから読む（本番では、名前にハッシュが付く）
+const stylePaths = () => [...document.querySelectorAll('link[data-article]')].map((link) => link.href);
 
 let styles = null; // 読み終わったスタイル。読めなければ、次に開くときに読み直す
 export function loadPreviewStyles() {
   styles ??= Promise.all(
-    STYLES.map(async (path) => {
+    stylePaths().map(async (path) => {
       const response = await fetch(path);
       if (!response.ok) throw new Error(path);
       return response.text();
