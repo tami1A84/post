@@ -1,9 +1,10 @@
 // どこまで読んだか（places.js）：前回の続きだけを読む。読めていない分を飛ばさない
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FULL_EVERY_SECONDS, NOTE_LIMIT, NOTE_WINDOW_SECONDS, OVERLAP_SECONDS, mergePlaces, noteFilters, packPlaces, placeKey, placesAfter, unpackPlaces } from '../../app/places.js';
+import { ADDRESSED, FULL_EVERY_SECONDS, LISTS_CHECKED, LIST_EVERY_SECONDS, NOTE_LIMIT, NOTE_WINDOW_SECONDS, OVERLAP_SECONDS, OWN, mergePlaces, noteFilters, packPlaces, placeKey, placesAfter, unpackPlaces } from '../../app/places.js';
 import { groupFollowsByRelay, syncAccount } from '../../app/sync.js';
-import { streamRelays } from '../../app/stream.js';
+import { streamRelayLists, streamRelays } from '../../app/stream.js';
+import { INDEXER_RELAYS } from '../../app/relay-list.js';
 import { MAX_NOTES, absorb, followsOf, fromRecord, getState, mergeSaved, resetAccount, toRecord, update } from '../../app/store.js';
 import { MAX_CHARS, readCache, writeCache } from '../../app/cache.js';
 import { ALICE, BOB, CAROL, signed } from './helpers.mjs';
@@ -84,7 +85,15 @@ async function sync(relays, { people = [BOB], places = new Map(), named = [], no
   });
   const asked = (url, kind) => asks.filter((ask) => ask.url === url).flatMap((ask) => ask.filters.filter((filter) => filter.kinds?.includes(kind) && filter.authors && !filter.authors.includes(ALICE.pubkey)));
   const sinceOf = (url) => asked(url, 1).map((filter) => filter.since);
-  return { result, asks, asked, sinceOf };
+  // ご自身の投稿と、あなた宛てのもの（リレーごとの since）
+  const mineOf = (url) => {
+    const filters = asks.filter((ask) => ask.url === url).flatMap((ask) => ask.filters);
+    return {
+      own: filters.filter((filter) => filter.kinds?.[0] === 1 && filter.authors?.[0] === ALICE.pubkey).map((filter) => filter.since),
+      addressed: filters.filter((filter) => filter['#p']).map((filter) => filter.since),
+    };
+  };
+  return { result, asks, asked, sinceOf, mineOf };
 }
 const place = (at, full = NOW) => ({ at, full });
 const placesOf = (...entries) => new Map(entries.map(([url, person, value]) => [placeKey(url, person.pubkey), value]));
@@ -188,6 +197,132 @@ test('一覧に yabu.me がある人と、一覧のない人は、同じリレ�
   assert.deepEqual([...groups], [['wss://yabu.me/', [BOB.pubkey, CAROL.pubkey]]]);
 });
 
+// ---- ご自身の投稿・あなた宛てのもの ----
+
+const URL_M = 'wss://mine.example/';
+const URL_Y = 'wss://yabu.me/';
+const toAlice = (person, more) => signed(person, { tags: [['p', ALICE.pubkey]], ...more });
+
+test('自分の投稿と、自分への返信やリアクションは、リレーごとに、前回の続きだけを読む。変わりうる一覧は、いつも読む', async () => {
+  const own = signed(ALICE, { content: '自分の投稿', created_at: NOW - 3 * DAY });
+  const reply = toAlice(CAROL, { content: '返信', created_at: NOW - 200 });
+  const like = toAlice(CAROL, { kind: 7, content: '+', tags: [['e', own.id], ['p', ALICE.pubkey]], created_at: NOW - 100 });
+  const first = await sync({ [URL_M]: { events: [own, reply, like] } });
+  assert.deepEqual(first.mineOf(URL_M), { own: [undefined], addressed: [undefined] }, '初めては、まるごと');
+  assert.deepEqual(first.result.places.get(placeKey(URL_M, OWN)), place(own.created_at));
+  assert.deepEqual(first.result.places.get(placeKey(URL_M, ADDRESSED)), place(like.created_at), '返信とリアクションの、新しいほう');
+  assert.equal(first.result.places.get(placeKey(URL_Y, OWN)), undefined, '何も届かなかったリレーは、次もまるごと');
+
+  const later = toAlice(BOB, { content: '新しい返信', created_at: NOW + 50 });
+  const second = await sync({ [URL_M]: { events: [own, reply, like, later] } }, { places: first.result.places, now: NOW + 100 });
+  assert.deepEqual(second.mineOf(URL_M), { own: [own.created_at - OVERLAP_SECONDS], addressed: [like.created_at - OVERLAP_SECONDS] });
+  assert.deepEqual(second.mineOf(URL_Y), { own: [undefined], addressed: [undefined] });
+  assert.ok(second.result.notes.some((event) => event.id === later.id));
+  assert.deepEqual(second.result.places.get(placeKey(URL_M, ADDRESSED)), place(later.created_at));
+  assert.ok(second.asks.some((ask) => ask.url === URL_M && ask.filters.some((filter) => filter.kinds?.includes(10003) && !filter.since)));
+});
+
+test('自分への返信も、返事のなかったリレーでは進めない。1日に一度はまるごと読み、遅れて届いた古い返信を拾う', async () => {
+  const places = new Map([[placeKey(URL_M, ADDRESSED), place(NOW - 100)], [placeKey(URL_M, OWN), place(NOW - 100)]]);
+  const late = toAlice(CAROL, { content: '三日前の日付で、あとから届いた', created_at: NOW - 3 * DAY });
+  const fresh = toAlice(CAROL, { content: '新しい', created_at: NOW - 10 });
+  for (const reply of [null, 'CLOSED', 'cut']) {
+    const { result } = await sync({ [URL_M]: { events: [late, fresh], reply } }, { places });
+    if (reply !== 'cut') assert.ok(result.notes.some((event) => event.id === fresh.id), `${reply}`); // 同じ接続の、前の読みで切れると、届かない
+    assert.deepEqual(result.places.get(placeKey(URL_M, ADDRESSED)), place(NOW - 100), `${reply}`);
+  }
+  const relays = { [URL_M]: { events: [late, fresh] } };
+  const soon = await sync(relays, { places });
+  assert.ok(!soon.result.notes.some((event) => event.id === late.id));
+  const next = await sync(relays, { places: soon.result.places, now: NOW + FULL_EVERY_SECONDS });
+  assert.deepEqual(next.mineOf(URL_M), { own: [undefined], addressed: [undefined] });
+  assert.ok(next.result.notes.some((event) => event.id === late.id));
+});
+
+test('続きだけを読んでも、前に届いたリアクションの対象の投稿と、名前のない人の名前は、まだ端末になければ読む', async () => {
+  const target = signed(ALICE, { content: '古い自分の投稿', created_at: NOW - 90 * DAY });
+  const like = toAlice(CAROL, { kind: 7, content: '+', tags: [['e', target.id], ['p', ALICE.pubkey]], created_at: NOW - 2 * DAY });
+  const places = new Map([[placeKey(URL_M, ADDRESSED), place(NOW - 100)], [placeKey(URL_M, OWN), place(NOW - 100)]]);
+  const relays = { [URL_M]: { events: [target, like, profileOf(CAROL)] } };
+  const held = new Map([[like.id, like]]);
+  const { Socket } = network(relays);
+  const read = (named) =>
+    syncAccount(ALICE.pubkey, {
+      saved: { relay: relayEvent, follow: followOf(BOB), lists, places, named },
+      known: new Map(held),
+      now: () => NOW,
+      query: (urls, filters, more) => streamRelays(urls, filters, { ...more, timeoutMs: 60, WebSocketImpl: Socket }),
+      relays: async () => ({ event: relayEvent, read: [URL_M], write: [URL_M] }),
+      relayLists: async () => new Map(),
+    });
+  const result = await read(new Set());
+  assert.ok(!result.reactions.some((event) => event.id === like.id), 'リアクションは、読み直していない');
+  assert.ok(result.notes.some((event) => event.id === target.id));
+  assert.ok(result.profiles.some((event) => event.pubkey === CAROL.pubkey));
+  assert.ok(!(await read(new Set([CAROL.pubkey]))).profiles.some((event) => event.pubkey === CAROL.pubkey), '名前が端末にあれば、読み直さない');
+});
+
+test('読むリレーが変わったら、増えたリレーは、まるごと読む。外れたリレーの記録は、残さない', async () => {
+  const URL_N = 'wss://new.example/';
+  const moved = signed(ALICE, { kind: 10002, tags: [['r', 'wss://new.example']], created_at: NOW - DAY });
+  const places = new Map([[placeKey(URL_M, ADDRESSED), place(NOW - 100)], [placeKey(URL_M, OWN), place(NOW - 100)]]);
+  const { Socket, asks } = network({ [URL_N]: { events: [signed(ALICE, { created_at: NOW - 40 * DAY })] } });
+  const result = await syncAccount(ALICE.pubkey, {
+    saved: { relay: moved, follow: followOf(BOB), lists, places },
+    now: () => NOW,
+    query: (urls, filters, more) => streamRelays(urls, filters, { ...more, timeoutMs: 60, WebSocketImpl: Socket }),
+    relays: async () => ({ event: moved, read: [URL_N], write: [URL_N] }),
+    relayLists: async () => new Map(),
+  });
+  assert.ok(asks.filter((ask) => ask.url === URL_N).flatMap((ask) => ask.filters).filter((filter) => filter.kinds[0] === 1 && (filter['#p'] || filter.authors[0] === ALICE.pubkey)).every((filter) => !filter.since));
+  assert.ok(result.places.has(placeKey(URL_N, OWN)));
+  assert.ok(![...result.places.keys()].some((key) => key.startsWith(URL_M)));
+});
+
+// ---- フォローしている人のリレー一覧 ----
+
+test('リレー一覧：全員分を聞くのは6時間に一度。あいだは、一覧が端末にない人だけを聞く', async () => {
+  const calls = [];
+  const ask = (answers) => async (pubkeys, { onAnswered = () => {} } = {}) => {
+    calls.push([...pubkeys].sort());
+    if (answers) onAnswered();
+    return new Map();
+  };
+  const both = [BOB.pubkey, CAROL.pubkey].sort();
+  const onlyBob = new Map([[BOB.pubkey, lists.get(BOB.pubkey)]]);
+
+  const failed = await sync({}, { people: [BOB, CAROL], relayLists: ask(false) });
+  assert.ok(!failed.result.places.has(LISTS_CHECKED), 'どこからも返事がなければ、聞いたことにしない');
+  const first = await sync({}, { people: [BOB, CAROL], relayLists: ask(true) });
+  assert.deepEqual(first.result.places.get(LISTS_CHECKED), place(NOW));
+  assert.deepEqual(calls.splice(0), [both, both]);
+
+  const { places } = first.result;
+  const soon = await sync({}, { people: [BOB, CAROL], places, now: NOW + LIST_EVERY_SECONDS - 1, relayLists: ask(true) });
+  assert.deepEqual(calls.splice(0), [], '6時間のあいだは聞かない');
+  assert.deepEqual(soon.result.places.get(LISTS_CHECKED), place(NOW));
+  const added = await sync({}, { people: [BOB, CAROL], known: onlyBob, places, now: NOW + 60, relayLists: ask(true) });
+  assert.deepEqual(calls.splice(0), [[CAROL.pubkey]], '一覧のない人（新しくフォローした人も）は、待たせない');
+  assert.deepEqual(added.result.places.get(LISTS_CHECKED), place(NOW), '一部の人に聞いただけでは、進めない');
+  await sync({}, { people: [BOB, CAROL], places, now: NOW + LIST_EVERY_SECONDS, relayLists: ask(true) });
+  await sync({}, { people: [BOB, CAROL], places, now: NOW - 60, relayLists: ask(true) });
+  assert.deepEqual(calls.splice(0), [both, both], '6時間たったとき・時計が戻ったときは、全員分');
+});
+
+test('リレー一覧：聞いたことにするのは、調べ先のどこかが最後まで返事をしたときだけ', async () => {
+  const asked = async (relays) => {
+    let answered = false;
+    const { Socket } = network(relays);
+    await streamRelayLists([BOB.pubkey], { WebSocketImpl: Socket, timeoutMs: 60, onAnswered: () => (answered = true) });
+    return answered;
+  };
+  const all = (reply) => Object.fromEntries(INDEXER_RELAYS.map((url) => [url.endsWith('/') ? url : `${url}/`, { reply }]));
+  assert.equal(await asked(all(null)), false);
+  assert.equal(await asked(all('CLOSED')), false);
+  const [one] = Object.keys(all(null));
+  assert.equal(await asked({ ...all(null), [one]: {} }), true, '見つからなくても、返事はあった');
+});
+
 // ---- 端末の保存 ----
 
 function memoryStore() {
@@ -197,7 +332,8 @@ function memoryStore() {
 
 test('保存：投稿と一緒に残り、同じ形で戻る。形の違うものと、記録のない古い保存は、空（まるごと読む）', async () => {
   const places = placesOf([URL_B, BOB, place(NOW - 5)], [URL_B, CAROL, place(NOW - 5)], [URL_C, CAROL, place(NOW - 9)]);
-  assert.equal(packPlaces(places).length, 2);
+  places.set(placeKey(URL_B, OWN), place(NOW - 5)).set(placeKey(URL_B, ADDRESSED), place(NOW - 5)).set(LISTS_CHECKED, place(NOW));
+  assert.equal(packPlaces(places).length, 3);
   resetAccount();
   update({ me: { pubkey: ALICE.pubkey }, places });
   const store = memoryStore();
@@ -208,15 +344,16 @@ test('保存：投稿と一緒に残り、同じ形で戻る。形の違うも�
   }
 });
 
-test('保存：大きすぎて投稿を減らしたら、記録は残さない（減らした分を、次に読み直す）。ほかのものを減らしただけなら残す', async () => {
+test('保存：大きすぎて投稿を減らしたら、記録は残さない（減らした分を、次に読み直す）。リアクションを減らしたら、自分への分だけを外す', async () => {
   const places = placesOf([URL_B, BOB, place(NOW - 5)]);
+  places.set(placeKey(URL_B, OWN), place(NOW - 5)).set(placeKey(URL_B, ADDRESSED), place(NOW - 7)).set(LISTS_CHECKED, place(NOW));
   const big = (kind, count) => Array.from({ length: count }, (_, i) => signed(BOB, { kind, content: 'x'.repeat(MAX_CHARS / 10), created_at: NOW - i }));
-  for (const [name, kind, size] of [['notes', 1, 0], ['reactions', 7, 1]]) {
+  for (const [name, kind, left] of [['notes', 1, []], ['reactions', 7, [placeKey(URL_B, BOB.pubkey), placeKey(URL_B, OWN), LISTS_CHECKED]]]) {
     resetAccount();
     update({ me: { pubkey: ALICE.pubkey }, places, [name]: new Map(big(kind, 12).map((event) => [event.id, event])) });
     const store = memoryStore();
     assert.equal(await writeCache(ALICE.pubkey, toRecord(getState()), store), true);
-    assert.equal(fromRecord(await readCache(ALICE.pubkey, store), ALICE.pubkey).places.size, size, name);
+    assert.deepEqual([...fromRecord(await readCache(ALICE.pubkey, store), ALICE.pubkey).places.keys()].sort(), [...left].sort(), name);
   }
 });
 

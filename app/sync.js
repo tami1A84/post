@@ -5,12 +5,14 @@ import { addressOf, isHex64, isNewer, lastTagValue, newest, parseAddress, tagVal
 import { ARTICLE_KIND } from './content.js';
 import { matchesFilter, normalizeRelayUrl, queryRelays } from './relay.js';
 import { FALLBACK_RELAY, fetchRelayListsFor, parseRelayTags, readUrlsOf, relaysFor, writeUrlsOf } from './relay-list.js';
-import { noteFilters, placeKey, placesAfter } from './places.js';
+import { ADDRESSED, LISTS_CHECKED, OWN, continued, listsAreFresh, noteFilters, placeKey, placesAfter } from './places.js';
 import { streamRelayLists, streamRelays } from './stream.js';
 
 const YABU = normalizeRelayUrl(FALLBACK_RELAY); // 一覧に yabu.me がある人と、一覧のない人を、同じリレーとしてまとめる
 const MAX_FOLLOWS = 1000;
 const PERSON_NOTES = 50;
+const OWN_NOTES = 200;
+const ADDRESSED_LIMIT = 300;
 const OWN_ARTICLES = 20; // ご自身の記事（送信済みに出す）。本文が長いので、新しいものだけを読む
 const MAX_RELAY_GROUPS = 12;
 const WRITE_RELAYS_PER_AUTHOR = 3;
@@ -21,6 +23,8 @@ const MAX_UNNAMED = 300;
 const AROUND_FIRST_MS = 300; // 投稿が届いてから、名前などを読みに行くまで（続けて届く分をまとめる）
 const AROUND_GAP_MS = 1200;
 const MAX_EMOJI_SET_REFS = 100; // カスタム絵文字の一覧が指すセットは、一覧の a タグから、この数まで読む（絵文字アプリと同じ）
+
+const PLACED = new Set(['follows', 'mine', 'addressed']); // どこまで読んだかを覚える読み
 
 const unique = (values) => [...new Set(values)];
 const pick = (events, kind, author) => newest(events.filter((event) => event.kind === kind && event.pubkey === author));
@@ -80,7 +84,8 @@ export function patchOf(me, events, own = {}) {
 // 一回の同期。読みは順番に待たせず、分かったところから並べて始める。
 // - 端末にあるもの（saved：ご自身のリレー、フォロー、絵文字の一覧、フォローの人のリレー）で、すぐに読み始める。
 //   新しい一覧が届いたら、まだ頼んでいない分（リレーと人の組）だけを足して読む。
-// - フォローの人の投稿と名前は、前回の続きだけを頼む（places.js）。端末に投稿がある saved.places の組だけで、ほかは14日分。
+// - フォローの人の投稿と名前、ご自身の投稿、あなた宛てのものは、前回の続きだけを頼む（places.js）。端末に投稿がある saved.places の組だけで、ほかはまるごと。
+// - フォローの人のリレー（関係リスト）を全員分聞くのは、6時間に1回。あいだは、端末に一覧がない人の分だけを聞く。
 // - onEvents には、届いた分から渡す（端末にないものだけ）。遅いリレーや、絵文字・ブックマークの読みは、投稿を待たせない。
 // - 終わるのは、すべてのリレーが返事をするか、時間切れになったとき。そこまでは「読んでいます」のまま。取りこぼしはここで拾う。
 // 戻り値の reached は、返事をくれたリレーの数（0 なら、どこからも読めなかった）。
@@ -107,13 +112,15 @@ export async function syncAccount(
     relayLists = streamRelayLists,
   } = {},
 ) {
-  const onDevice = new Set(known.keys());
+  const onDevice = new Map(known);
   const all = new Map(); // この同期で読めたもの（id → イベント）
   const reached = { mine: 0, sets: 0, other: 0 };
   const began = now();
   const places = saved.places ?? new Map(); // 前回までの記録
   const placed = new Map(); // この同期で進んだ分
   const namedBefore = saved.named ?? new Set(); // 名前が端末にある人
+
+  const isAddressed = (event) => event.tags.some((tag) => tag[0] === 'p' && tag[1] === me);
 
   // 並べて走る読み。読みの中から、次の読みを足してよい。settled は、足された分も含めて全部を待つ
   const jobs = [];
@@ -161,16 +168,33 @@ export async function syncAccount(
   let own = null;
   let route = saved.relay ? { event: saved.relay, ...parseRelayTags(saved.relay.tags) } : null;
   let routeKnown = route !== null;
+  // リレーが返事をしたら、その組をどこまで読んだかを進める
+  const advance = (url, names, events) => {
+    const found = placesAfter(places, url, names, events, began);
+    for (const [key, place] of found) placed.set(key, place);
+    if (found.length && !finished && !signal?.aborted) onPlaces(found);
+  };
   const readMine = () => {
     const readUrls = readUrlsOf(route);
-    ask(
-      'mine',
-      unique([...readUrls, ...writeUrlsOf(route)]),
-      [me],
-      () => [{ kinds: [0, 3, 10000, 10003, 10030], authors: [me] }, { kinds: [1], authors: [me], limit: 200 }, { kinds: [ARTICLE_KIND], authors: [me], limit: OWN_ARTICLES }],
-      { count: 'mine' },
-    );
-    ask('addressed', readUrls, [me], () => [{ kinds: [1, 7], '#p': [me], limit: 300 }]);
+    // どこまで読んだかはリレーごとに違うので、リレーごとに頼む。一覧（置き換えられるもの）と、端末に残さない記事は、いつもまるごと
+    for (const url of unique([...readUrls, ...writeUrlsOf(route)])) {
+      ask(
+        'mine',
+        [url],
+        [OWN],
+        () => [
+          { kinds: [0, 3, 10000, 10003, 10030], authors: [me] },
+          continued(places, url, OWN, { kinds: [1], authors: [me], limit: OWN_NOTES }, began),
+          { kinds: [ARTICLE_KIND], authors: [me], limit: OWN_ARTICLES },
+        ],
+        { count: 'mine', onAnswer: (names, events) => advance(url, names, events.filter((event) => event.kind === 1)) },
+      );
+    }
+    for (const url of readUrls) {
+      ask('addressed', [url], [ADDRESSED], () => [continued(places, url, ADDRESSED, { kinds: [1, 7], '#p': [me], limit: ADDRESSED_LIMIT }, began)], {
+        onAnswer: (names, events) => advance(url, names, events),
+      });
+    }
   };
 
   // フォローしている人の投稿と名前。リレーが分からない人は、まず yabu.me で読み、一覧が取れたら、その人のリレーからも読む
@@ -186,18 +210,18 @@ export async function syncAccount(
         (chunk) => noteFilters(places, url, chunk, { named: namedBefore, now: began }),
         {
           size: CHUNK,
-          onAnswer: (chunk, events) => {
-            const found = placesAfter(places, url, chunk, events, began);
-            for (const [key, place] of found) placed.set(key, place);
-            if (!finished && !signal?.aborted) onPlaces(found);
-          },
+          onAnswer: (chunk, events) => advance(url, chunk, events),
         },
       );
     }
   };
+  const listsFresh = listsAreFresh(places, began);
+  let listsWaiting = 0;
+  let listsMissed = false; // 返事のなかった問い合わせがあった（次に開いたときも、全員分を聞く）
   const readFollows = () => {
     readNotes();
-    const people = followListOf(followEvent).filter((pubkey) => !listAsked.has(pubkey));
+    // 全員分を聞いたばかりなら、一覧が端末にない人（見つからなかった人、新しくフォローした人）の分だけを聞く
+    const people = followListOf(followEvent).filter((pubkey) => !listAsked.has(pubkey) && !(listsFresh && lists.has(pubkey)));
     if (people.length === 0) return;
     for (const pubkey of people) listAsked.add(pubkey);
     run(async () => {
@@ -209,7 +233,15 @@ export async function syncAccount(
         take([...found.values()].map((list) => list.event).filter(Boolean));
         readNotes();
       };
-      use(await relayLists(people, { known, signal, onFirst: use }));
+      let answered = false;
+      listsWaiting += 1;
+      use(await relayLists(people, { known, signal, onFirst: use, onAnswered: () => (answered = true) }));
+      listsWaiting -= 1;
+      listsMissed ||= !answered;
+      if (listsFresh || listsMissed || listsWaiting > 0) return;
+      const checked = [LISTS_CHECKED, { at: began, full: began }];
+      placed.set(...checked);
+      if (!finished && !signal?.aborted) onPlaces([checked]);
     });
   };
 
@@ -256,7 +288,9 @@ export async function syncAccount(
     const events = [...all.values()];
     const bookmarkIds = tagValues(latest(saved.bookmarks ?? null, events, 10003, me) ?? { tags: [] }, 'e').filter(isHex64);
     const marked = new Set(bookmarkIds);
-    const targetIds = events.filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e'));
+    // 前に届いたもの（端末にある分）も見る：対象の投稿や名前を、まだ読めていないことがあるため
+    const held = [...onDevice.values()].filter((event) => (event.kind === 1 || event.kind === 7) && isAddressed(event));
+    const targetIds = [...events, ...held].filter((event) => event.kind === 7).map((event) => lastTagValue(event, 'e'));
     // 上限は、同期一回の数（読めた分だけ次へ進むと、多いときに一度に読みすぎるため）
     const missing = (ids) => unique(ids.filter((id) => isHex64(id) && !knownIds.has(id))).slice(0, 200).filter((id) => !all.has(id));
     const ids = unique([...missing(bookmarkIds), ...missing(targetIds)]);
@@ -270,7 +304,8 @@ export async function syncAccount(
     const authors = unique([
       ...others(
         [
-          ...events.filter((event) => (event.kind === 1 || event.kind === 7) && event.tags.some((tag) => tag[0] === 'p' && tag[1] === me)).map((event) => event.pubkey),
+          ...events.filter((event) => (event.kind === 1 || event.kind === 7) && isAddressed(event)).map((event) => event.pubkey),
+          ...held.map((event) => event.pubkey).filter((pubkey) => !namedBefore.has(pubkey)),
           ...tagValues(mutes ?? { tags: [] }, 'p'),
           ...blocked,
         ],
@@ -346,9 +381,13 @@ export async function syncAccount(
     reached: reached.mine + reached.sets + reached.other,
     follows: followListOf(followEvent),
     places: new Map(
-      [...asked]
-        .filter(([key]) => key.startsWith('follows '))
-        .flatMap(([key, authors]) => [...authors].map((pubkey) => placeKey(key.slice('follows '.length), pubkey)))
+      [
+        ...[...asked].flatMap(([key, names]) => {
+          const [label, url] = key.split(' ');
+          return PLACED.has(label) ? [...names].map((name) => placeKey(url, name)) : [];
+        }),
+        LISTS_CHECKED,
+      ]
         .map((key) => [key, placed.get(key) ?? places.get(key)])
         .filter(([, place]) => place),
     ),
