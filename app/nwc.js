@@ -196,6 +196,7 @@ export function exchangeWithWallet({
     const sockets = [];
     let finished = false;
     let failedRelays = 0;
+    let maybeDelivered = false; // どこかのリレーに依頼を送ったあとで切れた
     let timer = null;
 
     const finish = (settle, value) => {
@@ -208,7 +209,9 @@ export function exchangeWithWallet({
 
     const relayFailed = (message) => {
       failedRelays += 1;
-      if (failedRelays === relays.length) finish(reject, new NwcError('relay-unreachable', message));
+      if (failedRelays !== relays.length) return;
+      // 依頼を送ったあとで切れたときは、ウォレットに届いたかもしれない。「届かなかった」とはせず、返事がないものとして扱う
+      finish(reject, maybeDelivered ? new NwcError('timeout', message) : new NwcError('relay-unreachable', message));
     };
 
     timer = setTimeout(() => finish(reject, new NwcError('timeout')), timeoutMs);
@@ -222,9 +225,11 @@ export function exchangeWithWallet({
       }
       sockets.push(socket);
       let done = false;
+      let sent = false;
       const doneHere = (message) => {
         if (done) return;
         done = true;
+        if (sent && message !== 'rejected' && message !== 'send-failed') maybeDelivered = true;
         relayFailed(message);
       };
       socket.onopen = () => {
@@ -243,6 +248,7 @@ export function exchangeWithWallet({
               },
             ]),
           );
+          sent = true;
           socket.send(JSON.stringify(['EVENT', request]));
         } catch {
           doneHere('send-failed');

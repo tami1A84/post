@@ -19,7 +19,9 @@ const WALLET_SECRET = '0'.repeat(62) + '51';
 const WALLET_PUB = publicKeyOf(WALLET_SECRET);
 const CLIENT_SECRET = 'cd'.repeat(32); // NWC の接続情報の秘密（この端末だけに残る）
 const NWC_URI = `nostr+walletconnect://${WALLET_PUB}?relay=${encodeURIComponent(`wss://${NWC_HOST}/`)}&secret=${CLIENT_SECRET}`;
-const INVOICE = 'lnbc100n1pjzapzap0000000000000000000000000000000000000000000000000';
+// 窓口は、頼まれた金額（msat）ちょうどの請求書を返す
+const invoiceFor = (msat) => `lnbc${Number(msat) / 100}n1pjzapzap0000000000000000000000000000000000000000000000000`;
+const INVOICE = invoiceFor(100_000);
 const PREIMAGE = 'ab'.repeat(32);
 const OUT_OF_RANGE_TEXT = '受け取れる金額の外です。';
 const REFUSED_TEXT = 'ウォレットが支払いを断りました。残高とウォレットの設定を確かめてください。';
@@ -69,7 +71,7 @@ async function routeLightning(page, requests) {
     }
     if (url.pathname === '/lnurlp/cb') {
       requests.push(Object.fromEntries(url.searchParams));
-      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ pr: INVOICE }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ pr: invoiceFor(url.searchParams.get('amount')) }) });
     }
     return route.fulfill({ status: 404, headers, body: '{}' });
   });

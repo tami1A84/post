@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LnurlError, checkAmount, fetchPayParams, lnurlPayUrl, requestInvoice } from '../../app/lnurl.js';
+import { LnurlError, checkAmount, fetchPayParams, lnurlPayUrl, requestInvoice, invoiceAmountMsat } from '../../app/lnurl.js';
+
+const PR21 = 'lnbc210n1pjzap0000'; // 21 sats
 
 const NOSTR_PUB = 'a'.repeat(64);
 const params = {
@@ -63,9 +65,9 @@ test('支払いの条件：サービスがエラーを返したら、その理�
 
 test('請求書：金額と、署名済みの Zap の依頼を nostr の値として送り、pr を返す', async () => {
   const zapRequest = { kind: 9734, id: 'b'.repeat(64), pubkey: 'c'.repeat(64), tags: [['p', 'd'.repeat(64)]], content: 'thanks', created_at: 1, sig: 'e'.repeat(128) };
-  const { fetchImpl, calls } = mockFetch([{ prefix: 'https://pay.example.com/cb/alice', json: { pr: 'lnbc1234' } }]);
+  const { fetchImpl, calls } = mockFetch([{ prefix: 'https://pay.example.com/cb/alice', json: { pr: PR21 } }]);
   const result = await requestInvoice({ params: { ...params, minSendable: 1000, maxSendable: 10_000_000 }, amountMsat: 21_000, zapRequest, comment: '', fetchImpl });
-  assert.equal(result.pr, 'lnbc1234');
+  assert.equal(result.pr, PR21);
   const url = new URL(calls[0]);
   assert.equal(url.searchParams.get('amount'), '21000');
   assert.deepEqual(JSON.parse(url.searchParams.get('nostr')), zapRequest);
@@ -78,6 +80,24 @@ test('請求書：金額が範囲の外なら、通信の前に amount-range で
     (e) => e instanceof LnurlError && e.code === 'amount-range',
   );
   assert.equal(calls.length, 0);
+});
+
+test('請求書：金額を msat で読む（単位ごと、大文字、金額なし、形の違うもの）', () => {
+  const data = 'pjzap0000';
+  for (const [head, msat] of [['lnbc210n', 21_000], ['lnbc1m', 100_000_000], ['lnbc2500u', 250_000_000], ['lnbc10p', 1], ['lnbc1', 100_000_000_000], ['lntb20m', 2_000_000_000], ['lnbcrt5u', 500_000]]) {
+    assert.equal(invoiceAmountMsat(`${head}1${data}`), msat, head);
+    assert.equal(invoiceAmountMsat(`${head}1${data}`.toUpperCase()), msat, head);
+  }
+  for (const pr of ['lnbc1pjzap0000', 'lnbc1p1pjzap0000', 'lnbc0n1pjzap0000', 'lnbc021n1pjzap0000', 'lnbc21x1pjzap0000', 'LNbc210n1pjzap0000', 'lnbc', 'lnbc210n1bio', 'lnurl1pjzap0000', '', null]) {
+    assert.equal(invoiceAmountMsat(pr), null, String(pr));
+  }
+});
+
+test('請求書：金額が頼んだものと違う、または金額がない請求書は使わない', async () => {
+  for (const pr of ['lnbc10m1pjzap0000', 'lnbc211n1pjzap0000', 'lnbc200n1pjzap0000', 'lnbc1pjzap0000']) {
+    const { fetchImpl } = mockFetch([{ prefix: 'https://pay.example.com/', json: { pr } }]);
+    await assert.rejects(requestInvoice({ params, amountMsat: 21_000, fetchImpl }), (e) => e instanceof LnurlError && e.code === 'invoice-amount', pr);
+  }
 });
 
 test('請求書：pr が請求書の形でなければ bad-invoice', async () => {

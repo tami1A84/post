@@ -83,6 +83,10 @@ export async function sendZap({
   return { amountMsat, invoice: pr, paid: true, preimage: payment?.preimage ?? null, zapRequestId };
 }
 
+// 払えたかどうか分からない失敗か（返事がない・返事を読めない）。このときは、二重に払わないよう、同じ画面からもう一度送らせない
+const UNCERTAIN = new Set(['timeout', 'bad-response', 'webln-no-preimage']);
+export const isPaymentUncertain = (error) => UNCERTAIN.has(error?.code);
+
 // 失敗の理由を、画面に出す文にする。事実と、次にできること。秘密や内部の詳しい値は出さない（foundation.voice）
 const FAILURE_TEXT = Object.freeze({
   'confirm-cancelled': 'Face IDで確認できなかったので、送っていません。もう一度お試しください。',
@@ -97,6 +101,7 @@ const FAILURE_TEXT = Object.freeze({
   'bad-json': 'この人の受け取り先の返事を読めませんでした。少し待ってから、もう一度お試しください。',
   'bad-callback': 'この人の受け取り先の返事が正しくありません。',
   'bad-invoice': '請求書を受け取れませんでした。もう一度お試しください。',
+  'invoice-amount': '請求書の金額が、入れた金額と違います。払っていません。',
   'invalid-invoice': '請求書を受け取れませんでした。もう一度お試しください。',
   'bad-zap-request': 'ZAP の依頼を作れませんでした。もう一度お試しください。',
   'no-relay': '送り先が分かりませんでした。もう一度お試しください。',
