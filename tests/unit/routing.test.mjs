@@ -61,6 +61,23 @@ test('返信のタグ：親の root を引き継ぎ、親そのものを reply �
   assert.ok(tags.some((tag) => tag[0] === 'p' && tag[1] === BOB.pubkey));
 });
 
+test('返信の印：引用やメンションとして指した投稿は、返信先にしない', () => {
+  const quoted = 'a'.repeat(64);
+  const parent = 'b'.repeat(64);
+  const refOf = (...tags) => parentRefOf({ tags });
+  const none = { rootId: null, replyId: null };
+  assert.deepEqual(refOf(['p', ALICE.pubkey]), none);
+  assert.deepEqual(refOf(['q', quoted]), none);
+  assert.deepEqual(refOf(['e', quoted, '', 'mention']), none);
+  assert.deepEqual(refOf(['e', quoted], ['q', quoted]), none);
+  // 印のない古い返信は、今までどおり。引用が混ざっていても、返信先は変わらない
+  assert.deepEqual(refOf(['e', parent]), { rootId: parent, replyId: parent });
+  assert.deepEqual(refOf(['e', parent], ['e', quoted, '', 'mention']), { rootId: parent, replyId: parent });
+  // 引用した投稿に返信すると、その投稿が会話の根になる（引用元の会話には入らない）
+  const quote = signed(BOB, { content: '引用', tags: [['e', quoted, '', 'mention']] });
+  assert.deepEqual(replyTagsFor(quote), [['e', quote.id, '', 'root'], ['p', BOB.pubkey]]);
+});
+
 test('パスキーを作ってよいのは localhost と、本番のドメイン（www.npost.xyz）だけ', () => {
   assert.equal(canCreatePasskey('localhost'), true);
   assert.equal(canCreatePasskey('www.npost.xyz'), true);

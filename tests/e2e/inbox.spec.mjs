@@ -304,6 +304,8 @@ test.describe('受信', () => {
     await importAccount(page);
     const replyLink = page.getByRole('link', { name: /フォローの人の返信です/ });
     await expect(replyLink).toBeVisible();
+    await expect(replyLink.locator('.row__reply')).toHaveText('返信先：キャロル');
+    await expect(followsNote(page).locator('.row__reply')).toHaveCount(0);
     await page.getByRole('tab', { name: 'フォロー', exact: true }).click();
     await expect(followsNote(page)).toBeVisible();
     await expect(replyLink).toHaveCount(0);

@@ -321,7 +321,7 @@ function repliesNode(state, id) {
     'section',
     { class: 'replies', 'aria-labelledby': 'replies-title' },
     el('h2', { class: 'h2', id: 'replies-title', text: `返信 ${rows.length}件` }),
-    el('div', { class: 'rows' }, ...rows.map((row) => noteRow(state, row))),
+    el('div', { class: 'rows' }, ...rows.map((row) => noteRow(state, row, { parent: false }))),
   );
 }
 
