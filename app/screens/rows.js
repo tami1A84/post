@@ -181,12 +181,13 @@ export function replaceRows(list, nodes) {
   markOpenRow(list);
 }
 
-// 投稿の行（受信・送信済み・VIP・ブックマーク・人の投稿、返信）。row は model.js の行
-export function noteRow(state, row, { swipe = null } = {}) {
+// 投稿の行（受信・送信済み・VIP・ブックマーク・人の投稿、返信）。row は model.js の行。
+// 返信には「返信先」の行を出す。parent が false なら出さない（読む画面の「返信 N件」は、どれもその投稿への返信なので）
+export function noteRow(state, row, { swipe = null, parent = true } = {}) {
   const { event, id, author, unread, pending, addressed, label, mine } = row;
   const name = mine ? '自分' : nameOf(state, author);
-  const parentPubkey = replyTargetOf(event);
-  const replyLine = label === 'reply' && parentPubkey ? `返信先：${authorName(state, parentPubkey)}` : label === 'reply' ? '返信' : null;
+  const parentPubkey = replyTargetOf(state, event);
+  const replyLine = !row.reply || !parent ? null : parentPubkey ? `返信先：${authorName(state, parentPubkey)}` : '返信';
   const bodyNodes = summaryNodes(noteSummary(state, event), event.tags);
   const href = noteHref(id, author);
   const stamp = addressed

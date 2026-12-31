@@ -2,7 +2,7 @@
 // 受信＝フォローしている人の投稿 ＋ あなた宛ての返信・メンション（誰からでも）＋ あなたの投稿へのリアクション（まとめて1行）。ブックマークした投稿は入れない。
 // 未読は、端末の記録（既読の鍵）と、初回の同期の時刻（baseline）で決める。Nostr には何も送らない（foundation/flow の決まり）。
 import { cleanLine, displayName, httpsUrl, parseProfile } from './format.js';
-import { isReply, parentRefOf } from './nip10.js';
+import { isReply, parentAuthorOf, parentRefOf } from './nip10.js';
 import { SHORTCODE_NAME, isHex64, isNewer, lastTagValue, tagValues } from './events.js';
 import { hasImage, mentionsOf, publishedAtOf } from './content.js';
 
@@ -149,16 +149,20 @@ export function nameOf(state, pubkey, { verified = false, fallback } = {}) {
   return displayName(pubkey, profileOf(state, pubkey), { verified, fallback });
 }
 
-// 返信の行の「返信先」に出す人（書いた人のほかで、最初の p タグ）
-export function replyTargetOf(event) {
-  return event.tags.find((tag) => tag[0] === 'p' && isHex64(tag[1]) && tag[1] !== event.pubkey)?.[1] ?? null;
+// 返信の行の「返信先」に出す人。手元の返信先の投稿、e タグに書かれた人、p タグの順に見る。
+// p タグには会話にいる全員が入るので、書いた人のほかに1人だけのときに使う。決められなければ null（違う人の名前を出さない）
+export function replyTargetOf(state, event) {
+  const known = state.notes.get(parentRefOf(event).replyId)?.pubkey ?? parentAuthorOf(event);
+  if (known) return known;
+  const others = new Set(tagValues(event, 'p').filter((pubkey) => isHex64(pubkey) && pubkey !== event.pubkey));
+  return others.size === 1 ? [...others][0] : null;
 }
 
 // 投稿の中に名前で出す人（本文の参照と、返信先）のうち、名前をまだ読んでいない人。新しい投稿から順に
 export function unnamedIn(state, notes) {
   const people = [...notes]
     .sort((a, b) => b.created_at - a.created_at)
-    .flatMap((note) => [isReply(note) ? replyTargetOf(note) : null, ...mentionsOf(note.content)]);
+    .flatMap((note) => [isReply(note) ? replyTargetOf(state, note) : null, ...mentionsOf(note.content)]);
   return [...new Set(people)].filter((pubkey) => isHex64(pubkey) && pubkey !== state.me?.pubkey && !state.profiles.has(pubkey));
 }
 
@@ -185,6 +189,7 @@ export function isUnread(state, key, createdAt) {
 
 function noteRow(state, event, me) {
   const addressed = addressedTo(event, me);
+  const reply = isReply(event);
   return {
     type: 'note',
     key: event.id,
@@ -194,7 +199,8 @@ function noteRow(state, event, me) {
     author: event.pubkey,
     mine: event.pubkey === me,
     addressed,
-    label: addressed ? (isReply(event) ? 'reply' : 'mention') : null,
+    reply,
+    label: addressed ? (reply ? 'reply' : 'mention') : null,
     unread: event.pubkey !== me && isUnread(state, event.id, event.created_at),
     pending: state.pending.has(event.id),
   };

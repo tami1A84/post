@@ -3,14 +3,28 @@ import { isHex64 } from './events.js';
 
 const eventTags = (event) => event.tags.filter((tag) => tag[0] === 'e' && isHex64(tag[1]));
 
-// 投稿のタグから、会話の根と、直前の投稿の id を読む。印がない古い形（legacy）は、最初の e を根、最後の e を直前とする
-export function parentRefOf(event) {
+// 会話の根と、直前の投稿を指す e タグ。印がない古い形（legacy）は、最初の e を根、最後の e を直前とする。
+// 引用として指している投稿（mention の印、または q タグと同じ投稿）は、返信先ではないので数えない
+function parentTagsOf(event) {
   const refs = eventTags(event);
   const root = refs.find((tag) => tag[3] === 'root');
   const reply = refs.find((tag) => tag[3] === 'reply');
-  if (root || reply) return { rootId: (root ?? reply)[1], replyId: (reply ?? root)[1] };
-  if (refs.length > 0) return { rootId: refs[0][1], replyId: refs[refs.length - 1][1] };
-  return { rootId: null, replyId: null };
+  if (root || reply) return { root: root ?? reply, reply: reply ?? root };
+  const quoted = new Set(event.tags.filter((tag) => tag[0] === 'q').map((tag) => tag[1]));
+  const plain = refs.filter((tag) => tag[3] !== 'mention' && !quoted.has(tag[1]));
+  return { root: plain[0], reply: plain.at(-1) };
+}
+
+// 投稿のタグから、会話の根と、直前の投稿の id を読む
+export function parentRefOf(event) {
+  const { root, reply } = parentTagsOf(event);
+  return { rootId: root?.[1] ?? null, replyId: reply?.[1] ?? null };
+}
+
+// 直前の投稿を書いた人（e タグの5つ目。書かないアプリもある）
+export function parentAuthorOf(event) {
+  const author = parentTagsOf(event).reply?.[4];
+  return isHex64(author) ? author : null;
 }
 
 export function isReply(event) {
